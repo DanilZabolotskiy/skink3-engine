@@ -59,6 +59,7 @@ region({ id: 'isle', fill: 'mid.mist', points: [[-200, 0], [0, -120], [200, 0], 
 group({ id: 'face', /**/ upright: false, children: [] }); // upright: not turned by its parent; look: 'xray'; plane: 'floor' | 'wall' | 'side' | { x, y }, back, tall, fog, ground; screen: { size, least, most | keep }
 rect({ id: 'sky', w: 900, h: 600, fill: linear(['deep.night', 'accent.amber']) }); // radial(); strokes, fillTo
 bokeh({ id: 'b', w: 800, h: 400, colors: ['accent.amber'] });
+image({ id: 'sky', pixels: { width: 2, height: 1, data: new Uint8Array([40, 60, 120, 255, 200, 120, 60, 255]) }, w: 1920, h: 1080, /**/ zoom: 1, align: [0.5, 0.5], pan: [0, 0], drift: [0, 0] }); // src: a file's bytes, read by the scene (decodePicture); grade: { saturation, lightness, contrast, tint: ['deep.navy', 0.2], toward: 0.5 }; mask: an id, points, { invert, feather }
 link({ id: 'wire', from: 'hex', to: 'buddy', color: 'mid.mist', /**/ pulseColor: 'mid.mist', bend: 0.12, width: 7, glow: 0 });
 stroke({ id: 'route', points: [[-300, 0], [0, -80], [300, 0]], color: 'mid.mist', /**/ width: 7, closed: false, smooth: 1, glow: 0 }); // + dash [length,gap], flow (units/s), drawn, pulseColor, least, curveSteps; chalk: true | { dry, seed }
 label({ id: 'note', text: 'label.dot', target: 'c', fill: 'light.cream', ink: 'deep.night', /**/ side: 'top', size: 38, maxWidth: 420, maxLines: 3 }); // + count, runInk
@@ -108,6 +109,7 @@ turnTo('hex', { at: 2, to: 90, /**/ dur: 0.8, overshoot: 0.1 }); // degrees. + p
 scaleTo('hex', { at: 3, to: 1.5, /**/ dur: 0.6, overshoot: 0.15 }); // times its size, lasting; to: [sx, sy], pivot: own axes; + profile: no overshoot
 fadeTo('hex', { at: 4, to: 0.3, /**/ dur: 0.5 });
 fillTo('hex', { at: 5, to: 'accent.amber', /**/ dur: 0.6, profile: 'ease' });
+gradeTo('sky', { at: 2, to: { lightness: 0.6 }, sweep: 0, /**/ dur: 1.5, edge: 0.3, profile: 'ease' }); // a plate's grade; sweep: degrees, or all at once
 colorTo('wire', { at: 5, to: 'accent.amber' }); // a link or stroke
 popIn('c', { at: 0.3, /**/ dur: 0.55, overshoot: 0.18 }); // hidden before at
 popOut('c', { at: 3, /**/ dur: 0.35 });
@@ -200,6 +202,7 @@ common  --lang tag (first table) --width px (1920) --cpu --out file --cache dir
 - `spring-ringing`: swings 2.5 s after its target stops: raise `z` or `f`. `spring-no-overshoot`: only lags: lower `f`, `z`.
 - `dead-area`: only the camera moves for 4 s: add `idle`, a pulse, particles, haze.
 - `slide`: a planted foot moves: plan it with its parents, as `walk` does.
+- `plate-edge`: a plate's picture ends in the frame: larger, `zoom` for a drift, or `intended`. `plate-upsample`: a picture pixel over 1.5 px: more pixels, smaller.
 - `overlap`, `energy-spike`: bodies released inside each other, or poured too fast. `tunnelling`: thicker walls. `escape`: widen the ground.
 - `jitter`, `unsettled`: trembling, or moving at the end: more `friction`, `angularDamping`. `unseen-hit`: off an undrawn body. `not-finite`: extreme values.
 - `low-contrast` (with `contrast`): a node or its `run` blends in: recolour it.

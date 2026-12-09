@@ -92,6 +92,7 @@ import { buildGradientTrack, gradientColor, paintGradient, uniformLike, type Gra
 import type { FormTrack } from './form.ts';
 import { buildOutlineTrack, type OutlineTrack } from './outline.ts';
 import { buildPerspTrack, type PerspTrack } from './space.ts';
+import { plateTrack, resolveGrade, type CompiledPlate, type GradeToKey } from './plate.ts';
 import { parseRuns, RUN_CLOSE, RUN_OPEN, RunMarkupError } from '../text/runs.ts';
 import { resolveString, type StringTables } from '../text/strings.ts';
 import { CAMERA_SUBJECT, FINDING_KINDS_ALL, FRAME_REGIONS, FRAME_SUBJECT, LINK_MAX_WIDTH, type GlobeSpec, type InkSpec, type LayerSpec, type SceneNode, type ShapeNode, type ShotSpec } from './types.ts';
@@ -145,6 +146,8 @@ export interface CNode {
    * over time; `fill` then carries the colour that stands for it. Left out: one colour.
    */
   readonly gradient?: GradientTrack;
+  /** A raster plate (image()): its grades over time and its mask. Left out: any other node. */
+  readonly plate?: CompiledPlate;
   /** Shapes with a haze: its amount over time (hazeTo), and the noise of its ripples; null for every other node. */
   readonly haze: { readonly amount: RiseTrack; readonly noise: Noise } | null;
   /** An emitter with a rateTo: its rate over time, in particles per second. Left out: it keeps the rate it was given. */
@@ -437,6 +440,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
   const hazes = new Map<number, HazeToKey[]>();
   const rates = new Map<number, RateToKey[]>();
   const fills = new Map<number, FillToKey[]>();
+  const grades = new Map<number, GradeToKey[]>();
   const lineColours = new Map<number, ColorToKey[]>();
   const pulses = new Map<number, PulseKey[]>();
   const strokePulses = new Map<number, PulseKey[]>();
@@ -714,7 +718,12 @@ export function compileShot(spec: ShotSpec): CompiledShot {
         break;
       case 'fillTo':
         need(node.type === 'shape', node.type === 'stroke' || node.type === 'link' ? 'shapes; the colour of a line is keyed by colorTo' : 'shapes');
+        if (node.type === 'shape' && node.image) fail(`${where}: fillTo cannot target the plate "${node.id}"; its colours are keyed by gradeTo`);
         push(fills, index, key);
+        break;
+      case 'gradeTo':
+        if (node.type !== 'shape' || !node.image) fail(`${where}: gradeTo cannot target ${node.type} "${node.id}"; it changes the grade of a plate (image())`);
+        push(grades, index, key);
         break;
       case 'colorTo':
         need(node.type === 'stroke' || node.type === 'link', node.type === 'shape' ? 'strokes and links; the colour of a shape is keyed by fillTo' : 'strokes and links');
@@ -735,6 +744,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
         }
         if (key.fill !== undefined) {
           need(node.type === 'shape' || node.type === 'stroke' || node.type === 'link', 'shapes (their fill), strokes and links (their colour)');
+          if (node.type === 'shape' && node.image) fail(`${where}: swap("${node.id}") with fill cannot change the plate "${node.id}"; its colours are keyed by gradeTo`);
           if (node.type === 'shape') push(fills, index, { kind: 'fillTo', target: key.target, at, to: key.fill, dur: 0, profile: 'steady', ramp: 0 });
           else push(lineColours, index, { kind: 'colorTo', target: key.target, at, to: key.fill, dur: 0, profile: 'steady', ramp: 0 });
         }
@@ -808,6 +818,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
     let blinks: number[] = [];
     let idleNoise: Noise | null = null;
     let clipIndex = -1;
+    let plate: CompiledPlate | undefined;
     // What the node is in the space of a perspective layer, if its layer is one.
     const view = spec.layers[d.layer]!.perspective;
     const top = d.parent < 0;
@@ -856,7 +867,27 @@ export function compileShot(spec: ShotSpec): CompiledShot {
 
     switch (node.type) {
       case 'shape':
-        colors['fill'] = col(node, 'fill', node.fill);
+        if (node.image) {
+          // A plate: its fill stands for the mean colour of its picture under its grade, which the reviews take for it.
+          if (view || planeOf[d.index]! >= 0 || onGlobe) fail(`${where}: plate "${node.id}" is ${onGlobe ? 'on a globe' : 'in a perspective layer'}; a plate lies in a flat layer`);
+          const mask = node.image.mask;
+          let maskIndex = -1;
+          if (mask?.region) {
+            const m = idIndex.get(mask.region);
+            if (m === undefined) fail(`${where}: plate "${node.id}" mask refers to "${mask.region}", which does not exist (nodes: ${known()})`);
+            if (drafts[m]!.node.type !== 'shape') fail(`${where}: plate "${node.id}" mask refers to ${drafts[m]!.node.type} "${mask.region}"; it must be a shape`);
+            if (drafts[m]!.layer !== d.layer) fail(`${where}: plate "${node.id}" and the shape of its mask, "${mask.region}", must be in the same layer`);
+            if (m === d.index) fail(`${where}: plate "${node.id}" cannot be its own mask`);
+            maskIndex = m;
+          }
+          const every = (): string[] => [...new Set(palette.colors.values())];
+          try {
+            plate = { ...plateTrack(node.image, grades.get(d.index) ?? [], (g, what) => resolveGrade(g, (ref, prop) => col(node, `${what} ${prop}`, ref), every)), maskIndex };
+          } catch (e) {
+            fail(`${where}: plate "${node.id}": ${(e as Error).message}`);
+          }
+          colors['fill'] = plate.means[0]!;
+        } else colors['fill'] = col(node, 'fill', node.fill);
         node.bokeh?.colors.forEach((ref, k) => (colors[`bokeh${k}`] = col(node, `colors[${k}]`, ref)));
         if (node.rimLight) colors['rimLight'] = col(node, 'rimLight', node.rimLight);
         if (node.side) colors['side'] = col(node, 'side', node.side);
@@ -1220,7 +1251,9 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       sun: node.type === 'shape' && node.relief && suns.has(d.index) ? buildSunTrack(node.relief.from, node.relief.high, suns.get(d.index)!) : null,
       // A shape without a fillTo, and a line without a colorTo, have no track: each keeps the colour it was given.
       fill:
-        gradient && gradient.segs.length > 0
+        plate && plate.segs.length > 0
+          ? buildFillTrack(plate.means[0]!, plate.segs.map((g) => ({ at: g.at, dur: g.dur, profile: g.profile, ramp: g.ramp, to: plate!.means[g.to]! })))
+          : gradient && gradient.segs.length > 0
           ? buildFillTrack(gradientColor(gradient.base), gradient.segs.map((g) => ({ at: g.at, dur: g.dur, profile: g.profile, ramp: g.ramp, to: gradientColor(g.to) })))
           : node.type === 'shape' && fills.has(d.index)
             ? buildFillTrack(
@@ -1234,6 +1267,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
                 )
               : null,
       ...(gradient ? { gradient } : {}),
+      ...(plate ? { plate } : {}),
       // A shape without a haze has none: it moves nothing.
       haze: node.type === 'shape' && node.haze ? { amount: buildRiseTrack(node.haze.amount, hazes.get(d.index) ?? []), noise: new Noise(spec.seed, `haze/${node.id}`) } : null,
       // An emitter without a rateTo has no track: it sends out the rate it was given.
@@ -1518,7 +1552,7 @@ function inkPlan(nodes: readonly CNode[], palette: Palette, where: string): (Ink
       continue;
     }
     const outlined =
-      (node.type === 'shape' && !node.relief && !node.globe && !node.lens && !node.haze && node.rise === undefined && !node.level && !node.stands) ||
+      (node.type === 'shape' && !node.relief && !node.globe && !node.lens && !node.haze && !node.image && !node.bokeh && node.rise === undefined && !node.level && !node.stands) ||
       (node.type === 'stroke' && node.rise === undefined && !n.globe);
     if (own && !outlined) fail(`${where}: ${node.type} "${n.id}" has ink, and ${n.globe ? 'it lies on a globe' : 'it takes none'}; leave ink out`);
     const mine = !outlined ? null : own ? { width: own.width, color: colour(own, above, n), unit: above ? above.unit : -1 } : above;

@@ -11,6 +11,7 @@ import { checkGradient, isGradient, type GradientSpec } from '../scene/gradient.
 import { MAX_ANTICIPATION_UNITS, MAX_OVERSHOOT_UNITS } from './tracks.ts';
 import type { SwapKey } from './swap.ts';
 import type { ShakeKey } from '../camera/shake.ts';
+import { checkGrade, GRADE_TO_DEFAULTS, type GradeInput, type GradeToKey } from '../scene/plate.ts';
 
 /**
  * What an intent says about its sound. Left out, its events sound as the bank
@@ -575,7 +576,8 @@ export type Key =
   | CutKey
   | SfxKey
   | SwapKey
-  | ShakeKey;
+  | ShakeKey
+  | GradeToKey;
 
 export class IntentError extends Error {}
 
@@ -1897,6 +1899,43 @@ export function focusTo(opts: { at: number; depth: number; dur?: number; profile
     dur: durOrCut(w, opts.dur ?? 1.2, 0.05, 600),
     profile,
     ramp: num(w, 'ramp', opts.ramp ?? DEFAULT_RAMP, 0.02, 0.5),
+  };
+}
+
+/**
+ * Change the grade of a raster plate (image()) over time: a light that changes over the picture. `to` is a grade as
+ * image() takes it; what it leaves out stays as it was. With `sweep` (degrees, in the plate's own space: 0 from its
+ * left to its right, 90 from its top down) the new grade travels across the plate behind a soft front `edge` of its
+ * extent wide; without it the whole plate changes at once. Keys follow each other: one change of the grade at a time.
+ *
+ *   gradeTo('sky', { at: 2, to: { lightness: 0.6, tint: ['deep.navy', 0.4] }, sweep: 0 })
+ */
+export function gradeTo(
+  id: string,
+  opts: { at: number; to: GradeInput; dur?: number; sweep?: number; edge?: number; profile?: Exclude<MoveProfile, 'settle'>; ramp?: number; sound?: string | false },
+): GradeToKey {
+  const w = `gradeTo("${id}")`;
+  only(w, opts, ['at', 'to', 'dur', 'sweep', 'edge', 'profile', 'ramp', 'sound']);
+  let to;
+  try {
+    to = checkGrade(opts.to);
+  } catch (e) {
+    throw new IntentError(`${w}: to: ${(e as Error).message}`);
+  }
+  if (opts.edge !== undefined && opts.sweep === undefined) throw new IntentError(`${w}: edge is the front of a sweep; give sweep too, or leave edge out`);
+  const profile = profileOf(w, opts.profile, RAMPED, 'ease');
+  if (opts.ramp !== undefined && profile === 'steady') throw new IntentError(`${w}: ramp applies to the profiles ease, in and out`);
+  return {
+    kind: 'gradeTo',
+    target: target(w, id),
+    at: num(w, 'at', opts.at, MIN_T, MAX_T),
+    dur: num(w, 'dur', opts.dur ?? GRADE_TO_DEFAULTS.dur, 0.05, 600),
+    profile,
+    ramp: num(w, 'ramp', opts.ramp ?? DEFAULT_RAMP, 0.02, 0.5),
+    to,
+    sweep: opts.sweep === undefined ? null : num(w, 'sweep', opts.sweep, -3600, 3600),
+    edge: num(w, 'edge', opts.edge ?? GRADE_TO_DEFAULTS.edge, 0.02, 1),
+    ...voiced(w, opts),
   };
 }
 

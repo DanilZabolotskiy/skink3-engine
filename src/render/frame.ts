@@ -41,6 +41,7 @@ import { beginFrame, framePath } from './fresh.ts';
 import { displayPlan } from './detail.ts';
 import { applyHaze } from './haze.ts';
 import { keepReliefPictures } from './relief.ts';
+import { drawPlate } from './plate.ts';
 import { glowView, sampledFrame } from './backdrop.ts';
 import { applyPlane, fogPlane, planeCanvas as planeCanvasOf, planeContext, seesPlane } from './plane.ts';
 import { intoPlane, planePoint, type PlaneMap } from '../scene/space.ts';
@@ -281,6 +282,7 @@ function drawItems(
     switch (item.kind) {
       case 'shape':
         if (item.lens && target.lens) target.lens(ctx, item, paint, target);
+        else if (item.plate) drawPlate(ctx, item, paint, (w, h) => newCanvas(target.scratch, w, h, target.gpu));
         else if (!planeView || !outsideShape(item, planeView)) {
           if (item.ink?.alone) drawInk(ctx, item, paint);
           drawShape(ctx, item, paint);

@@ -19,6 +19,7 @@ import type { TextAlign } from '../text/block.ts';
 import type { StringTables } from '../text/strings.ts';
 import type { BokehSpec } from '../fx/bokeh.ts';
 import type { GradientSpec } from './gradient.ts';
+import type { PlateSpec } from './plate.ts';
 import type { PerspSpec, PlaneAxes } from './space.ts';
 
 /** Design size of the stage in units. */
@@ -126,6 +127,8 @@ export interface ShapeNode extends NodeBase {
   readonly gradient?: GradientSpec;
   /** Soft discs of light that drift (bokeh()): the shape is the rect they lie in, and it is not drawn. Left out: a plain shape. */
   readonly bokeh?: BokehSpec;
+  /** A raster plate (image()): the shape is the rect the picture is drawn in; its fill stands for nothing. Left out: a plain shape. */
+  readonly image?: PlateSpec;
   /** 0..1 at the start; fadeTo animates it. The shape and its children fade as one picture. */
   readonly opacity: number;
   /**
@@ -988,6 +991,8 @@ export const MOTION_FINDING_KINDS = [
   'spring-no-overshoot',
   'dead-area',
   'slide',
+  'plate-edge',
+  'plate-upsample',
 ] as const;
 
 export type MotionFindingKind = (typeof MOTION_FINDING_KINDS)[number];

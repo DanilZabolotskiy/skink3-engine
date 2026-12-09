@@ -102,7 +102,7 @@ import { reach, shapeExtent, type ShapeSpec } from '../shape/geometry.ts';
 import { atSeam, IN_FRAME, visibleAt, type MotionSeries, type PlacedSeries } from './series.ts';
 import { T } from './thresholds.ts';
 
-export type Channel = 'position' | 'rotation' | 'scale' | 'opacity' | 'level' | 'outline' | 'width' | 'shadow' | 'roll' | 'fill' | 'light' | 'particles' | 'haze' | 'pulse' | 'flow' | 'lens' | 'spring' | 'hold' | 'focus';
+export type Channel = 'position' | 'rotation' | 'scale' | 'opacity' | 'level' | 'outline' | 'width' | 'shadow' | 'roll' | 'fill' | 'light' | 'particles' | 'haze' | 'pulse' | 'flow' | 'lens' | 'spring' | 'hold' | 'focus' | 'plate';
 
 export interface Finding {
   readonly kind: MotionFindingKind;
@@ -161,6 +161,14 @@ export const FINDING_KINDS: Readonly<Record<MotionFindingKind, { readonly means:
   slide: {
     means: 'a node marked as planted on the ground (a foot in a walk) that moves while it stands there',
     fix: 'keep its place in its layer through the window: plan the parents and the node together (a walk does), or end the window where it lifts',
+  },
+  'plate-edge': {
+    means: 'a raster plate (image()) whose picture ends inside the frame: the frame shows past its edge',
+    fix: 'make the plate larger, or move it or the camera less; for a drift or a pan, a larger zoom gives the picture room; a plate meant to end in the frame is marked with intended()',
+  },
+  'plate-upsample': {
+    means: 'a raster plate (image()) drawn so large that a pixel of its picture covers more than 1.5 pixels of the frame: it looks soft',
+    fix: 'give it a picture with more pixels, or draw it smaller: a lower zoom, a smaller scale, a camera that comes less close',
   },
 };
 

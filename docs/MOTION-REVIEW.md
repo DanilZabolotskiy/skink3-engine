@@ -114,6 +114,8 @@ The text report is capped: at most 12 subjects and 4 findings per subject. Gener
 | `spring-no-overshoot` | A spring that is set to bounce (`z` of 0.4 or less) lagged at least 10 px and then came to rest without passing its place by a visible amount. It reads as lag, not as a spring. | Lower `f` so that it lags more, or lower `z`; or use a preset that says what you get (`light`, `heavy`); or drop the spring. |
 | `dead-area` | Nothing moves on its own in the whole frame for more than 4 s, or in one of its six regions for more than 6 s. | Give something there a life of its own: an idle wander, a pulse, particles that cover the area, a heat haze over it, or an action staged there. |
 | `slide` | A node that a `drive` key marks as planted on the ground (a shoe in a figure's `walk`) moves more than 1 unit of its layer within a window it should stand still in: a foot that skates. | Plan the node and its parents together, so that its place in the layer holds through the window (a `walk` does); or end the window where the foot lifts. |
+| `plate-edge` | The picture of a raster plate (`image()`) ends more than 1 px inside the frame, where its mask does not cut it away: the camera, a pan or a drift shows past its edge. The edges of a mask are meant and not reported; a clip, or what is drawn over the plate, is not taken into account. | Make the plate larger, or move it or the camera less; give a drift or a pan room with a larger `zoom`. A plate meant to end in the frame (a picture in a frame) is marked with `intended(id, 'plate-edge', why)`. |
+| `plate-upsample` | A pixel of a plate's picture covers more than 1.5 pixels of the 1080p frame across: the picture looks soft beside the vectors. | Give it a picture with more pixels, or draw it smaller: a lower `zoom` or scale, a camera that comes less close. |
 
 Things that are legitimate and are not flagged:
 
@@ -238,6 +240,8 @@ All of them live in `src/review/thresholds.ts`, with the reason for each value. 
 | `holdSeconds` | 4 | s | Measured on reference videos: the longest hold of the whole frame is about 4 seconds. |
 | `regionHoldSeconds` | 6 | s | A sixth of the frame may rest longer than the whole frame, but not for most of a shot. |
 | `slide` | 1 | units | A foot that stands on the ground and creeps by more than a pixel reads as skating; below that it is rounding. |
+| `plateEdgePx` | 1 | px | An edge of a picture that comes more than a pixel into the frame shows what is behind it as a line or a strip. |
+| `plateUpsample` | 1.5 | x | A picture enlarged more than one and a half times looks soft beside the sharp vectors over it. |
 | `reportSubjects` | 12 | subjects | The text report shows the worst subjects; the JSON file holds everything. |
 | `reportPerSubject` | 4 | findings | Findings shown per subject in the text report. |
 | `checkWorst` | 5 | findings | Findings that `skink3 check` shows before it points to `skink3 motion`. |

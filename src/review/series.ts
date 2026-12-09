@@ -324,6 +324,9 @@ export interface SampleOptions {
   readonly particles?: boolean;
 }
 
+/** A plate (image()) whose picture drifts in it. */
+const drifts = (n: CNode): boolean => n.node.type === 'shape' && n.node.image !== undefined && (n.node.image.drift[0] !== 0 || n.node.image.drift[1] !== 0);
+
 /** Region bits of a circle on screen (0 when it is outside the frame). */
 export function regionsOf(sx: number, sy: number, r: number): number {
   if (sx + r < 0 || sy + r < 0 || sx - r > STAGE_W || sy - r > STAGE_H) return 0;
@@ -565,6 +568,8 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
       (n.stroke !== null && n.stroke.draws.length + n.stroke.solids.length + n.stroke.pulses.length > 0) ||
       // Dashes that flow along a stroke.
       (node.type === 'stroke' && node.flow !== undefined && node.flow.some((k) => k[1] !== 0)) ||
+      // A picture that drifts in its plate.
+      drifts(n) ||
       (n.parent >= 0 && still[n.parent] === 0) ||
       (node.type === 'label' && still[n.targetIndex] === 0);
     still[n.index] = animated ? 0 : 1;
@@ -595,7 +600,7 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
       open: type === 'eye' ? f32() : null,
       level: n.level ? f32() : null,
       axis: n.axis ? { sx: f32().fill(1), sy: f32().fill(1) } : null,
-      life: type === 'stroke' || n.count !== null ? f32() : null,
+      life: type === 'stroke' || n.count !== null || drifts(n) ? f32() : null,
       roll: (n.node.type === 'text' || n.node.type === 'label') && n.node.count?.roll === true && n.count !== null && n.count.segs.length > 0 ? f32() : null,
       outline: n.outline || n.form?.drive ? f32() : null,
       width: n.width ? f32() : null,
@@ -884,6 +889,8 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
         const wheels = countWheels((u) => sampleCount(track, u), f, FPS, node.count.decimals, rollWheels([track.base, ...track.segs.map((g) => g.to)], node.count.decimals));
         s.roll[f] = f === 0 ? 0 : rollTravel(wheels) * ROLL_PITCH * size * xf.scale;
       }
+      // A picture that drifts in its plate: how far it has drifted.
+      if (s.life && node.type === 'shape' && node.image) s.life[f] = Math.hypot(node.image.drift[0], node.image.drift[1]) * t * xf.scale;
       if (s.life && node.type === 'stroke') {
         const length = pathTable(strokePathOf(n, t)).length;
         let life = (sampleDrawn(n.stroke!, t) + (node.dash ? sampleSolid(n.stroke!, t) : 0)) * length;

@@ -44,6 +44,7 @@ import { resolveString } from '../text/strings.ts';
 import { sampleBackground, type BackgroundState } from './background.ts';
 import { BLINK, type CLayer, type CNode, type CompiledShot } from './compile.ts';
 import { sampleFill } from './fill.ts';
+import { plateAt, type PlateAt } from './plate.ts';
 import { sampleGradient, type PaintGradient } from './gradient.ts';
 import { formAt } from './form.ts';
 import { globeFade, globePlace, globeView, surfaceLine, surfacePath, surfaceRuns } from './globe.ts';
@@ -658,6 +659,11 @@ export interface ShapeItem {
   readonly gradient?: PaintGradient;
   /** A field of bokeh: the moment, in seconds, its discs are drawn at. Left out: any other shape. */
   readonly time?: number;
+  /**
+   * A raster plate (image()): the moment, in seconds, its drift is drawn at, where its grade is, and the shape of its
+   * mask where that shape is at this frame (a mask by a region). Left out: any other shape.
+   */
+  readonly plate?: PlateAt & { readonly time: number; readonly mask?: ClipShape };
   /** A globe: the moment, in seconds, its turn and the drift of its layers are drawn at. Left out: any other shape. */
   readonly globeAt?: number;
   /**
@@ -2280,7 +2286,7 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
             }
           }
           // A body of a group that says what detail its bodies are worth is plain while it is small: its top alone, where its top is.
-          items.push({ kind: 'shape', node: n, xf, alpha: a, ...reshaped(n), ...filled(n), ...inked(index), ...(looks?.has(index) ? { lens: looks.get(index)! } : {}), ...(worth?.plain ? {} : standing(index)), ...(worth ? { detail: worth } : {}), ...upon(n), ...raised(n), ...sunlit(n), ...(node.globe ? { globeAt: t, ...globeLayersAt(n, t) } : {}), ...(node.bokeh ? { time: t } : {}) });
+          items.push({ kind: 'shape', node: n, xf, alpha: a, ...reshaped(n), ...filled(n), ...inked(index), ...(looks?.has(index) ? { lens: looks.get(index)! } : {}), ...(worth?.plain ? {} : standing(index)), ...(worth ? { detail: worth } : {}), ...upon(n), ...raised(n), ...sunlit(n), ...(node.globe ? { globeAt: t, ...globeLayersAt(n, t) } : {}), ...(node.bokeh ? { time: t } : {}), ...(n.plate ? { plate: { ...plateAt(n.plate, t), time: t, ...(n.plate.maskIndex >= 0 ? { mask: { node: c.nodes[n.plate.maskIndex]!, xf: placeOf(n.plate.maskIndex), ...reshaped(c.nodes[n.plate.maskIndex]!) } } : {}) } } : {}) });
           break;
         case 'eye': {
           if (xf.scale <= HIDDEN) break;

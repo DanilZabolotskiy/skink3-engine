@@ -5,7 +5,7 @@
 // Opacity is not applied here: a faded node arrives wrapped in a group, and the
 // compositor fades the whole group as one picture.
 
-import { DOMMatrix, Path2D, type CanvasGradient, type CanvasRenderingContext2D } from 'skia-canvas';
+import { Canvas, DOMMatrix, Path2D, type CanvasGradient, type CanvasRenderingContext2D } from 'skia-canvas';
 import { quadAt, TAU, vrot, type Quad, type Vec2, type Xf } from '../core/math.ts';
 import { atmosphereTone, HIGHLIGHT_HUE, lightTone, mix, SHADOW_HUE, shadowTone, withAlpha } from '../look/color.ts';
 import { litParts } from '../look/light.ts';
@@ -33,6 +33,7 @@ import { penTips, writingField, writtenBands, type WritingField } from './writin
 import type { TextFace, TextNode } from '../scene/types.ts';
 import { canvasGradient, pathBox, shapeBox } from './paint.ts';
 import { drawBokeh } from '../fx/bokeh.ts';
+import { drawPlate } from './plate.ts';
 import { drawXrayShape, xrayLine } from '../fx/xray.ts';
 import { ROLL_MIDDLE, ROLL_PITCH } from '../text/count.ts';
 import { ensureFonts, fontString } from '../text/fonts.ts';
@@ -64,6 +65,8 @@ export interface Paint {
   readonly light: Vec2;
   /** A tone derived from a palette colour, as it appears at this layer's depth. */
   tone(kind: ToneKind, hex: string): string;
+  /** The atmosphere the layer's colours lean toward, and how far: what tone('base') does to a colour. */
+  readonly atmosphere: { readonly color: string; readonly amount: number };
 }
 
 const paints = new Map<string, Paint>();
@@ -81,6 +84,7 @@ export function makePaint(light: Vec2, atmosphere: string, tint: number, hues: T
     const cache = new Map<string, string>();
     paint = {
       light,
+      atmosphere: { color: atmosphere, amount: tint },
       tone(kind, hex) {
         const k = `${kind}${hex}`;
         let v = cache.get(k);
@@ -754,6 +758,11 @@ export function drawShape(ctx: CanvasRenderingContext2D, item: ShapeItem, paint:
   }
   if ((item.node.node as ShapeNode).globe) {
     drawGlobe(ctx, item, (hex) => paint.tone('base', hex));
+    return;
+  }
+  if (item.plate) {
+    // A plate drawn outside the frame's layers (the frame draws it with canvases it disposes of itself).
+    drawPlate(ctx, item, paint, (w, h) => new Canvas(w, h, { gpu: false }));
     return;
   }
   const field = (item.node.node as ShapeNode).bokeh;
