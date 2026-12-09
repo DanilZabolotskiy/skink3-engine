@@ -595,6 +595,15 @@ circle({ id: 'ball', r: 46, fill: 'accent.coral', ink: true }),              // 
 ```
 
 - **A group with `ink` is one silhouette.** Every shape and line in it is outlined, all the outlines first and then all the fills, so where two of its members overlap no line shows between them. A member's own `{ width, color }` changes its outline within that pass; `false` leaves a member and what is in it out. A group inside with its own `ink` is a silhouette of its own, outlined where it is drawn, over what was drawn before it; it takes its parent's colour when it names none.
+- **A figure of several silhouettes.** A silhouette of its own splits its parent where it lies: the members before it are outlined and drawn, then it, then the members after it. So a figure is built in its order as back limbs, the body, front limbs, each a group with `ink`: the body's line shows over a back arm where the arm leaves it, a front arm crossing the torso keeps its whole line over it, and inside each silhouette (a head on the torso, an elbow) no line shows. Members of the parent on both sides of a silhouette of its own are outlined apart, so keep the body's members together.
+
+```ts
+group({ id: 'figure', ink: true, children: [
+  group({ id: 'back', ink: true, children: [backArm, backLeg] }),
+  legs, torso, head,                                           // the body: one silhouette, no seam at the neck
+  group({ id: 'front', ink: true, children: [upperArm, foreArm, hand] }),   // its line over the torso, none at the elbow
+] }),
+```
 - **A shape or a line with `ink` outside such a group** is outlined just under itself, and what is in it is not.
 - **The outline lies outside:** it is the outline stroked twice its width under the fill, so the shape is as large as it was made. On a line it runs along both sides and round the ends.
 - **Its colour** is the palette's ink: the colour it names in `tones.ink`, or else a dark tone of its darkest colour leaning toward its shadow hue, never black (see Tones). A member that fades fades its outline with it.

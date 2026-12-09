@@ -72,7 +72,7 @@ lens({ id: 'loupe', of: 'map', look: 'c', zoom: 3, r: 150, fill: 'light.cream', 
 fabric({ id: 'town', blocks: [[[0, 0], [9, 0], [9, 9]]], fills: 'mid.mist' }).node; // + squares, streets, clear, shadow, rim, detail, part
 ```
 
-- Shape options: `lit` (`true`: cel; `'set'`: softer; `'gloss'`; `false`), `edge` (cel terminator), `ink: true | { width, color }` (outline; strokes, groups too: one silhouette), `rimLight`, `idle: { amp, period }`, `follow`, `body`, `highlight`, `lift`, `soft` (groups too), `rise` (+ `side`; strokes too), `stands` (a sail). `relief`: `reliefHeight`, `samplePixels`, `picture`, `backdrop`, `smooth`, `shadows: true | { color, amount, soft }`.
+- Shape options: `lit` (`true`: cel; `'set'`: softer; `'gloss'`; `false`), `edge` (cel terminator), `ink: true | { width, color }` (outline; strokes, groups too: one silhouette, and one with ink in it its own, drawn in order: back limbs, body, front limbs), `rimLight`, `idle: { amp, period }`, `follow`, `body`, `highlight`, `lift`, `soft` (groups too), `rise` (+ `side`; strokes too), `stands` (a sail). `relief`: `reliefHeight`, `samplePixels`, `picture`, `backdrop`, `smooth`, `shadows: true | { color, amount, soft }`.
 - `stroke`: `smooth: 0`: straight; `arcPoints(center, r, from, to)`: arc or ring.
 - `globe`: layer `drift` (deg/s), `soft`, `id` (`fadeTo`, `fillTo`); `light`: `from`, `lit`, `night`. Children at `[lon, lat, height?]` ride it, hidden behind; a `[lon, lat]` `stroke` lies on it.
 - `label`: tail at `target`'s edge on `side`; wraps, then shrinks, never cut. `text`: free-standing; a shape's child: on it; in a `parallax: 0` layer: the frame's.

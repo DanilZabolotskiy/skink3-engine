@@ -247,7 +247,9 @@ export function fadedStrokeOutside(item: GroupItem, transform: () => DrawingMatr
  * whole: its light, its children and anything overlapping inside it.
  *
  * A group outlined as one silhouette (ink) is drawn twice in place: the outlines of what is in it (the pass 'ink',
- * which draws nothing else, and leaves out a group inside it that is a silhouette of its own), then what is in it.
+ * which draws nothing else, and leaves out a group inside it that is a silhouette of its own), then what is in it. A
+ * silhouette of its own inside it splits it where it lies: what comes before it is outlined and drawn first, then it,
+ * then what comes after it, so its line shows over what it covers and the line of what comes after shows over it.
  */
 function drawItems(
   ctx: CanvasRenderingContext2D,
@@ -308,9 +310,11 @@ function drawItems(
         break;
       case 'group': {
         if (item.ink) {
-          // One silhouette: all its outlines under all its fills.
-          drawItems(ctx, item.items, paint, target, stretches, 'ink');
-          drawItems(ctx, item.items, paint, target, stretches, 'fill');
+          // One silhouette: all its outlines under all its fills, run by run between the silhouettes of their own in it.
+          for (const run of silhouetteRuns(item.items)) {
+            drawItems(ctx, run, paint, target, stretches, 'ink');
+            drawItems(ctx, run, paint, target, stretches, 'fill');
+          }
           break;
         }
         if (item.retained) {
@@ -479,6 +483,41 @@ function drawItems(
 }
 
 const NO_STRETCH: readonly StretchItem[] = [];
+
+/**
+ * What a silhouette draws, in order: its runs of members between the silhouettes of their own in it, each such one a
+ * run by itself (with what holds it: a picture, a clip, a stretch or a plane). Its outlines and fills go run by run.
+ */
+function silhouetteRuns(items: readonly Item[]): (readonly Item[])[] {
+  if (!items.some(holdsSilhouette)) return [items];
+  const runs: Item[][] = [];
+  let run: Item[] = [];
+  for (const item of items) {
+    if (!holdsSilhouette(item)) {
+      run.push(item);
+      continue;
+    }
+    if (run.length > 0) runs.push(run);
+    runs.push([item]);
+    run = [];
+  }
+  if (run.length > 0) runs.push(run);
+  return runs;
+}
+
+/** Whether an item is a silhouette of its own (a group with ink), or a picture, a clip, a stretch or a plane that holds one. */
+function holdsSilhouette(item: Item): boolean {
+  switch (item.kind) {
+    case 'group':
+      return item.ink === true || (!item.retained && !item.sampled && item.items.some(holdsSilhouette));
+    case 'clip':
+    case 'stretch':
+    case 'plane':
+      return item.items.some(holdsSilhouette);
+    default:
+      return false;
+  }
+}
 
 /**
  * Whether the outline pass of a silhouette draws anything of an item: a shape or a line outlined with it, or a group, a

@@ -172,6 +172,37 @@ test('ink: in one group, an arm over the body shows no line where it crosses it;
   assert.ok(seam(own) > 300, `an arm that is a silhouette of its own keeps its line over the body: ${seam(own)} dark pixels`);
 });
 
+test('ink: a figure of silhouettes in their order: a back arm under the body\'s line, a front arm with its own line over it, each seamless inside', async () => {
+  const L = { fill: 'light.snow', lit: false } as const;
+  const figure = (children: LayerSpec['nodes']) => make([group({ id: 'figure', ink: true, children })]);
+  // A back arm, behind the body, sticks out past its right edge.
+  const back = group({ id: 'back', ink: true, children: [capsule({ id: 'backArm', at: [0, 60], length: 360, r: 18, ...L })] });
+  const torso = rect({ id: 'torso', w: 200, h: 300, radius: 0, ...L });
+  const head = circle({ id: 'head', at: [0, -190], r: 70, ...L });
+  // A front arm of two parts, bent at the elbow: across the torso, then down outside it.
+  const front = group({
+    id: 'front',
+    ink: true,
+    children: [capsule({ id: 'upper', at: [50, -40], length: 216, r: 18, ...L }), capsule({ id: 'fore', at: [140, 20], length: 156, r: 18, rotation: 90, ...L })],
+  });
+  const at = await picture(figure([back, torso, head, front]));
+  const dark = (x: number, y: number): boolean => luma(at(x, y)) < SNOW - 30;
+  const count = (xs: readonly number[], ys: readonly number[]): number => xs.reduce((n, x) => n + ys.filter((y) => dark(x, y)).length, 0);
+  const span = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  // The body's line shows over the back arm, where the arm leaves the body, and the arm is outlined past it.
+  assert.ok(dark(103, 60), 'the body\'s line over the back arm');
+  assert.ok(!dark(111, 60), 'then the back arm itself');
+  assert.ok(dark(181, 60) && dark(170, 39), 'the back arm\'s own outline, past the body');
+  // Behind the body, the back arm shows nothing.
+  assert.equal(count(span(-90, 90), [39, 40, 41, 79, 80, 81]), 0, 'no line of the back arm inside the body');
+  // The front arm keeps its line over the torso: above and below the upper arm.
+  assert.ok(count(span(-20, 80), [-61, -60, -20, -19]) > 300, 'the front arm\'s line over the torso');
+  // The body is one silhouette: no line where the head overlaps the torso.
+  assert.equal(count(span(-40, 40), span(-148, -124)), 0, 'no seam between the head and the torso');
+  // The front arm is one silhouette: no line at the elbow.
+  assert.equal(count(span(130, 150), span(-50, -30)), 0, 'no seam at the elbow');
+});
+
 test('ink: a line is outlined along both sides and round its ends, under it', async () => {
   const at = await picture(make([stroke({ id: 's', points: [[-200, 0], [200, 0]], color: 'light.snow', width: 20, ink: true })]));
   // 10 units on each side of its middle is the line; the next 6 its outline.
