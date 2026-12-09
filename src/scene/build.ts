@@ -34,14 +34,18 @@ import { compileShot } from './compile.ts';
 import { checkGradient, gradientColor, isGradient, type GradientSpec } from './gradient.ts';
 import { RELIEF_SMOOTH_MAX, smoothHeights } from './ground.ts';
 import { flatten as seenStraightOn, PLANES, type PerspFocus, type PerspSpec, type PlaneAxes } from './space.ts';
-import { CAST_MAX_LENGTH, DETAIL_MAX, EYE_MAX_REACH, FINDING_KINDS_ALL, HAZE_MAX, LINK_MAX_WIDTH, OPENING_SHAPES, RISE_MAX, ROOF_CONTRAST_MAX, ROOF_KINDS, STREAK_MAX } from './types.ts';
+import { CAST_MAX_LENGTH, DETAIL_MAX, EYE_MAX_REACH, FINDING_KINDS_ALL, HAZE_MAX, LINK_MAX_WIDTH, OPENING_SHAPES, RISE_MAX, ROOF_CONTRAST_MAX, ROOF_KINDS, STREAK_MAX, PARTICLE_SHAPES, TEXT_FACES } from './types.ts';
 import type {
   BackgroundSpec,
   BodySpec,
   CameraPathSpec,
   CameraSpec,
   CastSpec,
+  ChalkSpec,
   CountSpec,
+  FlutterSpec,
+  ParticleShape,
+  TextFace,
   FogSpec,
   GlobeLayerSpec,
   GlobeSpec,
@@ -1423,11 +1427,19 @@ export function stroke(o: {
   openings?: ShapeOptions['openings'];
   /** An outline along both sides and round the ends, drawn under the line: as on a shape. Not on a wall (rise). */
   ink?: boolean | { width?: number; color?: ColorRef };
+  /** true, or { dry, seed }: a dry chalk line, broken and grainy; dry 0..1 is how much of the board shows through (0.35). */
+  chalk?: boolean | { dry?: number; seed?: number };
   /** Key of the node's voice in the bank of sounds. */
   sound?: string;
 }): StrokeNode {
   const where = `stroke("${o?.id}")`;
-  checkKeys(where, o, ['id', 'points', 'color', 'width', 'closed', 'smooth', 'curveSteps', 'dash', 'solid', 'drawn', 'at', 'rotation', 'scale', 'opacity', 'glow', 'pulseColor', 'clipTo', 'sound', 'depth', 'least', 'flow', 'rise', 'side', 'openings', 'ink']);
+  checkKeys(where, o, ['id', 'points', 'color', 'width', 'closed', 'smooth', 'curveSteps', 'dash', 'solid', 'drawn', 'at', 'rotation', 'scale', 'opacity', 'glow', 'pulseColor', 'clipTo', 'sound', 'depth', 'least', 'flow', 'rise', 'side', 'openings', 'ink', 'chalk']);
+  const chalk = chalkOf(where, o.id, o.chalk);
+  if (chalk) {
+    // Chalk is a texture of a flat line: a dash, a wall or a line of a space would each need a grain of their own.
+    for (const k of ['dash', 'rise', 'least', 'curveSteps'] as const) if (o[k] !== undefined) fail(where, `a chalk line is drawn as fibres along a flat line; leave ${k} out`);
+    if (Array.isArray(o.points) && o.points.some((p) => Array.isArray(p) && p.length === 3)) fail(where, 'a chalk line lies flat: give points [x, y]');
+  }
   if (o.ink !== undefined && o.ink !== false && o.rise !== undefined) fail(where, 'ink outlines a flat line, and this is a wall (rise); leave ink out');
   if (o.curveSteps !== undefined && ![1, 2, 4, 8, 16, 32].includes(o.curveSteps)) fail(where, 'curveSteps must be 1, 2, 4, 8, 16 or 32');
   if (!Array.isArray(o.points) || o.points.length < 2) fail(where, 'points must be a list of at least two points [x, y]');
@@ -1461,6 +1473,7 @@ export function stroke(o: {
     // Written only when it is given: a stroke without it is the data it always was.
     ...(o.pulseColor === undefined ? {} : { pulseColor: color(where, 'pulseColor', o.pulseColor) }),
     ...(solid ? { points3: solid } : {}),
+    ...(chalk ? { chalk } : {}),
     ...order(where, o.depth),
     ...voice(where, o.sound),
     type: 'stroke',
@@ -1596,11 +1609,19 @@ export function text(o: {
   count?: number | { from: number; decimals?: number; grouping?: boolean; roll?: boolean };
   /** Id of a shape of the same layer: the text is drawn only inside that shape's outline. */
   clipTo?: string | readonly string[];
+  /** The typeface: "sans" (default) or "hand", a handwritten face. */
+  face?: TextFace;
+  /** true, or { dry, seed }: letters of dry chalk, grainy, with broken edges; dry 0..1 (0.35). */
+  chalk?: boolean | { dry?: number; seed?: number };
   /** Key of the node's voice in the bank of sounds. */
   sound?: string;
 }): TextNode {
   const where = `text("${o?.id}")`;
-  checkKeys(where, o, ['id', 'text', 'ink', 'at', 'rotation', 'scale', 'opacity', 'size', 'minSize', 'maxWidth', 'maxLines', 'weight', 'align', 'box', 'runInk', 'count', 'clipTo', 'sound', 'depth']);
+  checkKeys(where, o, ['id', 'text', 'ink', 'at', 'rotation', 'scale', 'opacity', 'size', 'minSize', 'maxWidth', 'maxLines', 'weight', 'align', 'box', 'runInk', 'count', 'clipTo', 'sound', 'depth', 'face', 'chalk']);
+  if (o.face !== undefined && !TEXT_FACES.includes(o.face)) fail(where, `face must be one of ${TEXT_FACES.map((f) => `"${f}"`).join(', ')}, got ${JSON.stringify(o.face)}`);
+  const chalk = chalkOf(where, o.id, o.chalk);
+  if (chalk && o.runInk !== undefined) fail(where, 'chalk letters are drawn in one ink: leave runInk out');
+  if (chalk && typeof o.count === 'object' && o.count !== null && (o.count as { roll?: unknown }).roll === true) fail(where, 'the rolling digits of a meter are clean print: leave chalk out, or roll');
   if (typeof o.text !== 'string' || !isStringKey(o.text)) {
     fail(where, `text must be a string-table key such as "title.main", got ${JSON.stringify(o.text)}. On-screen text never appears in scene code: put the words in the shot's string tables`);
   }
@@ -1614,6 +1635,9 @@ export function text(o: {
     ...order(where, o.depth),
     ...voice(where, o.sound),
     ...(o.runInk === undefined ? {} : { runInk: color(where, 'runInk', o.runInk) }),
+    // Written only when they are given: a text without them is the data it always was.
+    ...(o.face === undefined || o.face === 'sans' ? {} : { face: o.face }),
+    ...(chalk ? { chalk } : {}),
     type: 'text',
     id: idOf(where, o.id),
     text: o.text,
@@ -1706,6 +1730,63 @@ export function eye(o: {
   };
 }
 
+/** Shapes that look the same at every turn: a spin, a flip or a heading means nothing on them. */
+const ROUND_PARTICLES: readonly ParticleShape[] = ['disc', 'dust', 'puff'];
+
+/** The form of an emitter's particles and how they turn, written into it only when given: an emitter without them is the data it always was. */
+function particleLook(
+  where: string,
+  o: { shape?: unknown; spin?: unknown; flutter?: unknown; orient?: unknown; ring?: unknown; streak?: unknown; direction?: unknown; core?: unknown },
+): Pick<EmitterNode, 'shape' | 'spin' | 'flutter' | 'orient' | 'ring'> {
+  const out: { shape?: ParticleShape; spin?: Vec2; flutter?: FlutterSpec; orient?: true; ring?: Vec2 } = {};
+  const shape = (o.shape ?? 'disc') as ParticleShape;
+  if (o.shape !== undefined) {
+    if (!PARTICLE_SHAPES.includes(o.shape as ParticleShape)) fail(where, `shape must be one of ${PARTICLE_SHAPES.map((s) => `"${s}"`).join(', ')}, got ${JSON.stringify(o.shape)}`);
+    if (shape !== 'disc') out.shape = shape;
+  }
+  const round = ROUND_PARTICLES.includes(shape);
+  if (shape === 'line' && o.streak === undefined) fail(where, 'shape "line" is drawn along the streak of each particle: give it a streak (seconds of its way)');
+  if (o.core !== undefined && shape !== 'disc') fail(where, `a core is an inner disc of a round particle; a "${shape}" has none: leave core out`);
+  if (o.spin !== undefined) {
+    if (round || shape === 'line') fail(where, `a "${shape}" looks the same at every turn: spin is for petal, leaf, rect and shard`);
+    out.spin = range(where, 'spin', o.spin, 0, 3600);
+  }
+  if (o.flutter !== undefined) {
+    if (round || shape === 'line') fail(where, `a "${shape}" has no sides to flip: flutter is for petal, leaf, rect and shard`);
+    const f = typeof o.flutter === 'object' && o.flutter !== null && !Array.isArray(o.flutter) ? (o.flutter as { rate?: unknown; sway?: unknown }) : { rate: o.flutter };
+    if (f !== o.flutter) checkKeys(`${where} flutter`, f, ['rate', 'sway']);
+    out.flutter = { rate: range(where, 'flutter.rate', f.rate, 0.05, 12), sway: f.sway === undefined ? 0 : num(where, 'flutter.sway', f.sway, 0, 2000) };
+  }
+  if (o.orient !== undefined) {
+    if (o.orient !== true && o.orient !== false) fail(where, `orient must be true or false, got ${JSON.stringify(o.orient)}`);
+    if (o.orient === true) {
+      if (round || shape === 'line') fail(where, `a "${shape}" has no heading to show: orient is for petal, leaf, rect and shard (a line already lies along its way)`);
+      if (o.spin !== undefined) fail(where, 'orient points every particle along its way, so it cannot spin as well: give one of them');
+      out.orient = true;
+    }
+  }
+  if (o.ring !== undefined) {
+    if (o.direction !== undefined) fail(where, 'on a ring every particle flies out along its own radius: leave direction out (spread turns them from it)');
+    out.ring = range(where, 'ring', o.ring, 0, 4000);
+  }
+  return out;
+}
+
+/** How much of the board a chalk line shows through when it does not say. */
+export const CHALK_DRY = 0.35;
+
+/** The chalk of a stroke or a text: null without one. Its grain is seeded by the node's id unless it gives a seed. */
+function chalkOf(where: string, id: unknown, value: unknown): ChalkSpec | null {
+  if (value === undefined || value === false) return null;
+  if (value !== true && (typeof value !== 'object' || value === null || Array.isArray(value))) fail(where, `chalk must be true or { dry, seed }, got ${JSON.stringify(value)}`);
+  const o = value === true ? {} : (value as { dry?: unknown; seed?: unknown });
+  if (value !== true) checkKeys(`${where} chalk`, o, ['dry', 'seed']);
+  let seed = 0;
+  if (o.seed !== undefined) seed = Math.round(num(where, 'chalk.seed', o.seed, 0, 2 ** 31));
+  else for (const ch of String(id)) seed = (Math.imul(seed ^ ch.codePointAt(0)!, 16777619) >>> 0) % 2 ** 31;
+  return { dry: o.dry === undefined ? CHALK_DRY : num(where, 'chalk.dry', o.dry, 0, 0.9), seed };
+}
+
 /** A particle emitter. Give it `rate`, `bursts` or `onContact` (or several). */
 export function emitter(o: {
   id: string;
@@ -1758,6 +1839,16 @@ export function emitter(o: {
   clipTo?: string | readonly string[];
   /** Seconds, up to 1: each particle is drawn as a streak as long as the way it travels in that time: rain, sparks. */
   streak?: number;
+  /** The form of every particle: "disc" (default), "petal", "leaf", "rect", "shard", "dust", "puff" or "line" (with a streak). */
+  shape?: ParticleShape;
+  /** Degrees a second, [min, max] or one number: each particle turns at a speed between them, one way or the other. */
+  spin?: Vec2 | number;
+  /** Flips a second ([min, max] or one number), or { rate, sway }: each particle flips over and sways sideways (units). */
+  flutter?: Vec2 | number | { rate: Vec2 | number; sway?: number };
+  /** true: every particle points along its way. */
+  orient?: boolean;
+  /** Radii [inner, outer] or one number: particles are born on a ring about the place and fly out from its middle. */
+  ring?: Vec2 | number;
   /** Key of the emitter's voice in the bank of sounds: what its bursts sound like. */
   sound?: string;
 }): EmitterNode {
@@ -1765,7 +1856,9 @@ export function emitter(o: {
   checkKeys(where, o, [
     'id', 'colors', 'size', 'life', 'at', 'attach', 'area', 'rate', 'from', 'until', 'bursts', 'onContact', 'prewarm',
     'direction', 'spread', 'speed', 'gravity', 'drag', 'turbulence', 'glow', 'core', 'sizing', 'opacity', 'fade', 'clipTo', 'streak', 'sound',
+    'shape', 'spin', 'flutter', 'orient', 'ring',
   ]);
+  const look = particleLook(where, o);
   if (o.sizing !== undefined && o.sizing !== 'spark' && o.sizing !== 'steady' && o.sizing !== 'grow') fail(where, `sizing must be "spark", "steady" or "grow", got ${JSON.stringify(o.sizing)}`);
   if (!Array.isArray(o.colors) || o.colors.length === 0) fail(where, 'colors must be a non-empty array of palette references');
   let fade: Vec2 | undefined;
@@ -1815,6 +1908,7 @@ export function emitter(o: {
     ...(fade === undefined ? {} : { fade }),
     ...clipOf(where, o.clipTo),
     ...(o.streak === undefined ? {} : { streak: num(where, 'streak', o.streak, 0.001, STREAK_MAX) }),
+    ...look,
     ...voice(where, o.sound),
     type: 'emitter',
     id: idOf(where, o.id),
@@ -1828,7 +1922,8 @@ export function emitter(o: {
     onContact,
     prewarm: o.prewarm === undefined ? 0 : num(where, 'prewarm', o.prewarm, 0, 120),
     direction: o.direction === undefined ? -90 : num(where, 'direction', o.direction, -3600, 3600),
-    spread: o.spread === undefined ? 360 : num(where, 'spread', o.spread, 0, 360),
+    // On a ring every particle flies out along its own radius, turned from it by up to half the spread.
+    spread: o.spread === undefined ? (look.ring ? 0 : 360) : num(where, 'spread', o.spread, 0, 360),
     speed: o.speed === undefined ? [20, 60] : range(where, 'speed', o.speed, 0, 1e5),
     life: range(where, 'life', o.life, 0.05, 600),
     size: range(where, 'size', o.size, 0.1, 500),

@@ -26,6 +26,7 @@ import { projectedLine } from './projected-line.ts';
 import { drawGlobe } from './globe.ts';
 import { framePath } from './fresh.ts';
 import { drawRelief } from './relief.ts';
+import { drawShapedParticles } from './particle-shapes.ts';
 import { canvasGradient, pathBox, shapeBox } from './paint.ts';
 import { drawBokeh } from '../fx/bokeh.ts';
 import { drawXrayShape, xrayLine } from '../fx/xray.ts';
@@ -1484,6 +1485,7 @@ function addStreak(p: Path2D, x: number, y: number, dx: number, dy: number, r: n
 
 /** Particles, batched into one path per colour, plus one for their inner discs if the emitter has a core. Streaks when the item has tails. */
 export function drawParticles(ctx: CanvasRenderingContext2D, item: ParticlesItem, paint: Paint, alpha = 1): void {
+  if ((item.node.node as EmitterNode).shape) return drawShapedParticles(ctx, item, paint, alpha);
   if (item.alphas) {
     drawFadingParticles(ctx, item, item.alphas, paint, alpha);
     return;

@@ -1322,7 +1322,7 @@ A simple creature is a blob with two eyes as children, optionally with `capsule`
 
 ### `emitter({ id, colors, size, life, ... })`
 
-Particles are small circles, or with `streak` short streaks along their way. By default each swells quickly and then shrinks to nothing (`sizing: 'spark'`); with `sizing: 'steady'` it keeps its size for nearly all of its life; with `sizing: 'grow'` it grows to its death while it fades away. They live in the layer's space.
+Particles are small circles, or with `streak` short streaks along their way, or with `shape` petals, leaves, confetti, shards, motes of dust, puffs or lines (see Shaped particles). By default each swells quickly and then shrinks to nothing (`sizing: 'spark'`); with `sizing: 'steady'` it keeps its size for nearly all of its life; with `sizing: 'grow'` it grows to its death while it fades away. They live in the layer's space.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -1349,6 +1349,11 @@ Particles are small circles, or with `streak` short streaks along their way. By 
 | `streak` | none | seconds, 0.001 to 1: every particle is drawn as a streak back along its way, as long as the way it travels in that time, and never longer than the way it has come since its birth: rain, sparks, a stream. The streak runs straight back along its velocity, as wide as the particle; a core is a streak too. A streak of 1/30 s or longer does not strobe however fast the particles go (see Motion review). The particles move as they do without it |
 | `clipTo` | none | id of a shape of the same layer: the particles are drawn only inside its outline (see Clipping) |
 | `sound` | none | key of the emitter's voice: what its bursts sound like (see Sound) |
+| `shape` | `'disc'` | the form of every particle: `'petal'`, `'leaf'`, `'rect'` (confetti), `'shard'`, `'dust'`, `'puff'`, `'line'` (see Shaped particles) |
+| `spin` | none | degrees per second, `[min, max]` or one number, each particle turning one way or the other: a petal, leaf, rect or shard |
+| `flutter` | none | turns over per second, or `{ rate, sway }`: a flat particle flips, and sways `sway` units across its fall as it does |
+| `orient` | none | `true`: a particle points along its way (a lick of flame, a dart) |
+| `ring` | none | `[inner, outer]`: particles are born on a ring round the position and sent straight out from it (a burst spread evenly round it) |
 
 An emitter needs at least one of `rate`, `bursts`, `onContact`; an emitter of `rate: 0` that a `rateTo` raises later counts. `from`, `until` and the `at` of a burst are 0 or later; an emitter that should already be running at frame 0 takes a `prewarm`.
 
@@ -1370,6 +1375,52 @@ fadeTo('mist', { at: 6, to: 0, dur: 1.5 }),                          // the mist
 - An emitter cannot stand in a group, so it takes no opacity and no soft edge from a parent. Particles soft at their edge stand in a layer of their own with a `blur`.
 - The motion review judges a fading particle, and counts it as life, only while it is seen: its own opacity times the emitter's at least 0.05. A particle whose opacity runs over its life by 0.004 a frame or more (full range in four seconds) is life even where it hardly drifts. An emitter's `opacity` is judged for a jump as a node's is.
 - An emitter without `fade` and `opacity` is the data, the bake and the picture it was.
+
+#### Shaped particles
+
+Petals drift down a spring street turning over as they fall, confetti bursts out of a box and flutters, sparks of a hit fly out as short lines, dust hangs in a beam of light. `shape` gives every particle of an emitter its form; the way it moves is the emitter's, as ever.
+
+```ts
+emitter({ id: 'petals', at: [0, -600], area: [1900, 40], colors: ['mid.rose', 'light.snow'], size: [8, 12], sizing: 'steady', life: [8, 10], rate: 5, prewarm: 8, direction: 90, spread: 20, speed: [40, 70], gravity: [0, 12], drag: 0.3, shape: 'petal', spin: [20, 80], flutter: { rate: [0.3, 0.7], sway: 30 } }),
+emitter({ id: 'confetti', at: [0, 120], bursts: [{ at: 1, count: 60 }], colors: ['accent.coral', 'accent.amber', 'accent.azure'], size: [7, 10], sizing: 'steady', life: [3, 4], direction: -90, spread: 70, speed: [500, 800], gravity: [0, 600], drag: 1.6, shape: 'rect', spin: [90, 300], flutter: [1, 2.5] }),
+emitter({ id: 'motes', at: [0, 0], area: [700, 500], colors: ['light.cream'], size: [3, 7], sizing: 'steady', fade: [0, 0.7], life: [3, 5], rate: 12, prewarm: 5, speed: [3, 10], shape: 'dust' }),
+```
+
+| Shape | What it is | Turns |
+|---|---|---|
+| `'disc'` | the round particle, as it always was | no |
+| `'petal'` | a rounded petal with a notch at its tip | `spin`, `flutter`, `orient` |
+| `'leaf'` | a leaf pointed at both ends; with `orient` a lick of flame | `spin`, `flutter`, `orient` |
+| `'rect'` | a piece of confetti, twice as long as it is wide | `spin`, `flutter`, `orient` |
+| `'shard'` | an uneven splinter with a sharp end: glass, stone, ice | `spin`, `flutter`, `orient` |
+| `'dust'` | a soft mote, bright in its middle, faded to nothing at its edge | no |
+| `'puff'` | a soft round puff, dense in its middle: smoke, steam, a cloud of dust | no |
+| `'line'` | a line tapered from its head back along its way, as long as its `streak` | it points along its way |
+
+- **`size`** is the radius of a round particle and half the length of a shaped one. `core` is for a disc alone; a `'line'` needs a `streak`.
+- **`spin`** turns each particle at a speed drawn from its range, either way. **`flutter`** flips a flat particle over: its width runs through 0 as its edge faces us, and its back is in the shade of its colour, so a petal and a piece of confetti glint as they fall. With `sway` it slides that far across its fall (across its `gravity`, or across its `direction` without one) and back with each flip, as a leaf does. **`orient`** points a particle along its way at every frame; it is refused with `spin`.
+- **`ring: [inner, outer]`** gives every particle a place on a ring round the emitter's position, between the two radii, and sends it straight out from the middle, give or take half of `spread` (default 0); a burst is spread evenly round the ring, each particle in a sector of its own. It is refused with `direction`.
+- **A particle drawn as a shape** is filled in its colour with no light. Particles that turn are filled together, one fill for each colour and side, so a field of thousands costs a few fills; a particle that fades is drawn on its own.
+- **The motion review** measures a particle that turns by its edge too: confetti that whirls ten times a second strobes (see Motion review). The physics review reads its turn as it reads its place.
+- An emitter without `shape` is the data, the bake and the picture it was.
+
+#### Fire, smoke and lines
+
+Four presets build what a scene often needs out of regions and emitters. They take palette colours and their own few options, and give nodes and keys to place as any others.
+
+```ts
+const camp = fire({ id: 'camp', at: [-300, 320], colors: ['accent.coral', 'accent.amber', 'light.cream'], dur: 8, width: 220, height: 320 });
+// in the layer: ...camp.nodes; in the timeline: ...camp.timeline
+smoke({ id: 'smoke', at: [-300, 0], area: [100, 20], colors: ['dark.haze'], prewarm: 4 }),
+speedLines({ id: 'rush', colors: ['light.snow'], rate: 0 }),            // radial, round the middle of its layer; rateTo('rush', ...) starts it
+speedLines({ id: 'wind', colors: ['light.snow'], kind: 'parallel', direction: 180, rate: 20 }),
+impact({ id: 'hit', at: [300, 40], time: [2, 3.5], colors: ['light.cream'], count: 12 }),
+```
+
+- **`fire({ id, colors: [outer, middle, core], dur, at?, from?, width?, height?, tongues?, flicker?, glow?, licks?, seed? })`**: three flat flames, one inside the other, whose tongues rise, lean and fall back as a fire flickers, from `from` (0) for `dur` seconds, and an emitter of licks that leave their tips. `width` (160) and `height` (260) are its size in units, its foot at `at`; `tongues` (5, 2 to 9) how many points it has; `flicker` (2.4, 0.5 to 6) how fast they change; `glow` (0.6) the glow of the outer flame and the core; `licks` (5 a second, 0 for none). It gives `{ nodes, node, timeline }`: spread `nodes` (the licks, then the flames) into a layer and `timeline` into the shot's; `node` is the group of the flames, under the id of the fire, to place, scale, fade or pop as any group. Its outlines are driven (see A node that follows a function of time), so the same seed is the same fire.
+- **`smoke({ id, colors, ... })`**: an emitter of soft puffs that rise, grow and fade: rate 5, size 24 to 56, life 2.6 to 4 s, rising at 45 to 85 units/s with a slow swirl. Every option of an emitter is taken and overrides its own.
+- **`speedLines({ id, colors, kind?, ... })`**: lines that rush past. `kind: 'radial'` (the default) sends them out from the middle of their layer, leaving `clear` (320) units round it empty: a push in, a fall, a rush forward; set it in a layer of `parallax: 0` to keep them on the frame while the camera pushes in. `kind: 'parallel'` sends them all one way, `direction` (0, 90, 180 or -90), from beyond the edge they come from across the whole frame: wind, a dash. `rate` (50) lines a second, `size` [1.6, 3.2] their width, `speed` [2200, 3000]; `rateTo` brings them in and out. Every other option of an emitter is taken.
+- **`impact({ id, at, time, colors, count?, reach?, size?, glow? })`**: a burst of `count` (10, 2 to 64) short lines out of a point at `time` (a moment, or a list of them), that fly `reach` (150) units and stop: a hit, a landing, a click of something into place.
 
 ## Timeline: intents
 
