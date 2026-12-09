@@ -2,15 +2,18 @@
 
 These rules hold for every part of the engine and for every scene built with it.
 
-## 1. Simple forms, flawless motion
+**The switch to the new graphics** (the owner, 2026-12-09). The engine moves from simple forms to cartoon characters built from parts, with ink outlines, cel light, faces that talk, rich animated sets and a cut every 2.5–4 s. The engine is changed, not extended beside itself: old scenes need not render the same, and a default changes where the new look needs it. Determinism, general code, English, exact pins and commits by explicit paths stay.
 
-Drawing must be perfect, so motion must be perfect too: no glitches, no crooked or unclear movement. Glitches show up where viewers know exactly how something should move. So the engine avoids complex, familiar objects and motions.
+## 1. Characters from parts, flawless motion
 
-- **Humans and any humanoid creatures.** Arms and legs are oval sticks with rounded ends: no hands, no fingers, no feet.
-- **No human limb mechanics.** No stepping with knees, no grasping, no gestures, no precise hand-on-object contact. A character moves as a whole: it hops, slides, floats or rolls. Stick limbs only sway on springs and take simple poses. A "held" object floats next to the stick, sticks to its end, or is not there.
-- **The same for any object.** If viewers know precisely how something moves (hands, feet, gait, paws, wing beats and the like), simplify its form until the correct motion is trivial, or do not show that motion.
-- **Prefer forms without a strict reference in the viewer's mind:** drops, cells, blobs, sticks, geometry, particles.
-- **Enforced by the API.** The character API has no hand, finger or foot parts and no knee-based walk cycle, so they cannot be drawn even by accident.
+The engine draws cartoon characters and rich sets (the owner, 2026-12-09; it drew only simple forms before). Drawing must be perfect, so motion must be perfect too: no glitches, no crooked or unclear movement. A character is built from parts, and each part is simple enough that its correct motion is computed, not guessed.
+
+- **Parts.** A head, a body, limbs drawn as one smooth stroke through their joints, mitten hands without fingers, shoes, and a face: brows, eyes and a mouth that talks. Every part has an ink outline and cel light (principle 5); a group of parts can share one outline, so where a limb crosses the body there is no seam.
+- **Hands are mittens.** A hand has no fingers. It takes one of a few poses (open, fist, grip, point, flat) and changes between them at once, on a frame.
+- **Limbs bend in the right way.** A limb that reaches for a place is solved (two segments, analytic), so a hand lands where it is sent and a knee or an elbow never bends backwards. A walk keeps each shoe planted while it carries weight.
+- **Faces act.** Brows, eyes and a mouth make an expression; the mouth follows the voice. An expression changes at once on a frame (`swap`), as an animator's drawing does, and that change is intended, not a jump.
+- **Motion stays flawless.** Poses come with anticipation, overshoot and settle; secondary motion is on springs; a held object follows the hand that grips it. Where viewers know precisely how something moves and the engine cannot yet move it right, the scene does not show that motion.
+- **Sets are rich.** Gradients, soft light on walls, depth of field and a living background are part of the look; a chalk-like texture of a stroke is allowed where it is drawn by hand.
 
 ## 2. Determinism
 
@@ -33,16 +36,19 @@ Drawing must be perfect, so motion must be perfect too: no glitches, no crooked 
 - Secondary motion comes from second-order dynamics on rig nodes (frequency, damping, response), with presets such as heavy, light, springy and viscous.
 - Solvers are tuned for readability: lower gravity, more drag, softer impacts, slower than real.
 - Chaos is directed: a body follows animation until it is released, goal forces guide it in the last moments, and a seed search picks the take that fits the composition.
+- **Some changes are instant on purpose.** A drawing that changes on a frame (an expression, a hand pose, a thing that appears or goes) is stated with `swap`, `show` or `hide`, and the motion review takes it as intended. A step in any other motion is still a jump.
+- **An impact shakes.** `shake` moves the camera, or a layer by its weight, on a seeded curve that decays: the same scene gives the same pixels.
 
-## 5. Light from the shape
+## 5. Cel light from the shape
 
 - One light direction per shot.
-- Shadow crescent = shape minus the shape shifted toward the light; rim highlight = shape minus the shape shifted away; deep shadows stack.
-- Rounded corners come from a stroke in the shape's own colour; layered outlines are strokes clipped to the shape.
-- Highlights are lighter and less saturated; shadows are darker and more saturated. The hue each leans to is the palette's to set.
-- Glowing things get a line, a halo and a lift of the background.
+- **Cel light:** a shape takes two tones, its fill and its shade, parted by a terminator that is hard or soft. There is no glossy highlight by default; a scene may ask for one.
+- The shade comes from the shape and the light, never drawn by hand: the shape minus the shape shifted toward the light, or its soft-edged form; deep shades stack. A rim of light, where a scene asks for it, is the shape minus the shape shifted away.
+- **Ink outlines** are strokes of a constant width on screen, at any zoom; a group of parts can be outlined as one silhouette.
+- Shades are darker and more saturated; lights are lighter and less saturated. The hue each leans to is the palette's to set.
+- Sets may take a soft cel light and gradients. Glowing things get a line, a halo and a lift of the background.
 
-## 6. Measured look
+## 6. Measured look and pace
 
 Target norms (checked with `tools/metrics` on renders):
 
@@ -51,10 +57,11 @@ Target norms (checked with `tools/metrics` on renders):
 | Frame rate | true 60 fps, no duplicated frames in motion |
 | Fully static frame pairs | 3–9 %; no hold longer than ~4 s |
 | Camera drift (median) | 0.3–0.7 px per frame at 1080p |
-| Average shot between hard cuts | 8–16 s |
-| Texture or grain | none: clean vector and gradients |
+| A camera setup | holds 2.5–4 s, mostly with a slow push in |
+| Cuts | at the starts of phrases of the narration |
+| Texture | clean vector and gradients; a chalk-like texture on strokes drawn by hand is allowed |
 
-These are norms of motion and of the frame. Colour has none here: it is the production's (principle 10). `tools/metrics` still measures the tone of any video, as numbers to compare, not to obey.
+These are norms of motion, pace and the frame. Colour has none here: it is the production's (principle 10). `tools/metrics` still measures the tone of any video, as numbers to compare, not to obey.
 
 ## 7. Checks that can be trusted
 

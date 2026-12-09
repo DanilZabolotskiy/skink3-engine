@@ -49,6 +49,45 @@ Dependencies point one way: `core` ← `shape` ← `look`; `motion` uses `core`;
 
 Because frames are pure, a still, a motion strip or a contact sheet never needs a rendered video. Each of their frames is the frame of a still of it alone, whatever was drawn before it (see Determinism).
 
+## The new graphics
+
+On 2026-12-09 the engine began to move from simple flat forms to cartoon characters built from parts and rich animated sets (the principles: [PRINCIPLES.md](PRINCIPLES.md), 1, 5 and 6). The engine is changed in place, not extended beside itself: old scenes need not render as they did, and a default changes where the new look needs it. The work is cut into parts, each built at once by an agent of its own on a branch of its own and landed on `main` by rebase. Each part writes its own subsection here when it lands; until then a part's line says only what it will hold.
+
+| Part | What it adds | Where it lives |
+|---|---|---|
+| E0 | the rules of the switch; instant changes of a node on a frame (`swap`, `show`, `hide`), which the motion review takes as intended; a seeded, decaying shake of the camera and, by weight, of a layer (`shake`) | `src/motion`, `src/camera`, `src/review` |
+| E1 | ink outlines (one width on screen at any zoom, one silhouette for a group of parts) and two-tone cel light with a hard or soft terminator, a soft cel for sets | `src/look`, `src/render` |
+| E2 | the body: limbs as smooth strokes through their joints with an analytic two-segment IK, mitten hands without fingers in a few poses, shoes, poses with overshoot and settle, a procedural walk whose shoes stay planted, a grip that holds a thing | `src/scene`, `src/motion` |
+| E3 | the face: brows, eyes, a mouth in a few shapes, a mouth that follows the loudness of a voice, expressions changed with `swap`, signs of emotion | `src/scene`, `src/motion` |
+| E4 | linear and radial gradients (also keyed over time), a pull of focus with bokeh, a vignette with a colour and a strength, an x-ray look | `src/render`, `src/look` |
+| E5 | shaped particles (petals, leaves, confetti, shards, dust) that spin and flutter, fire and smoke, speed lines and an impact, a chalk-like stroke, a handwritten OFL font that writes itself on | `src/physics`, `src/render`, `src/text` |
+
+A 10-second neutral test scene that uses all of it follows the parts, as a task of its own.
+
+### E0: instant changes and shakes
+
+Filled in when it lands.
+
+### E1: ink and cel light
+
+Filled in when it lands.
+
+### E2: the body
+
+Filled in when it lands.
+
+### E3: the face and talk
+
+Filled in when it lands.
+
+### E4: gradients, optics, x-ray
+
+Filled in when it lands.
+
+### E5: particles, effects, chalk and the handwritten font
+
+Filled in when it lands.
+
 ## The motion review
 
 A reviewer that cannot watch a video still has to judge motion. The review answers from the scene data, in three steps:
