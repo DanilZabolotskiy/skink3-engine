@@ -1121,7 +1121,7 @@ drawOn('share', { at: 2, dur: 1.6, to: 0.62 }),        // 62 % of the way round
 
 #### Chalk
 
-A stroke or a text with `chalk` is drawn in dry chalk: a line as fibres side by side, letters as fine slanted streaks inside their outlines, both broken by small gaps where the board shows through, more of them at the edges of a line.
+A stroke or a text with `chalk` is drawn in dry chalk, as chalk sits on a board: a fine streaked grain where the board shows through, rough edges with small bites and gaps in them, a little less than opaque, and a faint haze of dust round it. A line is a body down its middle and ragged fibres along its edges, laid as one shape; letters are their outlines made rough by seeded noise.
 
 ```ts
 stroke({ id: 'under', points: [[-260, 120], [0, 132], [270, 112]], width: 16, color: 'light.cream', chalk: true }),
@@ -1131,7 +1131,8 @@ drawOn('under', { at: 1.4, dur: 0.5 }), writeOn('sum', { at: 0.3, dur: 1 }),
 ```
 
 - **`dry`,** 0 to 0.9 (`0.35`), is how much of the board shows through. **`seed`** grains it; left out, the node's id does, so two lines differ and one line is the same at every render.
-- **The grain holds still:** it is laid along the line from its first point, in the node's own space, so it does not crawl while the line is drawn on, moves or the camera pushes in.
+- **The grain holds still:** it lies in the node's own space, and the gaps of a line are laid along it from its first point, so nothing crawls while the line is drawn on, moves or the camera pushes in.
+- A chalk line has one ink: its `color` is a palette colour, not a gradient.
 - A chalk line is flat and solid: it takes no `dash`, `rise`, `least` or `curveSteps`, and no points of a space. Chalk letters have one ink (no `runInk`) and do not roll.
 
 #### A light that runs along a stroke
@@ -1294,11 +1295,12 @@ rect({ id: 'card', at: [560, 300], w: 240, h: 150, fill: 'dark.indigo', children
 ```ts
 text({ id: 'note', text: 'board.note', ink: 'light.cream', size: 64, face: 'hand', weight: 500 }),
 // timeline
-writeOn('note', { at: 1.6, dur: 1.2 }),   // letter by letter, line by line, at an even pace
+writeOn('note', { at: 1.6, dur: 1.2 }),   // letter by letter, line by line, at an even pace, each along its strokes
 ```
 
 - **It is laid out as itself:** the hand is measured, wrapped and fitted in every language as the sans is; its weight runs from 400 to 700, a heavier one is drawn at 700.
-- **Writing on** shows nothing before `at`, then the letters one after another, each in the same time (`dur`, default 1 s, over all of them; a space takes none), swept from left to right along an edge that leans as handwriting does. It is `drawOn` on a text with a `'steady'` profile; `drawOn` with `to` or another profile writes it on the same way. Its event is a `draw` (see Sound).
+- **Writing on** shows nothing before `at`, then the letters one after another, each in the same time (`dur`, default 1 s, over all of them; a space takes none). It is `drawOn` on a text with a `'steady'` profile; `drawOn` with `to` or another profile writes it on the same way. Its event is a `draw` (see Sound).
+- **A letter grows along its strokes,** as a hand writes it: from one end of its longest stroke, the one nearer its top left, behind a soft front, a loop round to the left (an O, the bowl of a 9), a dot or an accent after the rest. It never shows in pieces, and the letters before it are whole. In chalk a little dust puffs at the front. A digit of a counter fades in instead.
 - It works on any text, in either face and in chalk; a translation is written on in the same time.
 
 #### A counter
@@ -1494,7 +1496,7 @@ A key says what should happen to a node and when. The engine supplies the curve.
 | `colorTo(lineId, { at, to, ... })` | stroke, link | `dur` (0.6), `profile` (`'ease'`), `ramp` (0.3) | eases the colour of the line to the palette colour `to` (on a stroke, or a gradient), as `fillTo` does a fill (see A colour key) |
 | `bump(id, { at, ... })` | placed, label | `amount` (0.14) | a quick swell that rings out in about 0.7 s: a reaction, a beat |
 | `drawOn(id, { at, ... })` | link, stroke | `dur` (0.6); a stroke also `to` (1), `profile` (`'ease'`), `ramp` (0.3) | draws the link on from its `from` end, or the stroke from its first point. **It is hidden before `at`**. Once per link; the keys of a stroke chain (see `stroke`) |
-| `writeOn(id, { at, dur?, sound? })` | text | `dur` (1) | writes the text on, letter by letter at an even pace. **It is hidden before `at`** (see Handwriting) |
+| `writeOn(id, { at, dur?, sound? })` | text | `dur` (1) | writes the text on, letter by letter at an even pace, each along its strokes. **It is hidden before `at`** (see Handwriting) |
 | `countTo(id, { at, to, ... })` | a text or a label with `count` | `dur` (1), `profile` (`'ease'`), `ramp` (0.3), `ratio` (false) | runs the number of a counter to `to`; keys chain (see A counter) |
 | `cameraTo({ at, ... })` | the camera | `dur` (1.2), `zoom`, `to`, `profile` (`'ease'`), `ramp` (0.3) | moves the camera at a moment: to a zoom, to a place, or both; keys chain (see Camera keys) |
 | `zoomTo({ at, to, ... })` | the camera | `dur` (3), `profile` (`'ease'`), `ramp` (0.3) | changes the zoom of the camera at a moment and nothing else: its drift and its path run on under the key; keys chain (see Zoom keys) |

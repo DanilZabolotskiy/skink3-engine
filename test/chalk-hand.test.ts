@@ -24,8 +24,10 @@ import {
 } from '../src/index.ts';
 import type { TextItem } from '../src/scene/evaluate.ts';
 import type { StrokeNode, TextNode } from '../src/scene/types.ts';
-import { fontString } from '../src/text/fonts.ts';
-import { writtenRegion } from '../src/text/write-on.ts';
+import { Canvas, Path2D } from 'skia-canvas';
+import { shownAt, writingField, type WritingField } from '../src/render/writing.ts';
+import { ensureFonts, fontString } from '../src/text/fonts.ts';
+import { writingOf } from '../src/text/write-on.ts';
 
 // Chalk lines and chalk letters, the handwritten face, and a text written on.
 
@@ -142,34 +144,98 @@ test('writeOn: a text is written on at an even pace, hidden before it starts', a
   assert.throws(() => compileShot(make([rect({ id: 'r', w: 10, h: 10, fill: 'light.cream' })], [writeOn('r', { at: 0 })])), /links, strokes and texts/);
 });
 
-test('writeOn: the region written grows letter by letter, line by line, and holds all of it at the end', () => {
+test('writeOn: letters are written whole one by one, line by line; the one under way is cut at its own glyphs', () => {
   const lines = [
     { text: 'ab c', x: 0, y: 0 },
     { text: 'de', x: 0, y: 80 },
   ];
-  const area = (w: number): number =>
-    writtenRegion(lines, w, 60, 700, 'hand').reduce((sum, q) => {
-      let a = 0;
-      for (let i = 0; i < q.length; i += 2) {
-        const j = (i + 2) % q.length;
-        a += q[i]! * q[j + 1]! - q[j]! * q[i + 1]!;
-      }
-      return sum + Math.abs(a) / 2;
-    }, 0);
-  assert.deepEqual(writtenRegion(lines, 0, 60, 700, 'hand'), []);
-  let last = 0;
-  for (let w = 0.05; w <= 1.0001; w += 0.05) {
-    const now = area(w);
-    assert.ok(now >= last - 1e-6, `it never shrinks (at ${w.toFixed(2)})`);
-    last = now;
+  assert.deepEqual(writingOf(lines, 0, 60, 700, 'hand'), [], 'nothing before it starts');
+  // Five letters, a space taking no time: after three the first line is whole and the second not begun.
+  assert.deepEqual(writingOf(lines, 3 / 5, 60, 700, 'hand'), [{ line: 0, whole: true }]);
+  assert.deepEqual(writingOf(lines, 1, 60, 700, 'hand'), [{ line: 0, whole: true }, { line: 1, whole: true }]);
+  const [c] = writingOf(lines, 2.5 / 5, 60, 700, 'hand');
+  const width = measureText('ab c', 60, 700, 'hand');
+  assert.deepEqual(c, { line: 0, whole: false, cut: -width / 2 + measureText('ab ', 60, 700, 'hand'), end: width / 2, share: 0.5, index: 2 }, 'half of the c');
+  const [d, e] = writingOf(lines, 3.5 / 5, 60, 700, 'hand');
+  assert.deepEqual(d, { line: 0, whole: true });
+  assert.equal(e!.whole === false && e!.index, 3, 'the d, fourth of the text');
+});
+
+/** The field of one glyph of the hand at a size, from its outline. */
+function fieldOf(char: string, size = 200): WritingField {
+  ensureFonts();
+  const ctx = new Canvas(8, 8, { gpu: false }).getContext('2d');
+  ctx.font = fontString(size, 700, 'hand');
+  const field = writingField(ctx.outlineText(char)!, size);
+  assert.ok(field, char);
+  return field;
+}
+
+/** The ink cells of a field and where they lie: x and y of the cell in the grid. */
+function inkCells(f: WritingField): { c: number; x: number; y: number }[] {
+  const out: { c: number; x: number; y: number }[] = [];
+  for (let c = 0; c < f.w * f.h; c++) if (f.ink[c]) out.push({ c, x: c % f.w, y: Math.floor(c / f.w) });
+  return out;
+}
+
+test('writeOn: a letter is written along its strokes, from its top left; a loop round to the left; a dot last', () => {
+  const l = fieldOf('L');
+  const lCells = inkCells(l);
+  const first = lCells.reduce((a, b) => (l.dist[b.c]! < l.dist[a.c]! ? b : a));
+  const last = lCells.reduce((a, b) => (l.dist[b.c]! > l.dist[a.c]! ? b : a));
+  const top = Math.min(...lCells.map((p) => p.y));
+  const bottom = Math.max(...lCells.map((p) => p.y));
+  assert.ok(first.y < top + 0.25 * (bottom - top), 'an L starts at the top of its stem');
+  assert.ok(last.x > first.x && last.y > top + 0.6 * (bottom - top), 'and ends at the right of its foot');
+  // An O: a third of the way round, more of it is written on its left than on its right.
+  const o = fieldOf('O');
+  const mid = inkCells(o).reduce((a, p) => a + p.x, 0) / inkCells(o).length;
+  const shown = inkCells(o).filter((p) => shownAt(o, 0.3, p.c) > 0);
+  assert.ok(shown.filter((p) => p.x < mid).length > 2 * shown.filter((p) => p.x >= mid).length, 'an O is written round to the left');
+  // An i: its stem, then its dot.
+  const i = fieldOf('i');
+  const cells = inkCells(i);
+  const dotRows = Math.min(...cells.map((p) => p.y)) + 0.15 * (Math.max(...cells.map((p) => p.y)) - Math.min(...cells.map((p) => p.y)));
+  const dot = cells.filter((p) => p.y <= dotRows);
+  const stem = cells.filter((p) => p.y > dotRows + 0.2 * i.h);
+  assert.ok(Math.min(...dot.map((p) => i.dist[p.c]!)) > Math.max(...stem.map((p) => i.dist[p.c]!)), 'the dot of an i after its stem');
+  // Every bit of ink is reached; nothing shows at 0 and all of it at 1.
+  for (const f of [l, o, i]) {
+    assert.ok(inkCells(f).every((p) => Number.isFinite(f.dist[p.c]!)), 'all the ink is written');
+    assert.ok(inkCells(f).every((p) => shownAt(f, 0, p.c) === 0 && shownAt(f, 1, p.c) === 1));
   }
-  // Five letters: after three of them the first line is whole and the second not begun.
-  const three = writtenRegion(lines, 3 / 5, 60, 700, 'hand');
-  assert.equal(three.length, 1);
-  const end = writtenRegion(lines, 1, 60, 700, 'hand');
-  assert.equal(end.length, 2);
-  const half = measureText('de', 60, 700, 'hand') / 2;
-  assert.ok(end[1]![2]! > half && end[1]![6]! < -half, 'a whole line is boxed past both its ends');
+  assert.equal(writingField(new Path2D(), 100), null, 'no ink, no field');
+});
+
+test('writeOn: a letter under way is never in pieces: what shows of it is one piece', () => {
+  for (const char of ['3', '8', 'B', 'S', 'k']) {
+    const f = fieldOf(char);
+    for (let share = 0.05; share < 1; share += 0.05) {
+      const shown = new Uint8Array(f.w * f.h);
+      const cells = inkCells(f).filter((p) => shownAt(f, share, p.c) > 0);
+      for (const p of cells) shown[p.c] = 1;
+      if (cells.length === 0) continue;
+      // Flood from one shown cell over shown cells: it reaches them all.
+      const seen = new Uint8Array(f.w * f.h);
+      const stack = [cells[0]!.c];
+      seen[cells[0]!.c] = 1;
+      let count = 0;
+      while (stack.length > 0) {
+        const c = stack.pop()!;
+        count++;
+        const x = c % f.w;
+        for (const dy of [-1, 0, 1]) {
+          for (const dx of [-1, 0, 1]) {
+            const n = c + dy * f.w + dx;
+            if (x + dx < 0 || x + dx >= f.w || n < 0 || n >= f.w * f.h || seen[n] || !shown[n]) continue;
+            seen[n] = 1;
+            stack.push(n);
+          }
+        }
+      }
+      assert.equal(count, cells.length, `"${char}" at ${share.toFixed(2)} is one piece`);
+    }
+  }
 });
 
 test('chalk: a chalk line is grainy and broken where a clean one is solid, the same at every render, and drawn on from its start', async () => {
@@ -204,4 +270,57 @@ test('chalk: chalk letters are grainy, and a text written on shows only what the
   assert.ok((await litIn(word(true, [writeOn('w', { at: 0, dur: 2 })]), 60, left)).lit > 0, 'the start is written');
   assert.equal((await litIn(word(true, [writeOn('w', { at: 0, dur: 2 })]), 60, right)).lit, 0, 'the end is not yet');
   assert.equal((await litIn(word(true, [writeOn('w', { at: 0.5, dur: 1 })]), 20, box)).lit, 0, 'nothing before it starts');
+});
+
+test('chalk: its edge is rough, it is a little less than opaque, and a haze of dust lies round it', async () => {
+  const line = (chalk: boolean): ShotSpec => make([stroke({ id: 'l', points: [[-400, 0], [400, 0]], width: 40, color: 'light.cream', ...(chalk ? { chalk: true } : {}) })]);
+  const word = (chalk: boolean): ShotSpec => make([text({ id: 'w', text: 'board.word', ink: 'light.cream', size: 220, face: 'hand', ...(chalk ? { chalk: true } : {}) })]);
+  const k = WIDTH / 1920;
+  const row = (y: number): number => Math.round((y + 540) * k);
+  const col = (x: number): number => Math.round((x + 960) * k);
+  const red = (raw: Uint8Array, x: number, y: number): number => raw[(y * WIDTH + x) * 4]!;
+  const clean = (await litIn(line(false), 10, [-400, -60, 400, 60])).raw;
+  const dry = (await litIn(line(true), 10, [-400, -60, 400, 60])).raw;
+  // The top edge, column by column: the first row that is lit.
+  const edge = (raw: Uint8Array): number[] => {
+    const out: number[] = [];
+    for (let x = col(-350); x < col(350); x++) {
+      for (let y = row(-40); y < row(0); y++) {
+        if (red(raw, x, y) > 140) {
+          out.push(y);
+          break;
+        }
+      }
+    }
+    return out;
+  };
+  const spread = (v: readonly number[]): number => Math.max(...v) - Math.min(...v);
+  assert.equal(spread(edge(clean)), 0, 'a clean line has a straight edge');
+  assert.ok(spread(edge(dry)) >= 3, `a chalk line's edge is rough (${spread(edge(dry))} px)`);
+  // Less than opaque: its brightest is short of the ink's.
+  const brightest = (raw: Uint8Array): number => {
+    let most = 0;
+    for (let y = row(-20); y < row(20); y++) for (let x = col(-350); x < col(350); x++) most = Math.max(most, red(raw, x, y));
+    return most;
+  };
+  assert.ok(brightest(dry) < brightest(clean) - 8, `chalk is a little less than opaque (${brightest(dry)} against ${brightest(clean)})`);
+  // The haze: just past its edge the board is lighter than round a clean line, though nothing there is lit.
+  const band = (raw: Uint8Array): number => {
+    let sum = 0;
+    for (let y = row(-48); y < row(-36); y++) for (let x = col(-350); x < col(350); x++) sum += red(raw, x, y);
+    return sum;
+  };
+  assert.ok(band(dry) > band(clean), 'a haze of dust round chalk');
+  // Letters too: rough, short of opaque, hazed.
+  const letters = (await litIn(word(true), 10, [-300, -120, 300, 100])).raw;
+  const print = (await litIn(word(false), 10, [-300, -120, 300, 100])).raw;
+  let a = 0;
+  let b = 0;
+  for (let y = row(-160); y < row(100); y++) {
+    for (let x = col(-320); x < col(320); x++) {
+      a = Math.max(a, red(letters, x, y));
+      b = Math.max(b, red(print, x, y));
+    }
+  }
+  assert.ok(a < b - 8, `chalk letters are a little less than opaque (${a} against ${b})`);
 });

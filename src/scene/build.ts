@@ -1439,6 +1439,7 @@ export function stroke(o: {
     // Chalk is a texture of a flat line: a dash, a wall or a line of a space would each need a grain of their own.
     for (const k of ['dash', 'rise', 'least', 'curveSteps'] as const) if (o[k] !== undefined) fail(where, `a chalk line is drawn as fibres along a flat line; leave ${k} out`);
     if (Array.isArray(o.points) && o.points.some((p) => Array.isArray(p) && p.length === 3)) fail(where, 'a chalk line lies flat: give points [x, y]');
+    if (isGradient(o.color)) fail(where, 'chalk is one ink: give color a palette colour, not a gradient');
   }
   if (o.ink !== undefined && o.ink !== false && o.rise !== undefined) fail(where, 'ink outlines a flat line, and this is a wall (rise); leave ink out');
   if (o.curveSteps !== undefined && ![1, 2, 4, 8, 16, 32].includes(o.curveSteps)) fail(where, 'curveSteps must be 1, 2, 4, 8, 16 or 32');

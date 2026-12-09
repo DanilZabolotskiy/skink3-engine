@@ -27,9 +27,9 @@ import { drawGlobe } from './globe.ts';
 import { framePath } from './fresh.ts';
 import { drawRelief } from './relief.ts';
 import { drawShapedParticles } from './particle-shapes.ts';
-import { chalkLetters, chalkStroke } from './chalk.ts';
-import { writtenRegion } from '../text/write-on.ts';
-import { measureText } from '../text/layout.ts';
+import { chalkDust, chalkFill, chalkOutline, chalkStroke } from './chalk.ts';
+import { writingOf, type WritingPiece } from '../text/write-on.ts';
+import { penTips, writingField, writtenBands, type WritingField } from './writing.ts';
 import type { TextFace, TextNode } from '../scene/types.ts';
 import { canvasGradient, pathBox, shapeBox } from './paint.ts';
 import { drawBokeh } from '../fx/bokeh.ts';
@@ -1443,7 +1443,7 @@ export function drawStroke(ctx: CanvasRenderingContext2D, item: StrokeItem, pain
     xrayLine(ctx, paint.tone('base', itemColor(item)));
     strokeLine(ctx, item);
     ctx.restore();
-  } else if ((item.node.node as StrokeNode).chalk && !item.runs && !item.part) chalkStroke(ctx, item, (item.node.node as StrokeNode).chalk!);
+  } else if ((item.node.node as StrokeNode).chalk && !item.runs && !item.part) chalkStroke(ctx, item, (item.node.node as StrokeNode).chalk!, paint.tone('base', itemColor(item)));
   else strokeLine(ctx, item);
   if (item.pulses) {
     const width = itemWidth(item);
@@ -1740,32 +1740,110 @@ export function drawText(ctx: CanvasRenderingContext2D, item: TextItem, paint: P
     ctx.fill(framePath(b.path));
   }
   const face = item.layout.face;
-  if (item.written !== undefined && item.written < 1) {
-    // Written on: only what the pen has reached.
-    const region = new Path2D();
-    for (const q of writtenRegion(item.lines, item.written, b.size, b.weight, face)) {
-      region.moveTo(q[0]!, q[1]!);
-      for (let i = 2; i < q.length; i += 2) region.lineTo(q[i]!, q[i + 1]!);
-      region.closePath();
+  const ink = paint.tone('base', item.node.colors['ink']!);
+  const runInk = item.node.colors['runInk'] ? paint.tone('base', item.node.colors['runInk']) : null;
+  const chalk = (item.node.node as TextNode).chalk;
+  // A line, or the glyphs of it whose middles lie from x0 to x1 (from its middle), drawn at its place.
+  const paintLine = (i: number, x0 = -Infinity, x1 = Infinity): Path2D | null => {
+    const line = item.lines[i]!;
+    const p = textPath(ctx, line.text, b.size, b.weight, face);
+    if (line.roll || !p) {
+      // A counter is clipped, not cut glyph by glyph: its digits roll.
+      ctx.save();
+      if (x0 > -Infinity || x1 < Infinity) {
+        const box = new Path2D();
+        box.rect(line.x + Math.max(x0, -1e5), line.y - 2 * b.size, Math.min(x1, 1e5) - Math.max(x0, -1e5), 3 * b.size);
+        ctx.clip(framePath(box));
+      }
+      ctx.fillStyle = ink;
+      fillLine(ctx, line, b.size, b.weight, face);
+      ctx.restore();
+      return null;
     }
-    ctx.clip(framePath(region));
-  }
-  const runInk = item.node.colors['runInk'];
-  if (runInk) {
-    fillRunLines(ctx, item.lines, b.size, b.weight, paint.tone('base', item.node.colors['ink']!), paint.tone('base', runInk), face);
+    if (runInk) {
+      const own = item.lines[i]!.runs;
+      const parts = own ? splitRuns(p, own) : { plain: p, run: null };
+      for (const [part, color] of [[parts.plain, ink], [parts.run, runInk]] as const) {
+        const cut = part && (x0 > -Infinity || x1 < Infinity) ? splitRuns(part, [[x0, x1]]).run : part;
+        if (!cut) continue;
+        ctx.save();
+        ctx.translate(line.x, line.y);
+        ctx.fillStyle = color;
+        ctx.fill(framePath(cut));
+        ctx.restore();
+      }
+      return x0 > -Infinity || x1 < Infinity ? splitRuns(p, [[x0, x1]]).run : p;
+    }
+    const outline = chalk ? chalkOutline(p, b.size, chalk) : p;
+    const cut = x0 > -Infinity || x1 < Infinity ? splitRuns(outline, [[x0, x1]]).run : outline;
+    if (!cut) return null;
+    ctx.save();
+    ctx.translate(line.x, line.y);
+    if (chalk) chalkFill(ctx, cut, b.size, chalk, ink);
+    else {
+      ctx.fillStyle = ink;
+      ctx.fill(framePath(cut));
+    }
     ctx.restore();
+    return cut;
+  };
+  if (item.written === undefined || item.written >= 1) item.lines.forEach((_, i) => paintLine(i));
+  else for (const piece of writingOf(item.lines, item.written, b.size, b.weight, face)) writePiece(ctx, item, piece, paintLine, chalk, ink);
+  ctx.restore();
+}
+
+const fields = new Map<string, WritingField | null>();
+
+/**
+ * A piece of a text being written on: a line written whole, or the glyphs of a line written so far and the letter
+ * being written, grown along its strokes behind a soft front, with a puff of dust at the front for chalk.
+ */
+function writePiece(
+  ctx: CanvasRenderingContext2D,
+  item: TextItem,
+  piece: WritingPiece,
+  paintLine: (i: number, x0?: number, x1?: number) => Path2D | null,
+  chalk: TextNode['chalk'],
+  ink: string,
+): void {
+  if (piece.whole) {
+    paintLine(piece.line);
     return;
   }
-  ctx.fillStyle = paint.tone('base', item.node.colors['ink']!);
-  const chalk = (item.node.node as TextNode).chalk;
-  // Chalk letters are streaks of the ink.
-  if (chalk) ctx.strokeStyle = ctx.fillStyle;
-  item.lines.forEach((line, i) => {
-    const glyphs = chalk && !line.roll ? textPath(ctx, line.text, b.size, b.weight, face) : null;
-    if (glyphs) chalkLetters(ctx, glyphs, line.x, line.y, measureText(line.text, b.size, b.weight, face), b.size, chalk!, i);
-    else fillLine(ctx, line, b.size, b.weight, face);
-  });
-  ctx.restore();
+  paintLine(piece.line, -Infinity, piece.cut);
+  const line = item.lines[piece.line]!;
+  const { size, weight } = item.block;
+  const face = item.layout.face;
+  const alpha = ctx.globalAlpha;
+  const shape = line.roll ? null : textPath(ctx, line.text, size, weight, face);
+  const key = `${face ?? ''}|${weight}|${size}|${piece.cut}|${line.text}`;
+  let field = fields.get(key);
+  if (field === undefined) {
+    const own = shape ? splitRuns(shape, [[piece.cut, piece.end]]).run : null;
+    field = own ? writingField(own, size) : null;
+    if (fields.size > 4000) fields.clear();
+    fields.set(key, field);
+  }
+  if (!field) {
+    // A digit of a counter, or a letter with no ink: it fades in.
+    ctx.globalAlpha = alpha * Math.min(1, piece.share);
+    paintLine(piece.line, piece.cut, piece.end);
+    ctx.globalAlpha = alpha;
+    return;
+  }
+  for (const band of writtenBands(field, piece.share)) {
+    ctx.save();
+    ctx.translate(line.x, line.y);
+    ctx.clip(framePath(band.region));
+    ctx.translate(-line.x, -line.y);
+    ctx.globalAlpha = alpha * band.alpha;
+    paintLine(piece.line, piece.cut, piece.end);
+    ctx.restore();
+  }
+  if (chalk) {
+    const tips = penTips(field, piece.share).map(([x, y]): Vec2 => [line.x + x, line.y + y]);
+    chalkDust(ctx, tips, size, chalk, ink, piece.index, Math.sin(Math.PI * Math.min(1, piece.share)));
+  }
 }
 
 /**
