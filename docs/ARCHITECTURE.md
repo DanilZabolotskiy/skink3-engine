@@ -51,7 +51,7 @@ Because frames are pure, a still, a motion strip or a contact sheet never needs 
 
 ## The new graphics
 
-On 2026-12-09 the engine began to move from simple flat forms to cartoon characters built from parts and rich animated sets (the principles: [PRINCIPLES.md](PRINCIPLES.md), 1, 5 and 6). The engine is changed in place, not extended beside itself: old scenes need not render as they did, and a default changes where the new look needs it. The work is cut into parts, each built at once by an agent of its own on a branch of its own and landed on `main` by rebase. Each part writes its own subsection here when it lands; until then a part's line says only what it will hold.
+On 2026-12-09 the engine began to move from simple flat forms to cartoon characters built from parts and rich animated sets (the principles: [PRINCIPLES.md](PRINCIPLES.md), 1, 5 and 6). The engine is changed in place, not extended beside itself: old scenes need not render as they did, and a default changes where the new look needs it. The work is cut into parts, each built at once by an agent of its own in the one checkout, on `main`, and landed as soon as it works. Each part writes its own subsection here when it lands; until then a part's line says only what it will hold.
 
 | Part | What it adds | Where it lives |
 |---|---|---|

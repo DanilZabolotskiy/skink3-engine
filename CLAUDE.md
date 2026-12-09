@@ -14,8 +14,9 @@ This is the **public** engine repository. Read `README.md` and `docs/PRINCIPLES.
   5. One big task goes to one agent. A second agent is used only when one cannot carry the task.
   6. This file is edited by the main session itself, or by an agent the owner ordered to edit it, and only after the owner's explicit approval.
 - **Parallel agents during the switch to the new graphics** (the owner, 2026-12-09; an exception to item 5 above). While the engine moves to characters from parts (`docs/PRINCIPLES.md`), several engine agents work at once, one part each.
-  - Each works in a worktree and a branch of its own (`../skink3-engine-wt/<part>` on `gfx/<part>`), never in the main checkout, which stays on `main` for the productions.
-  - Each lands on `main` by rebase, early and often: when a coherent piece works and `npm run check` is green, it fetches, rebases onto `origin/main` keeping both sides on any conflict, runs `npm run check` again and pushes `HEAD:main`, retrying on a push race.
+  - **One branch, one checkout** (the owner, 2026-12-09). There is one branch, `main`, and one engine checkout per machine: no worktrees and no feature branches. All the agents work in that checkout at once, each on its own write paths.
+  - Each stages and commits its own paths only (never `-a` or `-A`; in a file another agent also edits, only its own hunks), and never stashes, resets or checks out another agent's files.
+  - Each lands early and often: when a coherent piece works and its own tests and `npm run check` are green, it runs `git pull --ff-only origin main`, then `git push origin main`. If the fast-forward is refused, it asks its session. A check that fails only in another agent's unfinished files is reported, and does not hold back its own paths.
   - New drawing lives in a new file of its own. In shared files (`src/scene/types.ts`, `src/index.ts`, `src/render/draw.ts`, `docs/QUICK-REFERENCE.md`, `docs/SCENES.md`) an agent adds small pieces: a type, an export, a one-line hook, an entry.
   - **The engine is changed, not extended beside itself.** Old scenes need not render the same: defaults change where the new look needs it. For this work there are no accepted-frame comparisons, no guard and no announcement of an engine change.
 - **Principles are binding** (`docs/PRINCIPLES.md`):
