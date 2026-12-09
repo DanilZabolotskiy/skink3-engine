@@ -19,14 +19,7 @@ export interface BackgroundState {
   readonly atmosphere: string;
   /** 0..1 darkening of the corners toward the outer colour. */
   readonly vignette: number;
-  /** The colour the corners darken toward. Left out: the outer colour. */
-  readonly vignetteColor?: string;
-  /** Where the darkening starts, as a share of the way from the middle of the frame to a corner. Left out: VIGNETTE_FROM. */
-  readonly vignetteFrom?: number;
 }
-
-/** Where a vignette starts darkening, as a share of the way from the middle of the frame to a corner, unless a shot says otherwise. */
-export const VIGNETTE_FROM = 0.45;
 
 /** One change of the background, with what it was when the change started. */
 export interface BackgroundSeg {
@@ -75,9 +68,6 @@ export function sampleBackground(track: BackgroundTrack, t: number): BackgroundS
     radius: mix(seg.from.radius, seg.to.radius),
     atmosphere: blendAround(seg.from.atmosphere, seg.to.atmosphere, p),
     vignette: mix(seg.from.vignette, seg.to.vignette),
-    // A vignette of a colour of its own runs from the colour it darkens toward, or to it, as the sky does.
-    ...(seg.from.vignetteColor !== undefined || seg.to.vignetteColor !== undefined ? { vignetteColor: blendAround(seg.from.vignetteColor ?? seg.from.outer, seg.to.vignetteColor ?? seg.to.outer, p) } : {}),
-    ...(seg.from.vignetteFrom !== undefined || seg.to.vignetteFrom !== undefined ? { vignetteFrom: mix(seg.from.vignetteFrom ?? VIGNETTE_FROM, seg.to.vignetteFrom ?? VIGNETTE_FROM) } : {}),
   };
 }
 
@@ -98,8 +88,8 @@ export function buildBackgroundTrack(base: BackgroundState, changes: readonly Ba
  */
 export function backgroundChange(a: BackgroundState, b: BackgroundState): number {
   if (a === b) return 0;
-  let most = Math.max(Math.abs(a.vignette - b.vignette), Math.abs(a.radius - b.radius), Math.abs(a.center[0] - b.center[0]), Math.abs(a.center[1] - b.center[1]), Math.abs((a.vignetteFrom ?? VIGNETTE_FROM) - (b.vignetteFrom ?? VIGNETTE_FROM)));
-  for (const [x, y] of [[a.inner, b.inner], [a.outer, b.outer], [a.atmosphere, b.atmosphere], [a.vignetteColor ?? a.outer, b.vignetteColor ?? b.outer]] as const) {
+  let most = Math.max(Math.abs(a.vignette - b.vignette), Math.abs(a.radius - b.radius), Math.abs(a.center[0] - b.center[0]), Math.abs(a.center[1] - b.center[1]));
+  for (const [x, y] of [[a.inner, b.inner], [a.outer, b.outer], [a.atmosphere, b.atmosphere]] as const) {
     if (x === y) continue;
     const p = parseHex(x);
     const q = parseHex(y);

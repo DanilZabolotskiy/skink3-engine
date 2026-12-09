@@ -2,10 +2,8 @@
 // view of each depth layer (parallax). Instead of the straight drift it can
 // travel along a free-form path. Keys of the timeline can move it and zoom it
 // at their moments, with the drift and the wander on top; zoom keys change its
-// zoom alone, with the drift or the path running on under them. A shake
-// trembles the picture of every layer, or of chosen layers, on top of it all
-// (shake.ts). Everything is a closed-form function of the frame number, so the
-// camera has no state to bake.
+// zoom alone, with the drift or the path running on under them. Everything is
+// a closed-form function of the frame number, so the camera has no state to bake.
 
 import { DEG, type Vec2 } from '../core/math.ts';
 import type { Noise } from '../core/noise.ts';
@@ -14,7 +12,6 @@ import { profileRamps, rampProgress, speedDistance, type MoveProfile } from '../
 import type { CameraToKey, ZoomToKey } from '../motion/intents.ts';
 import { pathAt, pathTable } from '../motion/paths.ts';
 import { STAGE_H, STAGE_W, type CameraPathSpec, type CameraSpec } from '../scene/types.ts';
-import { shakeOffsets, type ShakeSeg } from './shake.ts';
 
 export interface CameraState {
   /** Centre of the view in units of the focus plane. */
@@ -24,11 +21,6 @@ export interface CameraState {
   readonly zoom: number;
   /** The zoom the camera keys and the zoom keys add, as a factor; left out in a shot without either. */
   readonly keyZoom?: number;
-  /**
-   * The offset of the picture of each layer, by layer index, in units of the stage, while a shake is under way: on
-   * top of where the camera looks, which it leaves alone. Left out at a frame without one.
-   */
-  readonly shake?: readonly Vec2[];
 }
 
 /** One camera key, with where the camera is when it starts. */
@@ -62,17 +54,9 @@ export interface CameraTrack {
   readonly zooms?: readonly ZoomSeg[];
   /**
    * The frames of the hard cuts of the shot (cut), in order: the first frame of each picture after the first. The
-   * push-in starts again from its `from` at each, at the speed it has over the shot, or over the picture's own length
-   * (pushIn.span). Left out in a shot without any.
+   * push-in starts again from its `from` at each, at the speed it has over the shot. Left out in a shot without any.
    */
   readonly cuts?: readonly number[];
-  /**
-   * The push-ins the cuts give the pictures after them (cut with push), [from, to], in the order of `cuts`; null
-   * for a cut that gives none. Left out in a shot whose cuts give none.
-   */
-  readonly pushes?: readonly (readonly [number, number] | null)[];
-  /** The shakes of the shot (shake), in order of time. Left out in a shot without any. */
-  readonly shakes?: readonly ShakeSeg[];
 }
 
 /** Where the drift, or the path, has carried the camera from its first place by a frame (which may fall between two frames). */
@@ -167,26 +151,14 @@ export function zoomKeyed(zooms: readonly ZoomSeg[], t: number): number {
  * a camera key takes over from where the camera is at its moment, a zoom key
  * from the zoom the zoom keys have reached at its moment.
  */
-export function buildCameraTrack(
-  spec: CameraSpec,
-  frames: number,
-  keys: readonly CameraToKey[],
-  zoomKeys: readonly ZoomToKey[] = [],
-  cuts: readonly number[] = [],
-  shakes: readonly ShakeSeg[] = [],
-  pushes: readonly (readonly [number, number] | null)[] = [],
-): CameraTrack {
+export function buildCameraTrack(spec: CameraSpec, frames: number, keys: readonly CameraToKey[], zoomKeys: readonly ZoomToKey[] = [], cuts: readonly number[] = []): CameraTrack {
   const segs: CameraSeg[] = [];
   for (const k of keys.slice().sort((p, q) => p.at - q.at)) {
     const now = cameraKeyed(spec, { segs }, k.at * FPS, frames);
     segs.push({ at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp, zoomFrom: now.zoom, zoomTo: k.zoom ?? now.zoom, from: [now.x, now.y], to: k.to ?? [now.x, now.y] });
   }
-  // A shot without zoom keys, cuts and shakes has the track it always had.
-  const parts = {
-    ...(cuts.length === 0 ? {} : { cuts: [...cuts] }),
-    ...(pushes.some((p) => p !== null) ? { pushes: [...pushes] } : {}),
-    ...(shakes.length === 0 ? {} : { shakes: [...shakes] }),
-  };
+  // A shot without zoom keys and cuts has the track it always had.
+  const parts = cuts.length === 0 ? {} : { cuts: [...cuts] };
   if (zoomKeys.length === 0) return { segs, ...parts };
   const zooms: ZoomSeg[] = [];
   for (const k of zoomKeys.slice().sort((p, q) => p.at - q.at)) {
@@ -258,14 +230,6 @@ export function cameraPathDistance(path: CameraPathSpec, length: number, frame: 
  * every frame, where it is in the same shot without its zoom keys.
  */
 export function cameraAt(spec: CameraSpec, noise: Noise, frame: number, frames: number, track: CameraTrack | null = null): CameraState {
-  const still = cameraStill(spec, noise, frame, frames, track);
-  const shakes = track?.shakes;
-  const offsets = shakes ? shakeOffsets(shakes, shakes[0]!.weights.length, frame / FPS) : null;
-  return offsets ? { ...still, shake: offsets } : still;
-}
-
-/** The camera at a frame without its shakes. */
-function cameraStill(spec: CameraSpec, noise: Noise, frame: number, frames: number, track: CameraTrack | null): CameraState {
   const t = frame / FPS;
   const h = spec.drift.heading * DEG;
   const travel = driftTravel(spec, frame);
@@ -273,19 +237,11 @@ function cameraStill(spec: CameraSpec, noise: Noise, frame: number, frames: numb
   const wx = spec.drift.wander * noise.n1(t / spec.drift.period + 3.1);
   const wy = spec.drift.wander * 0.6 * noise.n1(t / spec.drift.period + 57.9);
   let u = frames > 1 ? frame / (frames - 1) : 0;
-  let push: { readonly from: number; readonly to: number } = spec.pushIn;
-  if (track?.cuts && frames > 1) {
-    const part = cutPart(track.cuts, frame, frames);
-    const own = part.from === 0 ? null : (track.pushes?.[track.cuts.indexOf(part.from)] ?? null);
-    if (own) push = { from: own[0], to: own[1] };
-    // A picture with a push of its own, or a shot that pushes each picture, runs it over the picture's own length.
-    if (own || spec.pushIn.span === 'picture') u = part.to - part.from > 1 ? (frame - part.from) / (part.to - part.from - 1) : 0;
-    // Otherwise a hard cut starts the push-in again from `from`, at the speed it has over the shot: what comes before
-    // the cut is as it would be without it.
-    else u = (frame - part.from) / (frames - 1);
-  }
+  // A hard cut starts the push-in again from `from`, at the speed it has over the shot: what comes before the cut is
+  // as it would be without it.
+  if (track?.cuts && frames > 1) u = (frame - cutPart(track.cuts, frame, frames).from) / (frames - 1);
   // Exponential interpolation: the push-in has a constant apparent speed.
-  const zoom = push.from * (push.to / push.from) ** u;
+  const zoom = spec.pushIn.from * (spec.pushIn.to / spec.pushIn.from) ** u;
   // The zoom keys: a factor of the zoom, on top of whatever places the view.
   const lens = track?.zooms ? zoomKeyed(track.zooms, t) : null;
   if (track && track.segs.length > 0) {
@@ -321,18 +277,14 @@ export interface LayerView {
  * sees the camera move p times as far and zoom p times as much, which is what
  * separates the depth levels on screen. The zoom of the camera keys and of the
  * zoom keys, which may be far from 1, reaches a layer as its p-th power: a far
- * layer grows less, a near one more, and none turns inside out. `layer` is the
- * index of the layer in the shot: while a shake is under way, its picture is
- * offset by the layer's share of it. Every view of a layer that is drawn or
- * judged passes it.
+ * layer grows less, a near one more, and none turns inside out.
  */
-export function layerView(camera: CameraState, parallax: number, layer?: number): LayerView {
+export function layerView(camera: CameraState, parallax: number): LayerView {
   const push = Math.max(0.01, 1 + (camera.zoom - 1) * parallax);
   const zoom = camera.keyZoom === undefined ? push : push * camera.keyZoom ** parallax;
-  const shaken = layer === undefined ? undefined : camera.shake?.[layer];
   return {
     zoom,
-    tx: STAGE_W / 2 - camera.x * parallax * zoom + (shaken ? shaken[0] : 0),
-    ty: STAGE_H / 2 - camera.y * parallax * zoom + (shaken ? shaken[1] : 0),
+    tx: STAGE_W / 2 - camera.x * parallax * zoom,
+    ty: STAGE_H / 2 - camera.y * parallax * zoom,
   };
 }

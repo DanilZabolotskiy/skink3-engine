@@ -42,8 +42,6 @@ function segAt(track: FillTrack, t: number): FillSeg | null {
 
 /** How far the change of a segment has come at time t, 0..1. */
 function progress(seg: FillSeg, t: number): number {
-  // A change of no time (swap) is there at once.
-  if (seg.dur <= 0) return t >= seg.at ? 1 : 0;
   const u = (t - seg.at) / seg.dur;
   if (u >= 1) return 1;
   if (u <= 0) return 0;
@@ -80,7 +78,5 @@ export function fillStep(track: FillTrack, t0: number, t1: number): number {
   const p = parseHex(seg.from);
   const q = parseHex(seg.to);
   const most = Math.max(Math.abs(p.r - q.r), Math.abs(p.g - q.g), Math.abs(p.b - q.b)) / 255;
-  // A change of no time that falls between the two moments is all of it.
-  const before = seg.dur <= 0 && t0 < seg.at ? 0 : progress(seg, Math.max(t0, seg.at));
-  return Math.abs(progress(seg, t1) - before) * most;
+  return Math.abs(progress(seg, t1) - progress(seg, Math.max(t0, seg.at))) * most;
 }

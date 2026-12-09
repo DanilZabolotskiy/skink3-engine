@@ -71,8 +71,7 @@ function segAt(track: OutlineTrack, t: number): { seg: OutlineSeg; p: number } |
     else break;
   }
   if (!seg) return null;
-  // A change of no time (swap) is there at once.
-  const u = seg.dur > 0 ? (t - seg.at) / seg.dur : 1;
+  const u = (t - seg.at) / seg.dur;
   if (u >= 1) return { seg, p: 1 };
   const [a, b] = profileRamps(seg.profile, seg.ramp);
   return { seg, p: rampProgress(u, a, b) };
@@ -150,9 +149,8 @@ export function buildOutlineTrack(id: string, base: Form, keys: readonly Reshape
       } catch (e) {
         throw new OutlineError(`${w}: the new outline is no region: ${(e as Error).message.replace(/^region: /, '')}`);
       }
-      // On the way every point runs straight to its place. The outline must stay one that has an inside. A swap
-      // (no time) has no way.
-      for (const p of k.dur > 0 ? CHECKED : []) {
+      // On the way every point runs straight to its place. The outline must stay one that has an inside.
+      for (const p of CHECKED) {
         const fault = regionFault(mixPoints(from.points, to.points, p), smoothOf(from) + (smooth - smoothOf(from)) * p, 1);
         if (fault !== null) {
           throw new OutlineError(

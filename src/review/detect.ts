@@ -75,17 +75,6 @@
 // parent is therefore reported once, on the parent, and not again on
 // everything it carries.
 //
-// An instant change (swap, show, hide) is a drawing that changes on a frame,
-// as an animator's does: the step of the node's opacity, fill or outline on
-// that frame is intended, so it is no jump and no abrupt start or stop. The
-// same step made by a drive, a fade or any other key is still one. A node
-// hidden by a swap goes on moving unseen (one of a hand's two drawings, shown
-// in turn): the steps it takes then are the motion around its first seen
-// steps, as the steps of the drawing it took over from are.
-//
-// A shake trembles the picture of the layers on top of what the camera does:
-// the camera is judged on its own motion, without the shake (series.ts).
-//
 // A hard cut (cut) is a seam: the step from the frame before it to its frame
 // is no motion of anything, so nothing is judged across it, and each side is
 // judged as a shot of its own, as the ends of a shot are: a move that runs
@@ -96,7 +85,7 @@ import { DEG } from '../core/math.ts';
 import { FPS } from '../core/time.ts';
 import { PULSE_LENGTH, speedDistance, strokePulseLength } from '../motion/curves.ts';
 import { pathTable } from '../motion/paths.ts';
-import { cutFrame, focusSubject, perspectiveSubject, type CompiledShot } from '../scene/compile.ts';
+import { focusSubject, perspectiveSubject, type CompiledShot } from '../scene/compile.ts';
 import { labelLayout, shapeOf, strokePathOf } from '../scene/evaluate.ts';
 import { CAMERA_SUBJECT, STAGE_H, STAGE_W, type MotionFindingKind } from '../scene/types.ts';
 import { globeTurn } from '../scene/globe.ts';
@@ -105,7 +94,7 @@ import { reach, shapeExtent, type ShapeSpec } from '../shape/geometry.ts';
 import { atSeam, IN_FRAME, visibleAt, type MotionSeries, type PlacedSeries } from './series.ts';
 import { T } from './thresholds.ts';
 
-export type Channel = 'position' | 'rotation' | 'scale' | 'opacity' | 'level' | 'outline' | 'width' | 'shadow' | 'roll' | 'fill' | 'light' | 'particles' | 'haze' | 'pulse' | 'flow' | 'lens' | 'spring' | 'hold' | 'focus' | 'plate';
+export type Channel = 'position' | 'rotation' | 'scale' | 'opacity' | 'level' | 'outline' | 'width' | 'shadow' | 'roll' | 'fill' | 'light' | 'particles' | 'haze' | 'pulse' | 'flow' | 'lens' | 'spring' | 'hold' | 'focus';
 
 export interface Finding {
   readonly kind: MotionFindingKind;
@@ -160,18 +149,6 @@ export const FINDING_KINDS: Readonly<Record<MotionFindingKind, { readonly means:
   'dead-area': {
     means: 'a part of the frame, or all of it, in which nothing moves on its own for seconds (camera motion does not count)',
     fix: 'give something there a life of its own: an idle wander, a pulse, particles that cover the area, or an action staged there',
-  },
-  slide: {
-    means: 'a node marked as planted on the ground (a foot in a walk) that moves while it stands there',
-    fix: 'keep its place in its layer through the window: plan the parents and the node together (a walk does), or end the window where it lifts',
-  },
-  'plate-edge': {
-    means: 'a raster plate (image()) whose picture ends inside the frame: the frame shows past its edge',
-    fix: 'make the plate larger, or move it or the camera less; for a drift or a pan, a larger zoom gives the picture room; a plate meant to end in the frame is marked with intended()',
-  },
-  'plate-upsample': {
-    means: 'a raster plate (image()) drawn so large that a pixel of its picture covers more than 1.5 pixels of the frame: it looks soft',
-    fix: 'give it a picture with more pixels, or draw it smaller: a lower zoom, a smaller scale, a camera that comes less close',
   },
 };
 
@@ -294,11 +271,11 @@ const CHANNEL_WORDS: Readonly<Record<Chan['name'], { readonly moved: string; rea
  * judged. Three shapes count: a spike (one large step among small ones), the
  * same spread over two frames, and a flicker (away and back within two frames).
  */
-function jumps(subject: string, ch: Chan, ok: Uint8Array, frames: number, out: Finding[], context: Uint8Array = ok): void {
+function jumps(subject: string, ch: Chan, ok: Uint8Array, frames: number, out: Finding[]): void {
   const words = CHANNEL_WORDS[ch.name];
   const largest = (steps: readonly number[]): number | null => {
     let m: number | null = null;
-    for (const g of steps) if (g >= 1 && g < frames && context[g]) m = Math.max(m ?? 0, ch.d[g]!);
+    for (const g of steps) if (g >= 1 && g < frames && ok[g]) m = Math.max(m ?? 0, ch.d[g]!);
     return m;
   };
   for (let f = 1; f < frames; f++) {
@@ -384,7 +361,7 @@ const NO_FRAMES: ReadonlySet<number> = new Set<number>();
 function abrupt(
   subject: string,
   ch: Chan,
-  st: Pick<Steps, 'seen' | 'inFrame'> & { readonly around?: Uint8Array },
+  st: Pick<Steps, 'seen' | 'inFrame'>,
   frames: number,
   onsets: ReadonlySet<number>,
   out: Finding[],
@@ -392,8 +369,6 @@ function abrupt(
   landings: ReadonlySet<number> = NO_FRAMES,
 ): void {
   const { seen, inFrame } = st;
-  // The steps a move may run through: those seen, and those taken unseen while hidden by a swap.
-  const around = st.around ?? seen;
   const words = CHANNEL_WORDS[ch.name];
   // Starts: step f is the first of a move; steps f - 1 and f - 2 are rest.
   for (let f = 3; f + 1 < frames; f++) {
@@ -404,7 +379,7 @@ function abrupt(
     if (ch.d[f]! <= rest || ch.d[f - 1]! > rest || ch.d[f - 2]! > rest) continue;
     let end = f;
     let peak = ch.d[f]!;
-    while (end + 1 < frames && around[end + 1] && ch.d[end + 1]! > rest) {
+    while (end + 1 < frames && seen[end + 1] && ch.d[end + 1]! > rest) {
       end++;
       peak = Math.max(peak, ch.d[end]!);
     }
@@ -443,7 +418,7 @@ function abrupt(
     if (ch.d[f]! <= rest || ch.d[f + 1]! > rest || ch.d[f + 2]! > rest) continue;
     let begin = f;
     let peak = ch.d[f]!;
-    while (begin - 1 >= 1 && around[begin - 1] && ch.d[begin - 1]! > rest) {
+    while (begin - 1 >= 1 && seen[begin - 1] && ch.d[begin - 1]! > rest) {
       begin--;
       peak = Math.max(peak, ch.d[begin]!);
     }
@@ -692,65 +667,15 @@ function colourJump(subject: string, line: boolean, f: number, step: number): Fi
     `${line ? 'colour: a channel of the colour of the line' : 'fill: a channel of its colour'} changed by ${step.toFixed(2)} of its range between frames ${f - 1} and ${f}`);
 }
 
-/** The frames of the instant changes (swap, show, hide) of a node, by what they change. */
-interface Swapped {
-  readonly opacity: Set<number>;
-  readonly fill: Set<number>;
-  readonly outline: Set<number>;
-  /** The opacity each show or hide sets, by its frame. */
-  readonly shows: [frame: number, opacity: number][];
-}
-
-/** The instant changes of a shot, by node index: the frame each falls on, the first at or after its moment. */
-export function swapFrames(c: CompiledShot): Map<number, Swapped> {
-  const out = new Map<number, Swapped>();
-  for (const k of c.spec.timeline) {
-    if (k.kind !== 'swap') continue;
-    const n = c.byId.get(k.target);
-    if (!n) continue;
-    let s = out.get(n.index);
-    if (!s) out.set(n.index, (s = { opacity: new Set(), fill: new Set(), outline: new Set(), shows: [] }));
-    const f = cutFrame(k.at);
-    if (k.opacity !== undefined) {
-      s.opacity.add(f);
-      s.shows.push([f, k.opacity]);
-    }
-    if (k.fill !== undefined) s.fill.add(f);
-    if (k.points !== undefined) s.outline.add(f);
-  }
-  for (const s of out.values()) s.shows.sort((a, b) => a[0] - b[0]);
-  return out;
-}
-
-/**
- * 1 at each frame at which the node is out of sight by a swap that hid it, or before the swap that first shows it,
- * written into `out`.
- */
-function hiddenBySwap(swapped: Swapped | undefined, frames: number, out: Uint8Array): void {
-  out.fill(0);
-  const shows = swapped?.shows ?? [];
-  if (shows.length && shows[0]![1] >= T.visibleAlpha) out.fill(1, 0, Math.max(0, Math.min(frames, shows[0]![0])));
-  for (let i = 0; i < shows.length; i++) {
-    const [from, opacity] = shows[i]!;
-    if (opacity >= T.visibleAlpha) continue;
-    const to = i + 1 < shows.length ? shows[i + 1]![0] : frames;
-    out.fill(1, Math.max(0, from), Math.min(frames, to));
-  }
-}
-
 /** Jumps, abrupt starts and stops, mechanical moves and strobing speed of every node, link, emitter and the camera. */
 export function detectMotion(series: MotionSeries): Finding[] {
   const c = series.shot;
   const F = series.frames;
   const out: Finding[] = [];
-  const swaps = swapFrames(c);
   // One set of buffers for all nodes.
   const st = newSteps(F);
   const big = new Uint8Array(F);
   const okSeen = new Uint8Array(F);
-  const okAround = new Uint8Array(F);
-  const seenAround = new Uint8Array(F);
-  const swapHid = new Uint8Array(F);
   const okSize = new Uint8Array(F);
   // Below this no detector has anything to say about a channel.
   const quiet = Math.min(T.jumpPx / 2, T.abruptMinPx, T.mechMinSpeedPx);
@@ -769,7 +694,6 @@ export function detectMotion(series: MotionSeries): Finding[] {
     }
     const mine: Finding[] = [];
     const [pos, rot, scl] = st.channels;
-    const swapped = swaps.get(s.node.index);
 
     // Jumps. Position and rotation need the node seen on both sides; size is
     // judged across a pop too, where the hidden side counts as size zero.
@@ -777,31 +701,17 @@ export function detectMotion(series: MotionSeries): Finding[] {
       okSeen[f] = st.seen[f] && st.inFrame[f] && big[f] ? 1 : 0;
       okSize[f] = st.faintless[f] && st.inFrame[f] && big[f] ? 1 : 0;
     }
-    // The steps around a step, and the steps a move runs through, include those the node took while hidden by a swap.
-    let around = okSeen;
-    let runs: Uint8Array | undefined;
-    if (swapped?.shows.length) {
-      hiddenBySwap(swapped, F, swapHid);
-      const there = (f: number): boolean => visibleAt(s, f) || swapHid[f] === 1;
-      for (let f = 1; f < F; f++) {
-        const both = there(f - 1) && there(f) && !atSeam(series, f);
-        okAround[f] = okSeen[f] || (both && st.inFrame[f] && big[f]) ? 1 : 0;
-        seenAround[f] = st.seen[f] || both ? 1 : 0;
-      }
-      around = okAround;
-      runs = seenAround;
-    }
     // The place and the turn of a rigid body come from the solver, where a
     // contact changes them within a frame; its size and opacity are animated
     // like those of any node.
     if (!s.solver) {
-      if (st.largest[0] >= quiet) jumps(s.id, pos, okSeen, F, mine, around);
-      if (st.largest[1] >= quiet) jumps(s.id, rot, okSeen, F, mine, around);
+      if (st.largest[0] >= quiet) jumps(s.id, pos, okSeen, F, mine);
+      if (st.largest[1] >= quiet) jumps(s.id, rot, okSeen, F, mine);
     }
     if (st.largest[2] >= quiet) jumps(s.id, scl, okSize, F, mine);
     // Opacity: a third of full opacity in one frame is a pop.
     for (let f = 1; f < F; f++) {
-      if (!st.inFrame[f] || !big[f] || swapped?.opacity.has(f)) continue;
+      if (!st.inFrame[f] || !big[f]) continue;
       const step = Math.abs(s.ownAlpha[f]! - s.ownAlpha[f - 1]!);
       if (step < T.jumpOpacity || Math.max(s.alpha[f - 1]!, s.alpha[f]!) < T.jumpOpacity) continue;
       mine.push(
@@ -813,7 +723,7 @@ export function detectMotion(series: MotionSeries): Finding[] {
     // third of its range in one frame.
     if (s.fill) {
       for (let f = 1; f < F; f++) {
-        if (!st.seen[f] || !st.inFrame[f] || !big[f] || swapped?.fill.has(f)) continue;
+        if (!st.seen[f] || !st.inFrame[f] || !big[f]) continue;
         const step = s.fill[f]!;
         if (step < T.jumpFill) continue;
         mine.push(colourJump(s.id, s.type === 'stroke', f, step));
@@ -839,9 +749,8 @@ export function detectMotion(series: MotionSeries): Finding[] {
       const flat: Finding[] = [];
       st.channels.forEach((ch, i) => {
         if ((s.solver && ch !== scl) || st.largest[i]! < quiet) return;
-        const steps = { seen: st.seen, inFrame: st.inFrame, around: runs };
-        if (ch === pos) abrupt(s.id, ch, steps, F, onsets, eased, hops.launches, hops.landings);
-        else abrupt(s.id, ch, steps, F, onsets, eased);
+        if (ch === pos) abrupt(s.id, ch, st, F, onsets, eased, hops.launches, hops.landings);
+        else abrupt(s.id, ch, st, F, onsets, eased);
         mechanical(s.id, ch, st, s, F, flat);
       });
       // A content with a level: the travel of its surface is judged like a move.
@@ -883,8 +792,7 @@ export function detectMotion(series: MotionSeries): Finding[] {
         const zoomOf = series.views[s.node.layer]!.zoom;
         let largest = 0;
         for (let f = 1; f < F; f++) {
-          // An outline swapped on this frame changes as a drawing does, not as a motion.
-          form.b[f] = swapped?.outline.has(f) ? 0 : (s.outline[f]! - s.outline[f - 1]!) * zoomOf[f]!;
+          form.b[f] = (s.outline[f]! - s.outline[f - 1]!) * zoomOf[f]!;
           form.d[f] = Math.abs(form.b[f]!);
           if (form.d[f]! > largest) largest = form.d[f]!;
         }
@@ -937,9 +845,8 @@ export function detectMotion(series: MotionSeries): Finding[] {
     const n = l.node;
     const from = series.placed[n.fromIndex]!;
     const to = series.placed[n.toIndex]!;
-    const swapped = swaps.get(n.index);
     for (let f = 1; f < F; f++) {
-      if (((l.flags[f - 1]! | l.flags[f]!) & IN_FRAME) === 0 || atSeam(series, f) || swapped?.opacity.has(f)) continue;
+      if (((l.flags[f - 1]! | l.flags[f]!) & IN_FRAME) === 0 || atSeam(series, f)) continue;
       const step = Math.abs(l.presence[f]! - l.presence[f - 1]!);
       if (step < T.jumpOpacity) continue;
       // An end node that pops is reported on that node.
@@ -953,7 +860,7 @@ export function detectMotion(series: MotionSeries): Finding[] {
     if (l.fill) {
       const zoom = series.views[n.layer]!.zoom;
       for (let f = 1; f < F; f++) {
-        if (l.presence[f - 1]! < T.visibleAlpha || l.presence[f]! < T.visibleAlpha || ((l.flags[f - 1]! | l.flags[f]!) & IN_FRAME) === 0 || atSeam(series, f) || swapped?.fill.has(f)) continue;
+        if (l.presence[f - 1]! < T.visibleAlpha || l.presence[f]! < T.visibleAlpha || ((l.flags[f - 1]! | l.flags[f]!) & IN_FRAME) === 0 || atSeam(series, f)) continue;
         if (Math.max(l.half[f - 1]!, l.half[f]!) * zoom[f]! < T.minRadiusPx) continue;
         const step = l.fill[f]!;
         if (step >= T.jumpFill) out.push(colourJump(l.id, true, f, step));

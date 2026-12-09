@@ -80,7 +80,7 @@ export function runSpans(layout: TextLayout, marked: MarkedText): RunSpan[][] {
     }
     w += count;
     const half = layout.widths[i]! / 2;
-    const x = (chars: number): number => (chars === 0 ? 0 : measureText(line.slice(0, chars), layout.size, layout.weight, layout.face)) - half;
+    const x = (chars: number): number => (chars === 0 ? 0 : measureText(line.slice(0, chars), layout.size, layout.weight)) - half;
     const spans: RunSpan[] = [];
     for (let k = 0; k < flags.length; k++) {
       if (!flags[k] || (k > 0 && flags[k - 1])) continue;

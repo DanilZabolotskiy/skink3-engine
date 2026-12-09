@@ -81,14 +81,14 @@ test('background keys: backgroundTo is a key of the timeline without a node, and
   const bad = (opts: object, message: RegExp): void => {
     assert.throws(() => backgroundTo({ at: 1, ...opts } as never), (e: unknown) => e instanceof IntentError && message.test(e.message), String(message));
   };
-  bad({}, /give what changes: inner, outer, center, radius, atmosphere, vignette or vignetteColor/);
+  bad({}, /give what changes: inner, outer, center, radius, atmosphere or vignette/);
   bad({ inner: '#102030' }, /inner must be a palette reference "role\.name" such as "deep\.night", got "#102030"\. Raw colour values are not accepted/);
   bad({ atmosphere: 7 }, /atmosphere must be a palette reference/);
   bad({ inner: 'deep.ink', dur: 0.05 }, /dur must be a number in 0\.1\.\.600/);
   bad({ inner: 'deep.ink', profile: 'settle' }, /profile must be one of ease, steady, in, out/);
   bad({ inner: 'deep.ink', profile: 'steady', ramp: 0.2 }, /ramp applies to the profiles ease, in and out/);
   bad({ vignette: 2 }, /vignette must be a number in 0\.\.1/);
-  bad({ inner: 'deep.ink', colour: 'x' }, /backgroundTo: unknown option "colour" \(allowed: at, dur, inner, outer, center, radius, atmosphere, vignette, vignetteColor, profile, ramp\)/);
+  bad({ inner: 'deep.ink', colour: 'x' }, /backgroundTo: unknown option "colour" \(allowed: at, dur, inner, outer, center, radius, atmosphere, vignette, profile, ramp\)/);
   // The shot refuses a colour its palette does not have, and a key after its end.
   assert.throws(() => make([backgroundTo({ at: 1, inner: 'deep.sea' })]), /backgroundTo at 1 s: inner: .*deep\.sea/);
   assert.throws(() => make([backgroundTo({ at: 9, inner: 'deep.ink' })]), /backgroundTo starts at 9 s, after the shot ends \(6 s\)/);

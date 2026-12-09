@@ -17,8 +17,6 @@ export function stableStringify(value: unknown): string {
       return 'null';
     case 'object': {
       if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
-      // Bytes (the pixels of a picture) stand by their digest: a text of every byte would cost more than the hash.
-      if (value instanceof Uint8Array || value instanceof Uint8ClampedArray) return JSON.stringify(`bytes:${value.length}:${sha256Hex(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))}`);
       if (ArrayBuffer.isView(value)) {
         return `[${Array.from(value as unknown as ArrayLike<number>).map(stableStringify).join(',')}]`;
       }

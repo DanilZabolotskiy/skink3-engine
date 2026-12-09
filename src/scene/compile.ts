@@ -5,7 +5,6 @@
 
 import { springParams, type SpringParams } from '../core/dynamics.ts';
 import { buildCameraTrack, type CameraTrack } from '../camera/camera.ts';
-import { buildShakes, type ShakeKey } from '../camera/shake.ts';
 import { hashOf } from '../core/hash.ts';
 import type { Vec2 } from '../core/math.ts';
 import { Noise } from '../core/noise.ts';
@@ -14,7 +13,6 @@ import { Rng } from '../core/rng.ts';
 import { FPS, frameCount } from '../core/time.ts';
 import { HIGHLIGHT_HUE, SHADOW_HUE } from '../look/color.ts';
 import { lightVector } from '../look/light.ts';
-import { paletteInk, type Ink } from '../look/ink.ts';
 import { resolveColor, toneHues, type Palette, type ToneHues } from '../look/palette.ts';
 import { PULSE_BUMP } from '../motion/intents.ts';
 import type {
@@ -88,14 +86,12 @@ import { COUNT_MARK, rollRefusal } from '../text/count.ts';
 import { isRegion } from '../shape/geometry.ts';
 import { buildBackgroundTrack, type BackgroundTrack } from './background.ts';
 import { buildFillTrack, type FillTrack } from './fill.ts';
-import { buildGradientTrack, gradientColor, paintGradient, uniformLike, type GradientSpec, type GradientTrack, type PaintGradient } from './gradient.ts';
 import type { FormTrack } from './form.ts';
 import { buildOutlineTrack, type OutlineTrack } from './outline.ts';
 import { buildPerspTrack, type PerspTrack } from './space.ts';
-import { plateTrack, resolveGrade, type CompiledPlate, type GradeToKey } from './plate.ts';
 import { parseRuns, RUN_CLOSE, RUN_OPEN, RunMarkupError } from '../text/runs.ts';
 import { resolveString, type StringTables } from '../text/strings.ts';
-import { CAMERA_SUBJECT, FINDING_KINDS_ALL, FRAME_REGIONS, FRAME_SUBJECT, LINK_MAX_WIDTH, type GlobeSpec, type InkSpec, type LayerSpec, type SceneNode, type ShapeNode, type ShotSpec } from './types.ts';
+import { CAMERA_SUBJECT, FINDING_KINDS_ALL, FRAME_REGIONS, FRAME_SUBJECT, LINK_MAX_WIDTH, type GlobeSpec, type LayerSpec, type SceneNode, type ShapeNode, type ShotSpec } from './types.ts';
 
 export class CompileError extends Error {}
 
@@ -126,7 +122,7 @@ export interface CNode {
   readonly axis: AxisTrack | null;
   /** Counters: the number over time. */
   readonly count: CountTrack | null;
-  /** Strokes: how much of the line is drawn and how far its dashes are closed, over time; a text written on: how much of it is written. */
+  /** Strokes: how much of the line is drawn and how far its dashes are closed, over time. */
   readonly stroke: StrokeTrack | null;
   /** Regions and strokes with a reshape: their outline over time; null for a node that keeps the outline it was given. */
   readonly outline: OutlineTrack | null;
@@ -141,13 +137,6 @@ export interface CNode {
    * fill or a line's colour; null for a node that keeps the colour it was given.
    */
   readonly fill: FillTrack | null;
-  /**
-   * A shape whose fill, or a stroke whose colour, is a gradient, or is keyed to one (fillTo, colorTo): the gradient
-   * over time; `fill` then carries the colour that stands for it. Left out: one colour.
-   */
-  readonly gradient?: GradientTrack;
-  /** A raster plate (image()): its grades over time and its mask. Left out: any other node. */
-  readonly plate?: CompiledPlate;
   /** Shapes with a haze: its amount over time (hazeTo), and the noise of its ripples; null for every other node. */
   readonly haze: { readonly amount: RiseTrack; readonly noise: Noise } | null;
   /** An emitter with a rateTo: its rate over time, in particles per second. Left out: it keeps the rate it was given. */
@@ -181,8 +170,6 @@ export interface CNode {
   readonly persp: PerspTrack | null;
   /** Index of the group that lies in a plane and holds this node (its own index for that group), or -1. */
   readonly plane: number;
-  /** A node in a group with the look of an x-ray (look: 'xray'), the group's own included. Left out: drawn as it is. */
-  readonly xray?: true;
   /** A group that lies in a plane and turns on a hinge: its turn about its own x axis and about its own y axis; null for any other node. */
   readonly hinge: { readonly x: RotTrack | null; readonly y: RotTrack | null } | null;
   /** A node whose place in the draw order of its layer is driven: its depth over time; null for a node that keeps the depth it was given. */
@@ -262,7 +249,7 @@ export interface CompiledShot {
   /** Unit vector toward the light, in screen space. */
   readonly light: Vec2;
   readonly cameraNoise: Noise;
-  readonly background: { readonly inner: string; readonly outer: string; readonly vignetteColor?: string; readonly vignetteFrom?: number };
+  readonly background: { readonly inner: string; readonly outer: string };
   readonly atmosphere: string;
   /** The hues the automatic light leans to: those of the palette, or the engine's default lean. */
   readonly tones: ToneHues;
@@ -296,12 +283,6 @@ export interface CompiledShot {
    * that says so (detail), and -1 for a node under no such group. Null in a shot without any.
    */
   readonly detail: readonly number[] | null;
-  /**
-   * By node index: the outline (ink) of a shape or a line, with the group whose outline pass draws it, or -1 when it is
-   * outlined alone; for a group that draws the outlines of what is in it, its own ink with its own index as its unit;
-   * null for anything else. Null in a shot without any.
-   */
-  readonly ink: readonly (Ink | null)[] | null;
 }
 
 type Placed = Extract<SceneNode, { type: 'shape' | 'group' | 'eye' | 'stroke' | 'text' }>;
@@ -319,12 +300,6 @@ function ordersChildren(node: SceneNode): boolean {
 /** True for the nodes that have a place of their own: a position, a rotation and a size in their parent's space. */
 export function isPlaced(node: SceneNode): node is Placed {
   return node.type === 'shape' || node.type === 'group' || node.type === 'eye' || node.type === 'stroke' || node.type === 'text';
-}
-
-/** The colour a key of colour gives, where only a colour is taken (a layer of a globe). */
-function plainTo(where: string, to: string | GradientSpec): string {
-  if (typeof to !== 'string') fail(`${where}: to is a gradient; a layer of a globe takes a palette colour`);
-  return to;
 }
 
 function fail(message: string): never {
@@ -440,7 +415,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
   const hazes = new Map<number, HazeToKey[]>();
   const rates = new Map<number, RateToKey[]>();
   const fills = new Map<number, FillToKey[]>();
-  const grades = new Map<number, GradeToKey[]>();
   const lineColours = new Map<number, ColorToKey[]>();
   const pulses = new Map<number, PulseKey[]>();
   const strokePulses = new Map<number, PulseKey[]>();
@@ -449,7 +423,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
   const askedBlinks = new Map<number, number[]>();
   const cameraKeys: CameraToKey[] = [];
   const zoomKeys: ZoomToKey[] = [];
-  const shakeKeys: ShakeKey[] = [];
   const backgroundKeys: BackgroundToKey[] = [];
   const drives = new Map<number, DriveKey[]>();
   // Hinges of the groups that lie in a plane: their turns about their own x axis and about their own y axis.
@@ -506,12 +479,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       zoomKeys.push(key);
       continue;
     }
-    if (key.kind === 'shake') {
-      // A shake of the picture: it has no node either.
-      if (key.at > spec.seconds) fail(`${where}: shake starts at ${key.at} s, after the shot ends (${spec.seconds} s)`);
-      shakeKeys.push(key);
-      continue;
-    }
     if (key.kind === 'backgroundTo') {
       // A key of the background: it has no node either.
       if (key.at > spec.seconds) fail(`${where}: backgroundTo starts at ${key.at} s, after the shot ends (${spec.seconds} s)`);
@@ -525,20 +492,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       if (li < 0) fail(`${where}: perspectiveTo names the layer "${key.layer}", which does not exist (layers: ${spec.layers.map((layer) => layer.id).join(', ')})`);
       if (!spec.layers[li]!.perspective) fail(`${where}: perspectiveTo("${key.layer}"): the layer is flat; give it the option perspective to make it a perspective layer`);
       push(perspKeys, li, key);
-      continue;
-    }
-    if (key.kind === 'blurTo' && key.focus !== undefined) {
-      // A pull of the focus of the whole shot: a pull of every layer whose blur comes from its depth, to the blur it has
-      // with the focus at that depth.
-      if (key.at > spec.seconds) fail(`${where}: focusTo starts at ${key.at} s, after the shot ends (${spec.seconds} s)`);
-      const focus = key.focus;
-      const pulled = spec.layers.map((layer, li) => ({ layer, li })).filter(({ layer }) => layer.blur === null && layer.sampledBackdrop === undefined);
-      if (pulled.length === 0) fail(`${where}: focusTo at ${key.at} s: no layer takes its blur from its depth (every one has a blur of its own, or samples a backdrop); pull them one by one with blurTo`);
-      for (const { layer, li } of pulled) {
-        const away = layer.depth - focus;
-        const to = Math.min(200, away >= 0 ? spec.camera.focus.far * away : spec.camera.focus.near * -away);
-        push(blurKeys, li, { ...key, layer: layer.id, to, focus: undefined });
-      }
       continue;
     }
     if (key.kind === 'blurTo') {
@@ -636,8 +589,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
         push(bumps, index, { at: (key as BumpKey).at, amount: (key as BumpKey).amount });
         break;
       case 'drawOn':
-        // A text is written on (writeOn): its letters appear one after another.
-        need(node.type === 'link' || node.type === 'stroke' || node.type === 'text', 'links, strokes and texts');
+        need(node.type === 'link' || node.type === 'stroke', 'links and strokes');
         if (node.type === 'link' && (key.to !== undefined || key.profile !== undefined || key.ramp !== undefined)) {
           fail(`${where}: drawOn("${node.id}"): to, profile and ramp are for a stroke; a link is drawn on whole`);
         }
@@ -718,12 +670,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
         break;
       case 'fillTo':
         need(node.type === 'shape', node.type === 'stroke' || node.type === 'link' ? 'shapes; the colour of a line is keyed by colorTo' : 'shapes');
-        if (node.type === 'shape' && node.image) fail(`${where}: fillTo cannot target the plate "${node.id}"; its colours are keyed by gradeTo`);
         push(fills, index, key);
-        break;
-      case 'gradeTo':
-        if (node.type !== 'shape' || !node.image) fail(`${where}: gradeTo cannot target ${node.type} "${node.id}"; it changes the grade of a plate (image())`);
-        push(grades, index, key);
         break;
       case 'colorTo':
         need(node.type === 'stroke' || node.type === 'link', node.type === 'shape' ? 'strokes and links; the colour of a shape is keyed by fillTo' : 'strokes and links');
@@ -735,27 +682,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
         }
         push(reshapes, index, key);
         break;
-      case 'swap': {
-        // An instant change, on the first frame at or after its moment: a fade, a fill or a reshape of no time.
-        const at = cutFrame(key.at) / FPS;
-        if (key.opacity !== undefined) {
-          need(isPlaced(node) || node.type === 'label' || node.type === 'link', 'shapes, groups, eyes, strokes, texts, labels and links');
-          push(fades, index, { kind: 'fadeTo', target: key.target, at, to: key.opacity, dur: 0 });
-        }
-        if (key.fill !== undefined) {
-          need(node.type === 'shape' || node.type === 'stroke' || node.type === 'link', 'shapes (their fill), strokes and links (their colour)');
-          if (node.type === 'shape' && node.image) fail(`${where}: swap("${node.id}") with fill cannot change the plate "${node.id}"; its colours are keyed by gradeTo`);
-          if (node.type === 'shape') push(fills, index, { kind: 'fillTo', target: key.target, at, to: key.fill, dur: 0, profile: 'steady', ramp: 0 });
-          else push(lineColours, index, { kind: 'colorTo', target: key.target, at, to: key.fill, dur: 0, profile: 'steady', ramp: 0 });
-        }
-        if (key.points !== undefined) {
-          if (!(node.type === 'stroke' || (node.type === 'shape' && isRegion(node.shape)))) {
-            fail(`${where}: swap("${node.id}") with points cannot target ${node.type === 'shape' ? node.shape.kind : node.type} "${node.id}"; it applies to regions and strokes, whose outline is a list of points`);
-          }
-          push(reshapes, index, { kind: 'reshape', target: key.target, at, dur: 0, points: key.points, ...(key.smooth === undefined ? {} : { smooth: key.smooth }), profile: 'steady', ramp: 0 });
-        }
-        break;
-      }
       case 'openTo':
         need(node.type === 'eye', 'eyes');
         push(opens, index, key);
@@ -781,9 +707,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
   const perspTracks: (PerspTrack | null)[] = spec.layers.map((layer, li) => (layer.perspective ? buildPerspTrack(layer.perspective, perspKeys.get(li) ?? []) : null));
   const planeOf: number[] = [];
   for (const d of drafts) planeOf.push(d.node.type === 'group' && d.node.plane ? d.index : d.parent >= 0 ? planeOf[d.parent]! : -1);
-  // The nodes inside a group with the look of an x-ray, which draw themselves as one.
-  const xrayOf: boolean[] = [];
-  for (const d of drafts) xrayOf.push((d.node.type === 'group' && d.node.look === 'xray') || (d.parent >= 0 && xrayOf[d.parent]!));
   /** The track of one channel of the drives of a node, or null when none of them sets it. */
   const driveTrack = (id: string, channel: string, stride: number, keys: readonly DriveKey[], pick: (k: DriveKey) => readonly number[] | undefined): DriveTrack | null => {
     const segs: DriveSeg[] = [];
@@ -818,7 +741,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
     let blinks: number[] = [];
     let idleNoise: Noise | null = null;
     let clipIndex = -1;
-    let plate: CompiledPlate | undefined;
     // What the node is in the space of a perspective layer, if its layer is one.
     const view = spec.layers[d.layer]!.perspective;
     const top = d.parent < 0;
@@ -867,30 +789,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
 
     switch (node.type) {
       case 'shape':
-        if (node.image) {
-          // A plate: its fill stands for the mean colour of its picture under its grade, which the reviews take for it.
-          // In a perspective layer a plate stands at its place facing the camera, or lies in the plane of its group.
-          if (onGlobe) fail(`${where}: plate "${node.id}" is on a globe; a plate lies in a layer, flat or of perspective`);
-          const mask = node.image.mask;
-          if (mask?.region && view) fail(`${where}: plate "${node.id}" is in a perspective layer; its mask is points of its own (mask: [[x, y], ...]), not a region`);
-          let maskIndex = -1;
-          if (mask?.region) {
-            const m = idIndex.get(mask.region);
-            if (m === undefined) fail(`${where}: plate "${node.id}" mask refers to "${mask.region}", which does not exist (nodes: ${known()})`);
-            if (drafts[m]!.node.type !== 'shape') fail(`${where}: plate "${node.id}" mask refers to ${drafts[m]!.node.type} "${mask.region}"; it must be a shape`);
-            if (drafts[m]!.layer !== d.layer) fail(`${where}: plate "${node.id}" and the shape of its mask, "${mask.region}", must be in the same layer`);
-            if (m === d.index) fail(`${where}: plate "${node.id}" cannot be its own mask`);
-            maskIndex = m;
-          }
-          const every = (): string[] => [...new Set(palette.colors.values())];
-          try {
-            plate = { ...plateTrack(node.image, grades.get(d.index) ?? [], (g, what) => resolveGrade(g, (ref, prop) => col(node, `${what} ${prop}`, ref), every)), maskIndex };
-          } catch (e) {
-            fail(`${where}: plate "${node.id}": ${(e as Error).message}`);
-          }
-          colors['fill'] = plate.means[0]!;
-        } else colors['fill'] = col(node, 'fill', node.fill);
-        node.bokeh?.colors.forEach((ref, k) => (colors[`bokeh${k}`] = col(node, `colors[${k}]`, ref)));
+        colors['fill'] = col(node, 'fill', node.fill);
         if (node.rimLight) colors['rimLight'] = col(node, 'rimLight', node.rimLight);
         if (node.side) colors['side'] = col(node, 'side', node.side);
         if (node.haze) {
@@ -944,10 +843,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       case 'group':
         if (node.cast) colors['cast'] = col(node, 'cast.color', node.cast.color);
         if (node.fog) colors['fog'] = col(node, 'fog.color', node.fog.color);
-        if (node.sway) {
-          springKind = 'sway';
-          springSpec = node.sway.spring;
-        } else if (node.follow) {
+        if (node.follow) {
           springKind = 'follow';
           springSpec = node.follow;
         }
@@ -955,8 +851,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       case 'eye':
         colors['white'] = col(node, 'white', node.white);
         colors['pupil'] = col(node, 'pupil', node.pupil);
-        if (node.iris) colors['iris'] = col(node, 'iris', node.iris);
-        if (node.rim) colors['rim'] = col(node, 'rim', node.rim);
         if (node.lookAt) lookAtIndex = ref(node, 'lookAt', node.lookAt);
         if (node.blink) {
           // Eyes of one parent share a blink schedule, so a creature blinks instead of winking.
@@ -1138,8 +1032,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
         const flat = node.type === 'stroke' ? node.path.points : node.type === 'shape' && isRegion(node.shape) ? node.shape.points : [];
         const dims = solid ? 3 : 2;
         const base = (solid ?? flat).flatMap((point) => [...point]);
-        // A flat outline may be driven and keyed: its drives hold it while they run, its keys at every other moment.
-        if (shaped.length > 0 && reshapes.has(d.index) && solid) fail(`"${node.id}" has a drive that sets its points of the space and a reshape; such an outline is driven or keyed, not both`);
+        if (shaped.length > 0 && reshapes.has(d.index)) fail(`"${node.id}" has a drive that sets its points and a reshape; an outline is driven or keyed, not both`);
         for (const k of shaped) {
           if (k.pointDims !== dims) {
             fail(
@@ -1158,7 +1051,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
           closed: node.type === 'stroke' ? node.path.closed : true,
           back: node.type === 'shape' ? node.back !== false : true,
           drive: shaped.length > 0 ? buildDriveTrack(node.id, 'points', base.length, shaped.map((k) => ({ at: k.at, dur: k.dur, count: k.count, data: k.points!.flat() }))) : null,
-          keys: null,
           persp: solid ? perspTracks[d.layer]! : null,
         };
       }
@@ -1169,7 +1061,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       const reshaped = reshapes.get(d.index);
       if (reshaped && node.type === 'stroke') outline = buildOutlineTrack(node.id, node.path, reshaped);
       else if (reshaped && node.type === 'shape' && isRegion(node.shape)) outline = buildOutlineTrack(node.id, node.shape, reshaped);
-      if (form?.drive && outline) form = { ...form, keys: outline };
     } catch (e) {
       fail(`${where}: ${(e as Error).message}`);
     }
@@ -1186,30 +1077,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
     }
 
     // A globe whose layers are keyed carries their tracks; any other is the data it was.
-    // A gradient, and the keys of colour that change it: every one of them goes to the gradient's track, and the colour
-    // that stands for each to the plain track, which the light, the glow and the reviews read.
-    const paintKeys = node.type === 'shape' ? fills.get(d.index) : node.type === 'stroke' || node.type === 'link' ? lineColours.get(d.index) : undefined;
-    const ownGradient = node.type === 'shape' || node.type === 'stroke' ? node.gradient : undefined;
-    let gradient: GradientTrack | undefined;
-    if (ownGradient || paintKeys?.some((k) => typeof k.to !== 'string')) {
-      if (node.type === 'link') fail(`${where}: colorTo cannot give the link "${node.id}" a gradient; draw the line as a stroke`);
-      const keyName = node.type === 'shape' ? 'fillTo' : 'colorTo';
-      const resolve = (prop: string) => (ref: string): string => col(node, prop, ref);
-      const plain = colors[node.type === 'shape' ? 'fill' : 'color']!;
-      // A plain fill keyed to a gradient starts as that gradient's form, in its one colour.
-      const first = paintKeys?.find((k) => typeof k.to !== 'string');
-      const start: PaintGradient = ownGradient
-        ? paintGradient(ownGradient, resolve(node.type === 'shape' ? 'fill' : 'color'))
-        : uniformLike(paintGradient(first!.to as GradientSpec, () => plain), plain);
-      try {
-        gradient = buildGradientTrack(`${where}: ${keyName}("${node.id}")`, start, (paintKeys ?? []).map((k) => ({
-          at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp,
-          to: typeof k.to === 'string' ? col(node, `${keyName} at ${k.at} s: to`, k.to) : paintGradient(k.to, resolve(`${keyName} at ${k.at} s: to`)),
-        })));
-      } catch (e) {
-        fail((e as Error).message);
-      }
-    }
     let globeLayers: (GlobeLayerTrack | null)[] | null = null;
     if (node.type === 'shape' && node.globe && node.globe.layers.some((l) => l.id !== undefined && (layerFades.has(l.id) || layerFills.has(l.id)))) {
       globeLayers = node.globe.layers.map((l, k) => {
@@ -1218,7 +1085,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
         return {
           id: l.id,
           opacity: buildOpacityTrack(l.opacity, layerFades.get(l.id) ?? []),
-          fill: fills ? buildFillTrack(colors[`globe.layer${k}`]!, fills.map((f) => ({ at: f.at, dur: f.dur, profile: f.profile, ramp: f.ramp, to: col(node, `fillTo("${l.id}") at ${f.at} s: to`, plainTo(`fillTo("${l.id}")`, f.to)) }))) : null,
+          fill: fills ? buildFillTrack(colors[`globe.layer${k}`]!, fills.map((f) => ({ at: f.at, dur: f.dur, profile: f.profile, ramp: f.ramp, to: col(node, `fillTo("${l.id}") at ${f.at} s: to`, f.to) }))) : null,
         };
       });
     }
@@ -1241,12 +1108,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       stretch: squashes.has(d.index) ? buildStretchTrack(squashes.get(d.index)!) : null,
       axis: axisScales.has(d.index) ? buildAxisTrack(axisScales.get(d.index)!) : null,
       count: (node.type === 'text' || node.type === 'label') && node.count ? countTrackOf(node.id, node.count.from, counts.get(d.index) ?? []) : null,
-      stroke:
-        node.type === 'stroke'
-          ? buildStrokeTrack(node.drawn, node.solid, draws.get(d.index) ?? [], solids.get(d.index) ?? [], strokePulses.get(d.index) ?? [])
-          : node.type === 'text' && draws.has(d.index)
-            ? buildStrokeTrack(undefined, 1, draws.get(d.index)!, [])
-            : null,
+      stroke: node.type === 'stroke' ? buildStrokeTrack(node.drawn, node.solid, draws.get(d.index) ?? [], solids.get(d.index) ?? [], strokePulses.get(d.index) ?? []) : null,
       outline,
       // A line without a widthTo has no track: it is as wide as it was made.
       width: (node.type === 'link' || node.type === 'stroke') && widths.has(d.index) ? buildWidthTrack(node.width, widths.get(d.index)!) : null,
@@ -1256,23 +1118,17 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       sun: node.type === 'shape' && node.relief && suns.has(d.index) ? buildSunTrack(node.relief.from, node.relief.high, suns.get(d.index)!) : null,
       // A shape without a fillTo, and a line without a colorTo, have no track: each keeps the colour it was given.
       fill:
-        plate && plate.segs.length > 0
-          ? buildFillTrack(plate.means[0]!, plate.segs.map((g) => ({ at: g.at, dur: g.dur, profile: g.profile, ramp: g.ramp, to: plate!.means[g.to]! })))
-          : gradient && gradient.segs.length > 0
-          ? buildFillTrack(gradientColor(gradient.base), gradient.segs.map((g) => ({ at: g.at, dur: g.dur, profile: g.profile, ramp: g.ramp, to: gradientColor(g.to) })))
-          : node.type === 'shape' && fills.has(d.index)
+        node.type === 'shape' && fills.has(d.index)
+          ? buildFillTrack(
+              colors['fill']!,
+              fills.get(d.index)!.map((k) => ({ at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp, to: col(node, `fillTo at ${k.at} s: to`, k.to) })),
+            )
+          : (node.type === 'stroke' || node.type === 'link') && lineColours.has(d.index)
             ? buildFillTrack(
-                colors['fill']!,
-                fills.get(d.index)!.map((k) => ({ at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp, to: col(node, `fillTo at ${k.at} s: to`, k.to as string) })),
+                colors['color']!,
+                lineColours.get(d.index)!.map((k) => ({ at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp, to: col(node, `colorTo at ${k.at} s: to`, k.to) })),
               )
-            : (node.type === 'stroke' || node.type === 'link') && lineColours.has(d.index)
-              ? buildFillTrack(
-                  colors['color']!,
-                  lineColours.get(d.index)!.map((k) => ({ at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp, to: col(node, `colorTo at ${k.at} s: to`, k.to as string) })),
-                )
-              : null,
-      ...(gradient ? { gradient } : {}),
-      ...(plate ? { plate } : {}),
+            : null,
       // A shape without a haze has none: it moves nothing.
       haze: node.type === 'shape' && node.haze ? { amount: buildRiseTrack(node.haze.amount, hazes.get(d.index) ?? []), noise: new Noise(spec.seed, `haze/${node.id}`) } : null,
       // An emitter without a rateTo has no track: it sends out the rate it was given.
@@ -1296,7 +1152,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       away,
       persp: away ? perspTracks[d.layer]! : null,
       plane: planeOf[d.index]!,
-      ...(xrayOf[d.index] ? { xray: true as const } : {}),
       hinge,
       depth,
       form,
@@ -1445,9 +1300,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
   // are not the default lean (a palette that names the default is the picture of one that names nothing). The
   // rules a palette declares only change a report.
   const tones = toneHues(palette);
-  // The colour its outlines are drawn in too, when it names one.
-  const inkTone = palette.spec.tones?.ink;
-  const ownTones = tones.shadow === SHADOW_HUE && tones.highlight === HIGHLIGHT_HUE && inkTone === undefined ? undefined : { ...tones, ...(inkTone === undefined ? {} : { ink: inkTone }) };
+  const ownTones = tones.shadow === SHADOW_HUE && tones.highlight === HIGHLIGHT_HUE ? undefined : tones;
   const sceneHash = hashOf({
     ...(voiced ? withoutSound(spec) : spec),
     palette: { ...spec.palette.spec, rules: undefined, tones: ownTones },
@@ -1459,9 +1312,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
   const background = {
     inner: resolveColorOrFail(palette, spec.background.inner, `${where} background.inner`),
     outer: resolveColorOrFail(palette, spec.background.outer, `${where} background.outer`),
-    // A vignette of a colour of its own, or that starts elsewhere: written only when the shot says so.
-    ...(spec.vignetteColor === undefined ? {} : { vignetteColor: resolveColorOrFail(palette, spec.vignetteColor, `${where} vignette.color`) }),
-    ...(spec.vignetteFrom === undefined ? {} : { vignetteFrom: spec.vignetteFrom }),
   };
   const atmosphere = resolveColorOrFail(palette, spec.atmosphere, `${where} atmosphere`);
   // The keys of the background, with their colours resolved. A shot without any has no track.
@@ -1471,7 +1321,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       : buildBackgroundTrack(
           { ...background, center: spec.background.center, radius: spec.background.radius, atmosphere, vignette: spec.vignette },
           backgroundKeys.map((k) => {
-            const colour = (name: 'inner' | 'outer' | 'atmosphere' | 'vignetteColor'): Record<string, string> =>
+            const colour = (name: 'inner' | 'outer' | 'atmosphere'): Record<string, string> =>
               k[name] === undefined ? {} : { [name]: resolveColorOrFail(palette, k[name], `${where}: backgroundTo at ${k.at} s: ${name}`) };
             return {
               at: k.at,
@@ -1482,7 +1332,6 @@ export function compileShot(spec: ShotSpec): CompiledShot {
                 ...colour('inner'),
                 ...colour('outer'),
                 ...colour('atmosphere'),
-                ...colour('vignetteColor'),
                 ...(k.center === undefined ? {} : { center: k.center }),
                 ...(k.radius === undefined ? {} : { radius: k.radius }),
                 ...(k.vignette === undefined ? {} : { vignette: k.vignette }),
@@ -1511,10 +1360,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
     ...(lenses.length ? { lenses } : {}),
     covers: nodes.filter((n) => n.node.type === 'shape' && n.node.cover === true).map((n) => n.index),
     clips: nodes.some((n) => n.clipIndex >= 0),
-    cameraTrack:
-      cameraKeys.length > 0 || zoomKeys.length > 0 || cutFrames.length > 0 || shakeKeys.length > 0
-        ? buildCameraTrack(spec.camera, frames, cameraKeys, zoomKeys, cutFrames, shakes(where, shakeKeys, layers), cutPushes(spec, cutFrames))
-        : null,
+    cameraTrack: cameraKeys.length > 0 || zoomKeys.length > 0 || cutFrames.length > 0 ? buildCameraTrack(spec.camera, frames, cameraKeys, zoomKeys, cutFrames) : null,
     // A shot without a hard cut is the data it always was.
     ...(cutFrames.length > 0 ? { cuts: cutFrames } : {}),
     backgroundTrack,
@@ -1523,49 +1369,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
     sorted: nodes.some((n) => sortsChildren(n.node)),
     grounds,
     detail: detailLevels(nodes),
-    ink: inkPlan(nodes, palette, where),
   };
-}
-
-/**
- * The outline of each node (see CompiledShot.ink). A group with ink is a unit: what is in it is outlined in its pass,
- * with its own ink if it has one, else the group's; false leaves a node and what is in it out. A shape or a line with
- * ink of its own outside any unit is outlined alone, and what is in it is not. A body, a content, a haze, a relief, a
- * globe, a lens and a line on a globe take no ink. A node comes after its parent.
- */
-function inkPlan(nodes: readonly CNode[], palette: Palette, where: string): (Ink | null)[] | null {
-  if (!nodes.some((n) => (n.node.type === 'shape' || n.node.type === 'stroke' || n.node.type === 'group') && n.node.ink)) return null;
-  const ink = paletteInk(palette);
-  const colour = (spec: InkSpec, above: Ink | null, n: CNode): string =>
-    spec.color !== null ? resolveColorOrFail(palette, spec.color, `${where}: ${n.node.type} "${n.id}" ink.color`) : above?.color ?? ink;
-  // What a node passes on to what is in it: the ink of the unit it is in, or null.
-  const inherited: (Ink | null)[] = [];
-  const out: (Ink | null)[] = [];
-  for (const n of nodes) {
-    const node = n.node;
-    const above = n.parent >= 0 ? inherited[n.parent]! : null;
-    const own = node.type === 'shape' || node.type === 'stroke' || node.type === 'group' ? node.ink : undefined;
-    if (own === false) {
-      inherited.push(null);
-      out.push(null);
-      continue;
-    }
-    if (node.type === 'group') {
-      const unit = own ? { width: own.width, color: colour(own, above, n), unit: n.index } : above;
-      inherited.push(unit);
-      out.push(own ? unit : null);
-      continue;
-    }
-    const outlined =
-      (node.type === 'shape' && !node.relief && !node.globe && !node.lens && !node.haze && !node.image && !node.bokeh && node.rise === undefined && !node.level && !node.stands) ||
-      (node.type === 'stroke' && node.rise === undefined && !n.globe);
-    if (own && !outlined) fail(`${where}: ${node.type} "${n.id}" has ink, and ${n.globe ? 'it lies on a globe' : 'it takes none'}; leave ink out`);
-    const mine = !outlined ? null : own ? { width: own.width, color: colour(own, above, n), unit: above ? above.unit : -1 } : above;
-    out.push(mine);
-    // A shape outlined alone keeps its ink to itself; in a unit what is in it is outlined with the unit.
-    inherited.push(above && mine ? mine : above);
-  }
-  return out;
 }
 
 /** The detail each node is worth: that of the nearest group above it that says so. A node comes after its parent. */
@@ -1577,15 +1381,6 @@ function detailLevels(nodes: readonly CNode[]): number[] | null {
     out.push(n.node.type === 'group' && n.node.detail !== undefined ? n.node.detail.min : above);
   }
   return out;
-}
-
-/** The shakes of a shot, with the weight of every layer; a layer a shake names must exist. */
-function shakes(where: string, keys: readonly ShakeKey[], layers: readonly CLayer[]): ReturnType<typeof buildShakes> {
-  try {
-    return buildShakes(keys, layers.map((l) => ({ id: l.spec.id, parallax: l.parallax })));
-  } catch (e) {
-    throw new CompileError(`${where}: ${(e as Error).message}`);
-  }
 }
 
 /** The frame a key at `at` seconds takes its value on: the first frame at or after that moment. */
@@ -1617,15 +1412,6 @@ function hardCuts(where: string, spec: ShotSpec, frames: number): number[] {
     }
   }
   return out;
-}
-
-/** The push-ins the cuts give their pictures (cut with push), by cut in the order of cutFrames; empty when none gives one. */
-function cutPushes(spec: ShotSpec, cutFrames: readonly number[]): (readonly [number, number] | null)[] {
-  const own = new Map<number, readonly [number, number]>();
-  for (const key of spec.timeline as readonly Key[]) {
-    if (key && typeof key === 'object' && key.kind === 'cut' && key.push !== undefined) own.set(cutFrame(key.at), key.push);
-  }
-  return own.size === 0 ? [] : cutFrames.map((f) => own.get(f) ?? null);
 }
 
 /** The name the camera of a perspective layer has in the motion review, and in intended(). */

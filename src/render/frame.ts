@@ -10,8 +10,6 @@ import { withAlpha } from '../look/color.ts';
 import { GLOW } from '../look/light.ts';
 import type { Bake } from '../physics/cache.ts';
 import type { CNode, CompiledShot } from '../scene/compile.ts';
-import { VIGNETTE_FROM } from '../scene/background.ts';
-import { drawInk } from './ink.ts';
 import { evaluate, flatItems, itemFill, itemPath, itemShape, itemWidth, type ClipItem, type ClipShape, type FrameState, type GroupItem, type HazeItem, type Item, type LayerState, type LeafItem, type PlaneItem, type ShapeItem, type StretchItem, type StrokeItem } from '../scene/evaluate.ts';
 import { STAGE_H, STAGE_W, type GroupNode, type LinkNode, type ShapeNode, type StrokeNode } from '../scene/types.ts';
 import { containsPoint, transformOutline, outlineOf, shapeExtent, unionOutline } from '../shape/geometry.ts';
@@ -41,7 +39,6 @@ import { beginFrame, framePath } from './fresh.ts';
 import { displayPlan } from './detail.ts';
 import { applyHaze } from './haze.ts';
 import { keepReliefPictures } from './relief.ts';
-import { drawPlate } from './plate.ts';
 import { glowView, sampledFrame } from './backdrop.ts';
 import { applyPlane, fogPlane, planeCanvas as planeCanvasOf, planeContext, seesPlane } from './plane.ts';
 import { intoPlane, planePoint, type PlaneMap } from '../scene/space.ts';
@@ -246,11 +243,6 @@ export function fadedStrokeOutside(item: GroupItem, transform: () => DrawingMatr
  * Draws items in order. A group is drawn into a canvas of its own and that
  * picture is composited at the group's opacity, so a faded node fades as a
  * whole: its light, its children and anything overlapping inside it.
- *
- * A group outlined as one silhouette (ink) is drawn twice in place: the outlines of what is in it (the pass 'ink',
- * which draws nothing else, and leaves out a group inside it that is a silhouette of its own), then what is in it. A
- * silhouette of its own inside it splits it where it lies: what comes before it is outlined and drawn first, then it,
- * then what comes after it, so its line shows over what it covers and the line of what comes after shows over it.
  */
 function drawItems(
   ctx: CanvasRenderingContext2D,
@@ -258,21 +250,10 @@ function drawItems(
   paint: Paint,
   target: LayerTarget,
   stretches: readonly (StretchItem | PlaneItem)[] = NO_STRETCH,
-  pass: 'fill' | 'ink' = 'fill',
 ): void {
   const planeView = planeCanvasOf(ctx);
-  const outlines = pass === 'ink';
   for (let i = 0; i < items.length; i++) {
     const item = items[i]!;
-    if (outlines) {
-      // The outlines of a silhouette: those of its shapes and lines, through the pictures, clips, stretches and planes they are in.
-      if (item.kind === 'shape' || item.kind === 'stroke') {
-        if (item.ink && !item.ink.alone && !(item.kind === 'shape' && planeView && outsideShape(item, planeView))) drawInk(ctx, item, paint);
-        continue;
-      }
-      // Nothing of a picture, a clip, a stretch or a plane without such outlines in it is drawn, nor a canvas made for it.
-      if (!outlinedIn(item)) continue;
-    }
     if (item.kind === 'shape' && item.detail?.facet) {
       const drawn = drawFootprints(ctx, items, i, paint);
       if (drawn) i += drawn - 1;
@@ -282,11 +263,7 @@ function drawItems(
     switch (item.kind) {
       case 'shape':
         if (item.lens && target.lens) target.lens(ctx, item, paint, target);
-        else if (item.plate) drawPlate(ctx, item, paint, (w, h) => newCanvas(target.scratch, w, h, target.gpu));
-        else if (!planeView || !outsideShape(item, planeView)) {
-          if (item.ink?.alone) drawInk(ctx, item, paint);
-          drawShape(ctx, item, paint);
-        }
+        else if (!planeView || !outsideShape(item, planeView)) drawShape(ctx, item, paint);
         break;
       case 'eye':
         drawEye(ctx, item, paint);
@@ -301,7 +278,6 @@ function drawItems(
         drawParticles(ctx, item, paint);
         break;
       case 'stroke':
-        if (item.ink?.alone) drawInk(ctx, item, paint);
         drawStroke(ctx, item, paint);
         break;
       case 'text':
@@ -311,14 +287,6 @@ function drawItems(
         drawCast(ctx, item, paint);
         break;
       case 'group': {
-        if (item.ink) {
-          // One silhouette: all its outlines under all its fills, run by run between the silhouettes of their own in it.
-          for (const run of silhouetteRuns(item.items)) {
-            drawItems(ctx, run, paint, target, stretches, 'ink');
-            drawItems(ctx, run, paint, target, stretches, 'fill');
-          }
-          break;
-        }
         if (item.retained) {
           const image = target.retained!.get(item.node.index)!;
           ctx.save();
@@ -349,12 +317,7 @@ function drawItems(
         ) {
           ctx.save();
           ctx.globalAlpha *= item.opacity;
-          if (outlines) {
-            if (leaf.ink && !leaf.ink.alone) drawInk(ctx, leaf, paint);
-          } else {
-            if (leaf.ink?.alone) drawInk(ctx, leaf, paint);
-            drawStroke(ctx, leaf, paint);
-          }
+          drawStroke(ctx, leaf, paint);
           ctx.restore();
           break;
         }
@@ -376,12 +339,7 @@ function drawItems(
         ) {
           ctx.save();
           ctx.globalAlpha *= item.opacity;
-          if (outlines) {
-            if (leaf.ink && !leaf.ink.alone) drawInk(ctx, leaf, paint);
-          } else {
-            if (leaf.ink?.alone) drawInk(ctx, leaf, paint);
-            drawShape(ctx, leaf, paint);
-          }
+          drawShape(ctx, leaf, paint);
           ctx.restore();
           break;
         }
@@ -394,7 +352,7 @@ function drawItems(
           if (s.kind === 'plane') applyPlane(gx, s);
           else applyStretch(gx, s);
         }
-        drawItems(stretches.some((s) => s.kind === 'plane') ? planeContext(gx) : gx, item.items, paint, inner, stretches, pass);
+        drawItems(stretches.some((s) => s.kind === 'plane') ? planeContext(gx) : gx, item.items, paint, inner, stretches);
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = item.opacity;
@@ -419,7 +377,7 @@ function drawItems(
             return made;
           };
           const { canvas, ctx: gx } = own();
-          drawItems(stretches.some((s) => s.kind === 'plane') ? planeContext(gx) : gx, item.items, paint, inner, stretches, pass);
+          drawItems(stretches.some((s) => s.kind === 'plane') ? planeContext(gx) : gx, item.items, paint, inner, stretches);
           const { canvas: mask, ctx: mx } = own();
           fillClipShape(mx, item);
           gx.save();
@@ -436,14 +394,14 @@ function drawItems(
         }
         ctx.save();
         clipToShape(ctx, item);
-        drawItems(ctx, item.items, paint, target, stretches, pass);
+        drawItems(ctx, item.items, paint, target, stretches);
         ctx.restore();
         break;
       }
       case 'stretch':
         ctx.save();
         applyStretch(ctx, item);
-        drawItems(ctx, item.items, paint, target, [...stretches, item], pass);
+        drawItems(ctx, item.items, paint, target, [...stretches, item]);
         ctx.restore();
         break;
       case 'plane': {
@@ -458,7 +416,7 @@ function drawItems(
           }
           applyPlane(gx, item);
           if (!seesPlane(gx)) break;
-          drawItems(planeContext(gx), item.items, paint, inner, [...stretches, item], pass);
+          drawItems(planeContext(gx), item.items, paint, inner, [...stretches, item]);
           if (fog) {
             fogPlane(gx, item.far!, fog, paint.tone('base', item.node.colors['fog']!), 'source-atop');
             if (fog.fade) fogPlane(gx, item.far!, { ...fog.fade, amount: 1 }, paint.tone('base', item.node.colors['fog']!), 'destination-out');
@@ -476,7 +434,7 @@ function drawItems(
         }
         ctx.save();
         applyPlane(ctx, item);
-        if (seesPlane(ctx)) drawItems(planeContext(ctx), item.items, paint, target, [...stretches, item], pass);
+        if (seesPlane(ctx)) drawItems(planeContext(ctx), item.items, paint, target, [...stretches, item]);
         ctx.restore();
         break;
       }
@@ -485,63 +443,6 @@ function drawItems(
 }
 
 const NO_STRETCH: readonly StretchItem[] = [];
-
-/**
- * What a silhouette draws, in order: its runs of members between the silhouettes of their own in it, each such one a
- * run by itself (with what holds it: a picture, a clip, a stretch or a plane). Its outlines and fills go run by run.
- */
-function silhouetteRuns(items: readonly Item[]): (readonly Item[])[] {
-  if (!items.some(holdsSilhouette)) return [items];
-  const runs: Item[][] = [];
-  let run: Item[] = [];
-  for (const item of items) {
-    if (!holdsSilhouette(item)) {
-      run.push(item);
-      continue;
-    }
-    if (run.length > 0) runs.push(run);
-    runs.push([item]);
-    run = [];
-  }
-  if (run.length > 0) runs.push(run);
-  return runs;
-}
-
-/** Whether an item is a silhouette of its own (a group with ink), or a picture, a clip, a stretch or a plane that holds one. */
-function holdsSilhouette(item: Item): boolean {
-  switch (item.kind) {
-    case 'group':
-      return item.ink === true || (!item.retained && !item.sampled && item.items.some(holdsSilhouette));
-    case 'clip':
-    case 'stretch':
-    case 'plane':
-      return item.items.some(holdsSilhouette);
-    default:
-      return false;
-  }
-}
-
-/**
- * Whether the outline pass of a silhouette draws anything of an item: a shape or a line outlined with it, or a group, a
- * clip, a stretch or a plane that holds one. Not a group that is a silhouette of its own, a picture kept from another
- * frame, or anything else.
- */
-function outlinedIn(item: Item): boolean {
-  switch (item.kind) {
-    case 'shape':
-    case 'stroke':
-      return !!item.ink && !item.ink.alone;
-    case 'group':
-      if (item.ink || item.retained || item.sampled) return false;
-      return item.items.some(outlinedIn);
-    case 'clip':
-    case 'stretch':
-    case 'plane':
-      return item.items.some(outlinedIn);
-    default:
-      return false;
-  }
-}
 
 /** Squashes or stretches what is drawn next: `height` times as high, 1 / `height` times as wide, about a point. */
 function applyStretch(ctx: CanvasRenderingContext2D, s: StretchItem): void {
@@ -1220,7 +1121,7 @@ function drawStateWith(scratch: Scratch, c: CompiledShot, state: FrameState, opt
   const retainedLayers = new Set<number>();
   for (const index of retained?.keys() ?? []) retainedLayers.add(c.nodes[index]!.layer);
   // The background of this frame: what the shot says, or what its keys have made of it by now.
-  const bg = state.background ?? { ...c.background, center: spec.background.center, radius: spec.background.radius, atmosphere: c.atmosphere, vignette: spec.vignette };
+  const bg = state.background ?? { inner: c.background.inner, outer: c.background.outer, center: spec.background.center, radius: spec.background.radius, atmosphere: c.atmosphere, vignette: spec.vignette };
 
   // In a shot with covers or clips, a glowing shape lights its surroundings only as far as it can be seen.
   const hides = c.covers.length > 0 || c.clips;
@@ -1315,16 +1216,15 @@ function drawStateWith(scratch: Scratch, c: CompiledShot, state: FrameState, opt
     }
   }
 
-  // 4. Vignette toward the background's outer colour, or a colour of its own (never toward gray or black).
+  // 4. Vignette toward the background's outer colour (never toward gray or black).
   if (bg.vignette > 0) {
     ctx.save();
     const cx = width / 2;
     const cy = height / 2;
     const half = Math.hypot(cx, cy);
-    const toward = bg.vignetteColor ?? bg.outer;
-    const g = ctx.createRadialGradient(cx, cy, half * (bg.vignetteFrom ?? VIGNETTE_FROM), cx, cy, half);
-    g.addColorStop(0, withAlpha(toward, 0));
-    g.addColorStop(1, withAlpha(toward, bg.vignette));
+    const g = ctx.createRadialGradient(cx, cy, half * 0.45, cx, cy, half);
+    g.addColorStop(0, withAlpha(bg.outer, 0));
+    g.addColorStop(1, withAlpha(bg.outer, bg.vignette));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
@@ -1511,20 +1411,6 @@ export function framePng(c: CompiledShot, bake: Bake, frame: number, opts: Rende
   return oneFrameAtATime(async () => {
     await restFromEarlierFrames(opts);
     return drawnAndRead(c, bake, frame, opts, (drawn) => drawn.canvas.toBuffer('png', { msaa: opts.gpu ? GPU_MSAA : false }));
-  });
-}
-
-/** A display list as PNG bytes, drawn one frame at a time as `framePng` draws a frame (render/guide.ts). */
-export function statePng(c: CompiledShot, state: FrameState, opts: RenderOptions): Promise<Buffer> {
-  return oneFrameAtATime(async () => {
-    await restFromEarlierFrames(opts);
-    const drawn = drawState(c, state, opts);
-    try {
-      return await drawn.canvas.toBuffer('png', { msaa: opts.gpu ? GPU_MSAA : false });
-    } finally {
-      drawn.dispose();
-      if (opts.gpu) drewOnGpu = true;
-    }
   });
 }
 

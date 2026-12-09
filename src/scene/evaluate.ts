@@ -32,7 +32,6 @@ import {
   sampleWidth,
 } from '../motion/tracks.ts';
 import type { Bake } from '../physics/cache.ts';
-import { particlesTurn } from '../physics/particles.ts';
 import { isRegion, transformOutline, outlineOf, reach, type ShapeSpec } from '../shape/geometry.ts';
 import { hull, ringOf, roofFaces, sideRing, spanOf, wallOpenings, type RoofFace, type Upright } from '../shape/solid.ts';
 import { textBlock, type TextAlign, type TextBlock } from '../text/block.ts';
@@ -44,8 +43,6 @@ import { resolveString } from '../text/strings.ts';
 import { sampleBackground, type BackgroundState } from './background.ts';
 import { BLINK, type CLayer, type CNode, type CompiledShot } from './compile.ts';
 import { sampleFill } from './fill.ts';
-import { plateAt, type PlateAt } from './plate.ts';
-import { sampleGradient, type PaintGradient } from './gradient.ts';
 import { formAt } from './form.ts';
 import { globeFade, globePlace, globeView, surfaceLine, surfacePath, surfaceRuns } from './globe.ts';
 import { regionAt, strokePathAt } from './outline.ts';
@@ -499,12 +496,6 @@ export function computeWorld(c: CompiledShot, frame: number, poses: PoseSource, 
       // The stick keeps its first end and its length; the spring only turns it.
       const lever = (node.shape.length - 2 * node.shape.r) * Math.max(xf.scale, 0.05);
       xf = { ...xf, rot: poses.sway(n.springSlot, frame, [xf.x, xf.y], xf.rot, lever, xf.scale > HIDDEN) };
-    } else if (n.springKind === 'sway' && node.type === 'group' && node.sway) {
-      // A group swings as a stick from its place to its tip would: it keeps its place, and the spring turns it.
-      const [tx, ty] = node.sway.tip;
-      const toward = Math.atan2(ty, tx);
-      const lever = Math.hypot(tx, ty) * Math.max(xf.scale, 0.05);
-      xf = { ...xf, rot: poses.sway(n.springSlot, frame, [xf.x, xf.y], xf.rot + toward, lever, xf.scale > HIDDEN) - toward };
     }
     // On a plane with a ground: how high the ground stands the node, and the camera's height over that.
     let base = 0;
@@ -629,24 +620,11 @@ function standOf(eye: Eye, origin: Vec3, axes: PlaneAxes): Vec3 {
  * from the groups around the item (see GroupItem); `alpha` is what the glow and
  * the checks use.
  */
-/**
- * The outline (ink) of a shape or a line at this frame: its width in the node's own units, as wide as it takes to be
- * its width on screen; its colour (#RRGGBB); and whether it is drawn alone, just under the node, or in the outline
- * pass of the group it is outlined with.
- */
-export interface ItemInk {
-  readonly width: number;
-  readonly color: string;
-  readonly alone: boolean;
-}
-
 export interface ShapeItem {
   readonly kind: 'shape';
   readonly node: CNode;
   readonly xf: Xf;
   readonly alpha: number;
-  /** Its outline. Left out: it has none. */
-  readonly ink?: ItemInk;
   /**
    * A shape with a level that is neither empty nor full: the polygon, in the
    * layer's space, of everything below its surface. The shape is drawn inside it.
@@ -661,15 +639,6 @@ export interface ShapeItem {
   readonly lens?: { readonly look: Vec2; readonly layer: number };
   /** A shape whose fill is keyed (fillTo): the fill it has at this frame (#RRGGBB). Left out: the fill of its node. */
   readonly fill?: string;
-  /** A shape whose fill is a gradient: the gradient at this frame. Left out: one colour. */
-  readonly gradient?: PaintGradient;
-  /** A field of bokeh: the moment, in seconds, its discs are drawn at. Left out: any other shape. */
-  readonly time?: number;
-  /**
-   * A raster plate (image()): the moment, in seconds, its drift is drawn at, where its grade is, and the shape of its
-   * mask where that shape is at this frame (a mask by a region). Left out: any other shape.
-   */
-  readonly plate?: PlateAt & { readonly time: number; readonly mask?: ClipShape };
   /** A globe: the moment, in seconds, its turn and the drift of its layers are drawn at. Left out: any other shape. */
   readonly globeAt?: number;
   /**
@@ -732,8 +701,6 @@ export interface StrokeItem {
   readonly node: CNode;
   readonly xf: Xf;
   readonly alpha: number;
-  /** Its outline. Left out: it has none. */
-  readonly ink?: ItemInk;
   /** The share of the line that is drawn, 0..1 from its first point. */
   readonly drawn: number;
   /** How far the gaps of its dashes are closed: 0 as authored, 1 a solid line. */
@@ -752,8 +719,6 @@ export interface StrokeItem {
   readonly width?: number;
   /** A stroke whose colour is keyed (colorTo): the colour it has at this frame (#RRGGBB). Left out: the colour of its node. */
   readonly color?: string;
-  /** A stroke whose colour is a gradient: the gradient at this frame. Left out: one colour. */
-  readonly gradient?: PaintGradient;
   /** A wall that stands up at this frame (a rise above 0): `xf` is its top, and this is where its foot stands. Left out: it lies flat. */
   readonly foot?: Foot;
   /**
@@ -808,8 +773,6 @@ export interface TextItem {
   readonly number?: string;
   /** How far its pops and its lasting size have grown it: 1 at its authored size. */
   readonly grown: number;
-  /** A text that is written on (writeOn): the share of its letters written by this frame, 0..1. Left out: all of it. */
-  readonly written?: number;
 }
 
 export interface LabelItem {
@@ -840,8 +803,6 @@ export interface ParticlesItem {
   readonly tails?: Float32Array;
   /** An emitter that fades its particles: the opacity of each, in the order of `data`. Left out: every particle opaque. */
   readonly alphas?: Float32Array;
-  /** An emitter of particles that turn: angle, flip and turn speed of each, in the order of `data`. Left out: discs. */
-  readonly turns?: Float32Array;
   /**
    * An emitter with an opacity of its own (or a fadeTo): that opacity at this frame. The particles are drawn in a
    * group of it, faded as one picture; this is what their glow is scaled by. Left out: opaque.
@@ -890,11 +851,6 @@ export interface GroupItem {
   readonly items: readonly Item[];
   /** A soft node: how far that one picture is blurred, in the units of the layer. Left out: it is sharp. */
   readonly soft?: number;
-  /**
-   * A group outlined as one silhouette: the outlines of everything in it are drawn first, then everything in it, in
-   * place (not a picture of its own; its opacity is 1).
-   */
-  readonly ink?: true;
 }
 
 /**
@@ -1123,7 +1079,7 @@ export function textLayout(c: CompiledShot, n: CNode, lang: string): { layout: T
   let hit = cache.get(key);
   if (!hit) {
     const node = n.node;
-    const style = { size: node.size, minSize: node.minSize, weight: node.weight, maxWidth: node.maxWidth, maxLines: node.maxLines, ...(node.face ? { face: node.face } : {}) };
+    const style = { size: node.size, minSize: node.minSize, weight: node.weight, maxWidth: node.maxWidth, maxLines: node.maxLines };
     let words = resolveString(c.spec.strings, lang, node.text);
     // With a second ink the marks of the runs are taken out first (a counter has none): it is laid out as the text without them.
     const marked = node.runInk ? parseRuns(words) : null;
@@ -2030,16 +1986,10 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
     return { path: projected };
   };
   // A shape without a fillTo is the item it always was.
-  const filled = (n: CNode): { fill?: string; gradient?: PaintGradient } => {
-    const g = n.gradient ? { gradient: sampleGradient(n.gradient, t) } : {};
-    return n.fill ? { fill: sampleFill(n.fill, t), ...g } : g;
-  };
+  const filled = (n: CNode): { fill?: string } => (n.fill ? { fill: sampleFill(n.fill, t) } : {});
   const sunlit = (n: CNode): { sun?: ShapeItem['sun'] } => (n.sun ? { sun: { ...sampleSun(n.sun, t), least: n.sun.least, most: n.sun.most } } : {});
   // So is a line without a colorTo.
-  const coloured = (n: CNode): { color?: string; gradient?: PaintGradient } => {
-    const g = n.gradient ? { gradient: sampleGradient(n.gradient, t) } : {};
-    return n.fill ? { color: sampleFill(n.fill, t), ...g } : g;
-  };
+  const coloured = (n: CNode): { color?: string } => (n.fill ? { color: sampleFill(n.fill, t) } : {});
   // Where an item is drawn: in its plane for a node that lies in one, else in its layer.
   const placeOf = (index: number): Xf => places?.flat[index] ?? world[index]!;
   // A body that stands up carries where its foot stands; any other item is what it always was.
@@ -2057,18 +2007,13 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
 
   // Where each magnifier inset looks: the node it is centred on, on the frame, through the view of its layer.
   const looks = c.lenses ? new Map(c.lenses.map((l) => {
-    const v = layerView(camera, c.layers[l.layer]!.parallax, l.layer);
+    const v = layerView(camera, c.layers[l.layer]!.parallax);
     const at = world[l.look]!;
     return [l.node, { look: [at.x * v.zoom + v.tx, at.y * v.zoom + v.ty] as Vec2, layer: l.layer }] as const;
   })) : null;
 
-  const layers = c.layers.map((layer, li): LayerState => {
-    const view = layerView(camera, layer.parallax, li);
-    // The outline of a node, as wide in its own units as it takes to be its width on screen at this zoom and this size.
-    const inked = (index: number): { ink?: ItemInk } => {
-      const k = c.ink?.[index];
-      return k ? { ink: { width: k.width / Math.max(world[index]!.scale * view.zoom, 1e-9), color: k.color, alone: k.unit < 0 } } : {};
-    };
+  const layers = c.layers.map((layer): LayerState => {
+    const view = layerView(camera, layer.parallax);
     // A perspective layer with a focus by distance, and how far from its camera the focus is at this frame.
     const lens = layer.spec.perspective?.focus;
     const focusAt = lens && layer.persp ? lens.at ?? perspAt(layer.persp, t).distance : 0;
@@ -2252,13 +2197,6 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
         open.push({ start: index, end: n.subtreeEnd, items: group });
         items = group;
       }
-      if (c.ink && node.type === 'group' && c.ink[index]?.unit === index) {
-        // A group outlined as one silhouette: what is in it is drawn twice, its outlines and then itself.
-        const group: Item[] = [];
-        items.push({ kind: 'group', node: n, opacity: 1, items: group, ink: true });
-        open.push({ start: index, end: n.subtreeEnd, items: group });
-        items = group;
-      }
       // What detail a body is worth at this frame; null for anything that is not a body of a group that says so.
       const worth = c.detail && feet ? worthOf(c, n, t, feet.get(index), world[index]!.scale * view.zoom) : null;
       switch (node.type) {
@@ -2292,7 +2230,7 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
             }
           }
           // A body of a group that says what detail its bodies are worth is plain while it is small: its top alone, where its top is.
-          items.push({ kind: 'shape', node: n, xf, alpha: a, ...reshaped(n), ...filled(n), ...inked(index), ...(looks?.has(index) ? { lens: looks.get(index)! } : {}), ...(worth?.plain ? {} : standing(index)), ...(worth ? { detail: worth } : {}), ...upon(n), ...raised(n), ...sunlit(n), ...(node.globe ? { globeAt: t, ...globeLayersAt(n, t) } : {}), ...(node.bokeh ? { time: t } : {}), ...(n.plate ? { plate: { ...plateAt(n.plate, t), time: t, ...(n.plate.maskIndex >= 0 ? { mask: { node: c.nodes[n.plate.maskIndex]!, xf: placeOf(n.plate.maskIndex), ...reshaped(c.nodes[n.plate.maskIndex]!) } } : {}) } } : {}) });
+          items.push({ kind: 'shape', node: n, xf, alpha: a, ...reshaped(n), ...filled(n), ...(looks?.has(index) ? { lens: looks.get(index)! } : {}), ...(worth?.plain ? {} : standing(index)), ...(worth ? { detail: worth } : {}), ...upon(n), ...raised(n), ...sunlit(n), ...(node.globe ? { globeAt: t, ...globeLayersAt(n, t) } : {}) });
           break;
         case 'eye': {
           if (xf.scale <= HIDDEN) break;
@@ -2319,15 +2257,13 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
           if (xf.scale <= HIDDEN) break;
           const { layout, block, slot } = textLayout(c, n, lang);
           const grown = n.scale ? sampleScale(n.scale, t) : 1;
-          // A text that is written on: how much of it the pen has reached.
-          const written = n.stroke ? { written: Math.min(1, Math.max(0, sampleDrawn(n.stroke, t))) } : {};
           if (slot && n.count && node.count) {
             // A counter: the line of the number is set anew for the number it shows now; one that rolls, for where its wheels are.
             const { runs, number } = counterLine(n, node.count, layout, slot, node.align, lang, frame);
             const y = block.lines[slot.line]!.y;
             const lines = [...block.lines.filter((_, i) => i !== slot.line), ...runs.map((r) => ({ ...r, y }))];
-            items.push({ kind: 'text', node: n, xf, alpha: a, block, layout, lines, number, grown, ...written });
-          } else items.push({ kind: 'text', node: n, xf, alpha: a, block, layout, lines: block.lines, grown, ...written });
+            items.push({ kind: 'text', node: n, xf, alpha: a, block, layout, lines, number, grown });
+          } else items.push({ kind: 'text', node: n, xf, alpha: a, block, layout, lines: block.lines, grown });
           break;
         }
         case 'stroke': {
@@ -2342,7 +2278,7 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
           // A line on a globe: the parts of it that face the viewer.
           const runs = n.globe ? surfaceRuns(surfaceLine(node.path), globeView(n.globe.spec, t), n.globe.r, Math.min(1, drawn)) : null;
           if (runs && runs.length === 0) break;
-          items.push({ kind: 'stroke', ...(runs ? { runs } : {}), ...inked(index), node: n, xf, alpha: a, drawn: Math.min(1, drawn), solid: node.dash ? sampleSolid(n.stroke!, t) : 1, ...(node.flow ? { flow: speedDistance(node.flow, t) } : {}), ...(pulses.length > 0 ? { pulses } : {}), ...strokeLaid(n, !!part), ...(n.width ? { width: sampleWidth(n.width, t) } : {}), ...held, ...coloured(n), ...(worth?.plain ? {} : standing(index)), ...(part ? { part } : {}) });
+          items.push({ kind: 'stroke', ...(runs ? { runs } : {}), node: n, xf, alpha: a, drawn: Math.min(1, drawn), solid: node.dash ? sampleSolid(n.stroke!, t) : 1, ...(node.flow ? { flow: speedDistance(node.flow, t) } : {}), ...(pulses.length > 0 ? { pulses } : {}), ...strokeLaid(n, !!part), ...(n.width ? { width: sampleWidth(n.width, t) } : {}), ...held, ...coloured(n), ...(worth?.plain ? {} : standing(index)), ...(part ? { part } : {}) });
           break;
         }
         case 'link': {
@@ -2395,7 +2331,6 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
               data,
               ...(node.streak === undefined ? {} : { tails: bake.tailsAt(n.emitterSlot, frame)! }),
               ...(node.fade === undefined ? {} : { alphas: bake.alphasAt(n.emitterSlot, frame)! }),
-              ...(particlesTurn(node) ? { turns: bake.turnsAt(n.emitterSlot, frame)! } : {}),
               ...(n.opacity ? { faded: a } : {}),
             });
           }

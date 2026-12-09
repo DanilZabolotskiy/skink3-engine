@@ -17,9 +17,6 @@ import type { PathSpec } from '../motion/paths.ts';
 import type { ShapeSpec } from '../shape/geometry.ts';
 import type { TextAlign } from '../text/block.ts';
 import type { StringTables } from '../text/strings.ts';
-import type { BokehSpec } from '../fx/bokeh.ts';
-import type { GradientSpec } from './gradient.ts';
-import type { PlateSpec } from './plate.ts';
 import type { PerspSpec, PlaneAxes } from './space.ts';
 
 /** Design size of the stage in units. */
@@ -109,41 +106,16 @@ interface NodeBase {
   readonly depth?: number;
 }
 
-/**
- * An outline (ink), drawn under the fill: its width on screen in units of the frame, whatever the zoom and the size of
- * the node, and its colour; null takes that of the group it is outlined with, or the palette's ink.
- */
-export interface InkSpec {
-  readonly width: number;
-  readonly color: ColorRef | null;
-}
-
 export interface ShapeNode extends NodeBase {
   readonly type: 'shape';
   readonly shape: ShapeSpec;
-  /** With a gradient: the colour that stands for it (its light, its glow, the reviews). */
   readonly fill: ColorRef;
-  /** A fill that runs from colour to colour across the shape (linear(), radial()). Left out: one colour. */
-  readonly gradient?: GradientSpec;
-  /** Soft discs of light that drift (bokeh()): the shape is the rect they lie in, and it is not drawn. Left out: a plain shape. */
-  readonly bokeh?: BokehSpec;
-  /** A raster plate (image()): the shape is the rect the picture is drawn in; its fill stands for nothing. Left out: a plain shape. */
-  readonly image?: PlateSpec;
   /** 0..1 at the start; fadeTo animates it. The shape and its children fade as one picture. */
   readonly opacity: number;
-  /**
-   * Automatic light: true, the cel light (two tones, the shadow on the side away from the light); 'set', its softer
-   * variant for set pieces; 'gloss', the glossy light (shadow crescents, lit rim and highlight stroke); false, none.
-   */
-  readonly lit: boolean | 'set' | 'gloss';
-  /** The cel light: the width of its terminator, a share of the shape's inner radius (0 hard). Left out: that of its kind. */
-  readonly edge?: number;
-  /** Whether the light draws its highlight stroke. Left out: the glossy light does, the cel light does not. */
+  /** Automatic light: shadow crescent, lit rim and highlight stroke. */
+  readonly lit: boolean;
+  /** false: the automatic light is drawn without its highlight stroke. Left out: with it. */
   readonly highlight?: boolean;
-  /** Drawn in the shine tone of its fill (lighter, leaning to the palette's highlight hue), with no light of its own: a streak of shine. Left out: its fill. */
-  readonly shine?: boolean;
-  /** An outline; false keeps it out of the outline of a group it is in. Left out: none of its own. */
-  readonly ink?: InkSpec | false;
   /** 0 = no glow; 1 = full line + halo + background lift. */
   readonly glow: number;
   /** 0..1: the share of the background lift of its glow that the shape draws. Left out: all of it. */
@@ -445,16 +417,8 @@ export const SHADOW_REACH = 2;
 
 export interface GroupNode extends NodeBase {
   readonly type: 'group';
-  /** 'xray': what is in it is drawn as glowing, translucent forms with a bright rim, as on an x-ray. Left out: as it is. */
-  readonly look?: 'xray';
   /** 0..1 at the start; the whole group fades as one picture. */
   readonly opacity: number;
-  /**
-   * An outline of the whole group: every shape and line in it is outlined, all the outlines under all the fills, so the
-   * group reads as one silhouette; false keeps it and what is in it out of the outline of a group it is in. Left out:
-   * none of its own.
-   */
-  readonly ink?: InkSpec | false;
   /**
    * The group keeps its own rotation in the layer's space instead of turning
    * with its parent: a face on a body that rolls stays level.
@@ -467,12 +431,6 @@ export interface GroupNode extends NodeBase {
   readonly screen?: { readonly size: number; readonly least?: number; readonly most?: number; readonly keep?: number };
   readonly children: readonly SceneNode[];
   readonly follow: SpringSpec | null;
-  /**
-   * The group swings on a spring about its place, as a stick from there to `tip` (a point in its own space) would: it
-   * leans against the sideways travel of its tip, swings back past its rest and settles (see sway on a capsule).
-   * `breeze` (units a second) is a gentle wind that its tip leans against too. Left out: it turns as it is told.
-   */
-  readonly sway?: { readonly spring: SpringSpec; readonly tip: Vec2; readonly breeze: number };
   readonly idle: IdleSpec | null;
   /** Id of a shape of the same layer: the group is drawn only inside that shape's outline. */
   readonly clipTo?: string | null;
@@ -584,16 +542,10 @@ export interface StrokeNode extends NodeBase {
   /** Subdivisions of each authored curve span for the visible stroke. Motion uses the full path table. */
   readonly curveSteps?: 1 | 2 | 4 | 8 | 16;
   readonly type: 'stroke';
-  /** A colour that runs along the line or across it (linear(), radial()); `color` then stands for it. Left out: one colour. */
-  readonly gradient?: GradientSpec;
-  /** An outline along both sides and round the ends; false keeps it out of the outline of a group it is in. Left out: none of its own. */
-  readonly ink?: InkSpec | false;
   /** The points the line runs through, open or closed, joined as the path of a travel is. */
   readonly path: PathSpec;
   readonly width: number;
   readonly color: ColorRef;
-  /** A dry chalk line: broken, grainy fibres along it. Left out: a clean line. */
-  readonly chalk?: ChalkSpec;
   /**
    * Dashes: the length of the straight part of a dash (0 is a dot) and the
    * clear gap between two dashes, in units. null is a solid line.
@@ -659,10 +611,6 @@ export interface TextNode extends NodeBase {
   readonly maxLines: number;
   /** Weight of the letters, 200 (light) to 1000 (black). */
   readonly weight: number;
-  /** The typeface: 'hand' is handwritten. Left out: the engine's sans. */
-  readonly face?: TextFace;
-  /** Letters of dry chalk: grainy, with broken edges. Left out: clean letters. */
-  readonly chalk?: ChalkSpec;
   /** Where the origin of the node is in the block, sideways, and how its lines are set. */
   readonly align: TextAlign;
   /** Colour of a rounded box behind the lines, or null: the lines alone. */
@@ -762,10 +710,6 @@ export interface EyeNode extends NodeBase {
    * to the white. Left out: about 0.4, where the whole pupil stays inside the white.
    */
   readonly reach?: number;
-  /** A big eye: a disc of this colour round the pupil, a smaller pupil in it, and two glints. Left out: a plain pupil. */
-  readonly iris?: ColorRef;
-  /** An ink ring round the white, closed with the lids. Left out: none. */
-  readonly rim?: ColorRef;
 }
 
 export interface TurbulenceSpec {
@@ -846,44 +790,12 @@ export interface EmitterNode {
    * longer than the way it has come since it was born): rain, sparks, a stream. Left out: round particles.
    */
   readonly streak?: number;
-  /** The form of every particle (`PARTICLE_SHAPES`). Left out: a disc, as it always was. */
-  readonly shape?: ParticleShape;
-  /** Degrees a second, [min, max]: each particle turns at a speed between them, one way or the other. Left out: none. */
-  readonly spin?: Vec2;
-  /** Each particle flips over about its long axis, showing its back in a shade of its colour, and sways to the side. */
-  readonly flutter?: FlutterSpec;
-  /** The particles point along their way (a lick of flame, a spark); spin is then not given. */
-  readonly orient?: true;
-  /** Particles are born on a ring about the place, between these radii, and fly out from its middle; bursts spread evenly round it. */
-  readonly ring?: Vec2;
-  /** On a ring: the part of it they are born on, [middle, width] in degrees (0: right, 90: down); the whole ring without one. */
-  readonly arc?: Vec2;
   /**
    * Key of the node's voice in the bank of sounds: what its intents and its
    * contacts sound like. It never changes the picture or the bake.
    */
   readonly sound?: string;
 }
-
-/** The forms of a particle: a disc, a petal, a leaf, a rect of confetti, a shard, a soft mote of dust, a soft puff of smoke, a tapered line. */
-export const PARTICLE_SHAPES = ['disc', 'petal', 'leaf', 'rect', 'shard', 'dust', 'puff', 'line'] as const;
-export type ParticleShape = (typeof PARTICLE_SHAPES)[number];
-
-/** How a particle flips over: flips a second [min, max], and how far it sways to the side meanwhile, in units. */
-export interface FlutterSpec {
-  readonly rate: Vec2;
-  readonly sway: number;
-}
-
-/** A dry chalk line or fill: how much of the board shows through it (0..1), and the seed of its grain. */
-export interface ChalkSpec {
-  readonly dry: number;
-  readonly seed: number;
-}
-
-/** The typefaces of text: the engine's sans, and a handwritten face. */
-export const TEXT_FACES = ['sans', 'hand'] as const;
-export type TextFace = (typeof TEXT_FACES)[number];
 
 export type SceneNode = ShapeNode | GroupNode | LinkNode | LabelNode | EyeNode | EmitterNode | StrokeNode | TextNode;
 
@@ -959,11 +871,8 @@ export interface CameraSpec {
      */
     readonly speeds?: SpeedKeys;
   };
-  /**
-   * Slow zoom across the whole shot. With `span: 'picture'` each picture between hard cuts runs it over its own
-   * length, from `from` on its first frame to `to` on its last; written only then.
-   */
-  readonly pushIn: { readonly from: number; readonly to: number; readonly span?: 'picture' };
+  /** Slow zoom across the whole shot. */
+  readonly pushIn: { readonly from: number; readonly to: number };
   /** Depth of field: blur in units per unit of depth, behind and in front of the focus plane. */
   readonly focus: { readonly far: number; readonly near: number };
 }
@@ -1003,9 +912,6 @@ export const MOTION_FINDING_KINDS = [
   'spring-ringing',
   'spring-no-overshoot',
   'dead-area',
-  'slide',
-  'plate-edge',
-  'plate-upsample',
 ] as const;
 
 export type MotionFindingKind = (typeof MOTION_FINDING_KINDS)[number];
@@ -1079,10 +985,6 @@ export interface ShotSpec {
   readonly atmosphere: ColorRef;
   /** 0..1 darkening of the frame's corners toward the background's outer colour. */
   readonly vignette: number;
-  /** The colour the corners darken toward. Left out: the outer colour of the background. */
-  readonly vignetteColor?: ColorRef;
-  /** Where the darkening starts, as a share of the way from the middle of the frame to a corner. Left out: 0.45. */
-  readonly vignetteFrom?: number;
   readonly camera: CameraSpec;
   readonly physics: PhysicsSpec;
   readonly layers: readonly LayerSpec[];

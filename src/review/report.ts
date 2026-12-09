@@ -6,17 +6,13 @@
 // Whether the simulation itself is sound is the question of the physics review
 // (physics.ts); its report has the same form and its own kinds of findings.
 
-import { shakeFrames, shakeOffsets } from '../camera/shake.ts';
-import type { Vec2 } from '../core/math.ts';
 import { FPS } from '../core/time.ts';
 import type { Bake } from '../physics/cache.ts';
-import { cutFrame, type CompiledShot } from '../scene/compile.ts';
+import type { CompiledShot } from '../scene/compile.ts';
 import { FRAME_SUBJECT, MOTION_FINDING_KINDS, type IntendedSpec, type MotionFindingKind } from '../scene/types.ts';
 import { detectDead } from './dead.ts';
 import { detectMotion, FINDING_KINDS, type Finding } from './detect.ts';
 import { sampleMotion, type MotionSeries, type SampleOptions } from './series.ts';
-import { detectSlides } from './slide.ts';
-import { detectPlates } from './plates.ts';
 import { detectSprings, type SpringReport } from './springs.ts';
 import { T, THRESHOLDS } from './thresholds.ts';
 
@@ -88,17 +84,6 @@ export interface MotionReport {
    * a shot without any.
    */
   readonly cuts?: readonly number[];
-  /**
-   * A shot with instant changes (swap, show, hide): each one's node, frame and what it changes. Each is a drawing
-   * that changes on its frame, taken as intended: no jump. Left out in a shot without any.
-   */
-  readonly swaps?: readonly { readonly node: string; readonly frame: number; readonly changes: readonly ('opacity' | 'fill' | 'outline')[] }[];
-  /**
-   * A shot with shakes (shake): the frames each moves the picture on, its amplitude in px on screen at the weight 1
-   * and its frequency. The camera is judged, and its numbers above are taken, without them. Left out in a shot
-   * without any.
-   */
-  readonly shakes?: readonly { readonly from: number; readonly to: number; readonly ampPx: number; readonly freq: number }[];
   /** The warnings, worst first. */
   readonly findings: readonly Finding[];
   /** Number of warnings by kind (kinds without any are left out). */
@@ -128,23 +113,11 @@ function covers(x: IntendedSpec, f: Finding): boolean {
   return true;
 }
 
-/** The instant changes of a shot for its report: by node, in order of frames. */
-function swapsOf(c: CompiledShot): Pick<MotionReport, 'swaps'> {
-  const list: { node: string; frame: number; changes: ('opacity' | 'fill' | 'outline')[] }[] = [];
-  for (const k of c.spec.timeline) {
-    if (k.kind !== 'swap') continue;
-    const changes = [...(k.opacity === undefined ? [] : ['opacity' as const]), ...(k.fill === undefined ? [] : ['fill' as const]), ...(k.points === undefined ? [] : ['outline' as const])];
-    list.push({ node: k.target, frame: cutFrame(k.at), changes });
-  }
-  list.sort((a, b) => a.frame - b.frame || (a.node < b.node ? -1 : a.node > b.node ? 1 : 0));
-  return list.length > 0 ? { swaps: list } : {};
-}
-
 /** Builds the report from the series of a shot. */
 export function buildReport(series: MotionSeries): MotionReport {
   const c = series.shot;
   const springs = detectSprings(series);
-  const all = [...detectMotion(series), ...springs.findings, ...detectDead(series), ...detectSlides(series), ...detectPlates(series)];
+  const all = [...detectMotion(series), ...springs.findings, ...detectDead(series)];
   all.sort((a, b) => b.severity - a.severity || (a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : 0) || a.from - b.from || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
 
   // Exceptions to the physics review are honoured, and counted as unused, by that review.
@@ -208,21 +181,16 @@ export function buildReport(series: MotionSeries): MotionReport {
   // How fast each layer slides across the screen: the camera's travel as that layer sees it. Under zoom keys it
   // is taken in the middle of the frame, where a zoom moves nothing: what is left there is the travel alone.
   const zoomSegs = c.cameraTrack?.zooms ?? null;
-  // A shake is no travel: the views are taken without it.
-  const shakeSegs = c.cameraTrack?.shakes ?? null;
-  const shakeAt = shakeSegs ? Array.from({ length: series.frames }, (_, f) => shakeOffsets(shakeSegs, c.layers.length, f / FPS)) : null;
-  const still: Vec2 = [0, 0];
   const layers = c.layers
     .map((layer, li) => {
       const v = series.views[li]!;
-      const shaken = (f: number): Vec2 => shakeAt?.[f]?.[li] ?? still;
       const steps: number[] = [];
       for (let f = 1; f < series.frames; f++) {
         if (seam(f)) continue;
         steps.push(
           zoomSegs
             ? Math.hypot(series.camera.x[f]! - series.camera.x[f - 1]!, series.camera.y[f]! - series.camera.y[f - 1]!) * layer.parallax * v.zoom[f]!
-            : Math.hypot(v.tx[f]! - shaken(f)[0] - (v.tx[f - 1]! - shaken(f - 1)[0]), v.ty[f]! - shaken(f)[1] - (v.ty[f - 1]! - shaken(f - 1)[1])),
+            : Math.hypot(v.tx[f]! - v.tx[f - 1]!, v.ty[f]! - v.ty[f - 1]!),
         );
       }
       return { id: layer.spec.id, depth: layer.spec.depth, parallax: r3(layer.parallax), driftPx: r3(median(steps)) };
@@ -306,15 +274,6 @@ export function buildReport(series: MotionSeries): MotionReport {
     ...(background === null ? {} : { background }),
     ...(zooms === null ? {} : { zooms }),
     ...(c.cuts ? { cuts: [...c.cuts] } : {}),
-    ...swapsOf(c),
-    ...(shakeSegs
-      ? {
-          shakes: shakeSegs.flatMap((g) => {
-            const span = shakeFrames(g, FPS, series.frames);
-            return span ? [{ ...span, ampPx: r3(g.amp), freq: g.freq }] : [];
-          }),
-        }
-      : {}),
     findings,
     byKind,
     honoured,
@@ -399,13 +358,6 @@ export function formatMotionReport(report: MotionReport, c: CompiledShot): strin
     `camera path: ${cam.travelPx.toFixed(0)} px long, inside a box of ${cam.spanPx[0].toFixed(0)} x ${cam.spanPx[1].toFixed(0)} px; drift between ${cam.driftMinPx.toFixed(2)} and ${cam.driftMaxPx.toFixed(2)} px per frame`,
   );
   if (report.cuts) lines.push(`cuts: ${report.cuts.map((f) => `${seconds(f)} s (frame ${f})`).join(', ')}; each side is judged as a shot of its own, and the numbers here leave the steps across a cut out`);
-  if (report.swaps) {
-    const shown = report.swaps.slice(0, 8).map((w) => `${w.node} ${w.changes.join('+')} at frame ${w.frame}`);
-    lines.push(`instant changes (swap, show, hide): ${report.swaps.length}, taken as intended, not as jumps: ${shown.join(', ')}${report.swaps.length > 8 ? ', ...' : ''}`);
-  }
-  if (report.shakes) {
-    lines.push(`shakes: ${report.shakes.map((h) => `frames ${h.from}-${h.to}, ${h.ampPx} px at ${h.freq} Hz`).join('; ')}; the camera is judged without them`);
-  }
   if (report.layers.length > 1) lines.push(`layers, farthest first: ${report.layers.map((l) => `${l.id} ${l.driftPx.toFixed(2)}`).join(', ')} px per frame`);
   if (report.particles.length > 0) {
     lines.push(

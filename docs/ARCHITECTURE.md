@@ -49,46 +49,6 @@ Dependencies point one way: `core` ← `shape` ← `look`; `motion` uses `core`;
 
 Because frames are pure, a still, a motion strip or a contact sheet never needs a rendered video. Each of their frames is the frame of a still of it alone, whatever was drawn before it (see Determinism).
 
-## The new graphics
-
-On 2026-12-09 the engine began to move from simple flat forms to cartoon characters built from parts and rich animated sets (the principles: [PRINCIPLES.md](PRINCIPLES.md), 1, 5 and 6). The engine is changed in place, not extended beside itself: old scenes need not render as they did, and a default changes where the new look needs it. The work is cut into parts, each built at once by an agent of its own in the one checkout, on `main`, and landed as soon as it works. Each part writes its own subsection here when it lands; until then a part's line says only what it will hold.
-
-| Part | What it adds | Where it lives |
-|---|---|---|
-| E0 | the rules of the switch; instant changes of a node on a frame (`swap`, `show`, `hide`), which the motion review takes as intended; a seeded, decaying shake of the camera and, by weight, of a layer (`shake`) | `src/motion`, `src/camera`, `src/review` |
-| E1 | ink outlines (one width on screen at any zoom, one silhouette for a group of parts) and two-tone cel light with a hard or soft terminator, a soft cel for sets | `src/look`, `src/render` |
-| E2 | the body: limbs as smooth strokes through their joints with an analytic two-segment IK, hands in a few poses (gloves of three fingers and a thumb, or mittens), shoes, poses with overshoot and settle, a procedural walk whose shoes stay planted, a grip that holds a thing | `src/scene`, `src/motion` |
-| E3 | the face: brows, eyes, a mouth in a few shapes, a mouth that follows the loudness of a voice, expressions changed with `swap`, signs of emotion | `src/scene`, `src/motion` |
-| E4 | linear and radial gradients (also keyed over time), a pull of focus with bokeh, a vignette with a colour and a strength, an x-ray look | `src/render`, `src/look` |
-| E5 | shaped particles (petals, leaves, confetti, shards, dust) that spin and flutter, fire and smoke, speed lines and an impact, a chalk-like stroke, a handwritten OFL font that writes itself on | `src/physics`, `src/render`, `src/text` |
-
-A 10-second neutral test scene that uses all of it follows the parts, as a task of its own.
-
-### E0: instant changes and shakes
-
-- **Instant changes** (`src/motion/swap.ts`). `swap`, `show` and `hide` are keys of no time. The compiler (`compile.ts`) snaps each to the first frame at or after its moment (as a cut is) and turns it into a segment of no time of the track that already holds its channel: a fade (opacity), a fill or a line colour, or an outline (points). The tracks take segments of no time (`fill.ts`, `outline.ts`): the value steps on that frame and keys chain from it as ever. The motion review (`detect.ts`) reads the shot's swaps by node and channel and leaves the step of that channel on that frame out of `jump`, `abrupt-start` and `abrupt-stop`; any other step is judged as before. The report lists them (`swaps`).
-- **Shakes** (`src/camera/shake.ts`). A shake is a closed-form function of time: two sines per axis whose frequencies and signs come from its seed, under an exponential decay that ends in a cosine tail, so it starts from the picture's place and ends at rest. The camera track holds the shakes with every layer's weight (1, or 0 for a layer fixed to the frame, unless the key names it). `cameraAt` adds the offset of each layer to the camera state (`shake`), and `layerView(camera, parallax, layer)` lays it over the view of that layer, so everything drawn or tested for being in frame is shaken. The camera's own place and zoom are untouched, so the motion review judges the camera, and the report the drift of the layers, without the shake; nodes are judged in the stage, where a shake moves nothing.
-
-### E1: ink and cel light
-
-Filled in when it lands.
-
-### E2: the body
-
-Filled in when it lands.
-
-### E3: the face and talk
-
-Filled in when it lands.
-
-### E4: gradients, optics, x-ray
-
-Filled in when it lands.
-
-### E5: particles, effects, chalk and the handwritten font
-
-Filled in when it lands.
-
 ## The motion review
 
 A reviewer that cannot watch a video still has to judge motion. The review answers from the scene data, in three steps:

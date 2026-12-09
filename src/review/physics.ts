@@ -280,16 +280,6 @@ export function reviewPhysics(c: CompiledShot, bake: Bake): PhysicsReport {
         make('not-finite', id, null, f, F - 1, 1, 0, 'broken frames', `particles: the streak of a particle of this emitter is not a number at frame ${f}`, f, [0, 0], [], 1e6);
         return;
       }
-      // An emitter of shaped particles that turn: the turn of every particle is baked with it.
-      for (let f = 0; f < F; f++) {
-        const turns = bake.turnsAt(e, f);
-        if (!turns) break;
-        let bad = false;
-        for (let k = 0; k < turns.length && !bad; k++) bad = !Number.isFinite(turns[k]!);
-        if (!bad) continue;
-        make('not-finite', id, null, f, F - 1, 1, 0, 'broken frames', `particles: the turn of a particle of this emitter is not a number at frame ${f}`, f, [0, 0], [], 1e6);
-        return;
-      }
       // An emitter that fades its particles: the opacity of every particle is baked with it.
       for (let f = 0; f < F; f++) {
         const alphas = bake.alphasAt(e, f);
@@ -361,13 +351,12 @@ export function reviewPhysics(c: CompiledShot, bake: Bake): PhysicsReport {
   if (dyn.length === 0) return finish({ gravity, deepest: null, fastest: null, restFrom: 0, movingAtEnd: 0, fastestAtEnd: null });
 
   // --- The view of the bodies' layer, and what is seen -----------------------------------
-  const layerIndex = c.nodes[c.bodies[0]!]!.layer;
-  const layer = c.layers[layerIndex]!;
+  const layer = c.layers[c.nodes[c.bodies[0]!]!.layer]!;
   const zoom = new Float64Array(F);
   const tx = new Float64Array(F);
   const ty = new Float64Array(F);
   for (let f = 0; f < F; f++) {
-    const v = layerView(cameraAt(c.spec.camera, c.cameraNoise, f, F, c.cameraTrack), layer.parallax, layerIndex);
+    const v = layerView(cameraAt(c.spec.camera, c.cameraNoise, f, F, c.cameraTrack), layer.parallax);
     zoom[f] = v.zoom;
     tx[f] = v.tx;
     ty[f] = v.ty;

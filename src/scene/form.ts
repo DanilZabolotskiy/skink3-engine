@@ -8,7 +8,6 @@ import type { PathSpec } from '../motion/paths.ts';
 import { sampleAway, samplePos } from '../motion/tracks.ts';
 import { seedShapeExtent, type RegionSpec } from '../shape/geometry.ts';
 import type { CNode } from './compile.ts';
-import { regionAt, strokePathAt, type OutlineTrack } from './outline.ts';
 import { eyeOf, perspAt, project, type PerspTrack } from './space.ts';
 
 export interface FormTrack {
@@ -24,8 +23,6 @@ export interface FormTrack {
   readonly back: boolean;
   /** The samples its points follow, or null: they stay as authored. */
   readonly drive: DriveTrack | null;
-  /** The keys (reshape, swap) of a flat outline that is driven too: they hold it outside the spans of its drives. */
-  readonly keys: OutlineTrack | null;
   /** The camera of its layer, for points of three numbers. */
   readonly persp: PerspTrack | null;
 }
@@ -45,30 +42,9 @@ export interface FormState {
   readonly path?: PathSpec;
 }
 
-/** Whether a drive runs at time t: from the start of one of its keys to its end. */
-function driving(drive: DriveTrack, t: number): boolean {
-  return drive.segs.some((s) => t >= s.at - 1e-9 && t <= s.at + s.dur + 1e-9);
-}
-
-/**
- * The points of a form at time t, one after another, and how they are joined: as authored, as driven, or, for an
- * outline that is driven and keyed, as its keys have made it where none of its drives runs.
- */
-function sampleForm(track: FormTrack, t: number): { points: readonly number[]; smooth: number } {
-  if (track.drive && (!track.keys || driving(track.drive, t))) {
-    const v = sampleDrive(track.drive, t);
-    if (v) return { points: v, smooth: track.smooth };
-  }
-  if (track.keys) {
-    const f = track.kind === 'stroke' ? strokePathAt(track.keys, t) : regionAt(track.keys, t);
-    return { points: f.points.flatMap((p) => [p[0], p[1]]), smooth: f.smooth ?? 1 };
-  }
-  return { points: track.base, smooth: track.smooth };
-}
-
-/** The points of a form at time t, one after another. */
+/** The points of a form at time t, one after another, as authored or as driven. */
 export function formPoints(track: FormTrack, t: number): readonly number[] {
-  return sampleForm(track, t).points;
+  return (track.drive ? sampleDrive(track.drive, t) : null) ?? track.base;
 }
 
 /** How far the point of a form that travels farthest goes between two moments, in the node's own units. */
@@ -150,7 +126,7 @@ export function formAt(n: CNode, t: number): FormState {
 }
 
 function work(n: CNode, track: FormTrack, t: number): FormState {
-  const { points: raw, smooth } = sampleForm(track, t);
+  const raw = formPoints(track, t);
   let local: Vec2[] = [];
   let at = { x: 0, y: 0, k: 1, far: 0 };
   if (track.dims === 2) {
@@ -182,7 +158,7 @@ function work(n: CNode, track: FormTrack, t: number): FormState {
     let size = 0;
     for (const p of local) size = Math.max(size, Math.abs(p[0] - local[0]![0]), Math.abs(p[1] - local[0]![1]));
     if (!(size > 1e-6)) return { ...at, hidden: true };
-    return { ...at, hidden: false, path: { points: local, closed: track.closed, smooth } };
+    return { ...at, hidden: false, path: { points: local, closed: track.closed, smooth: track.smooth } };
   }
   let size = 0;
   for (const p of local) size = Math.max(size, Math.abs(p[0] - local[0]![0]), Math.abs(p[1] - local[0]![1]));
@@ -196,5 +172,5 @@ function work(n: CNode, track: FormTrack, t: number): FormState {
   // A flat outline that crosses itself may enclose no area on balance, and is still drawn: two lobes, as a sheet
   // that is seen edge-on where it turns over.
   if (signed < 0) local = local.reverse();
-  return { ...at, hidden: false, shape: regionOf(local, smooth) };
+  return { ...at, hidden: false, shape: regionOf(local, track.smooth) };
 }

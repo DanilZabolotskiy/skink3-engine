@@ -10,7 +10,6 @@
 
 import { fileURLToPath } from 'node:url';
 import { FontLibrary } from 'skia-canvas';
-import type { TextFace } from '../scene/types.ts';
 
 /** The family name text is drawn with. It maps to the bundled font files only. */
 export const FONT_FAMILY = 'skink3-sans';
@@ -44,14 +43,6 @@ export const BUNDLED_FONTS: readonly BundledFont[] = [
   { family: 'skink3-symbols', name: 'Noto Sans Symbols', file: '../../assets/fonts/noto-sans-symbols/NotoSansSymbols-wght.ttf' },
 ];
 
-/**
- * The handwritten face, for a text with `face: 'hand'`: Caveat 2.000 (github.com/googlefonts/caveat, as Google Fonts
- * publishes it, ofl/caveat: the variable file, weight 400 to 700), under the SIL Open Font License 1.1 (OFL.txt next
- * to it), unmodified. It has Latin with Latin-1 and Latin Extended-A, and Cyrillic; a character it lacks is drawn by
- * the families above, in their sans, and the glyph check reports it on a handwritten text.
- */
-export const HAND_FONT: BundledFont = { family: 'skink3-hand', name: 'Caveat', file: '../../assets/fonts/caveat/Caveat-wght.ttf' };
-
 /** Where a bundled font file is on disk. */
 export function fontFile(font: BundledFont): string {
   return fileURLToPath(new URL(font.file, import.meta.url));
@@ -62,7 +53,7 @@ let registered = false;
 /** Registers the bundled families once per process. */
 export function ensureFonts(): void {
   if (registered) return;
-  for (const font of [...BUNDLED_FONTS, HAND_FONT]) {
+  for (const font of BUNDLED_FONTS) {
     const file = fontFile(font);
     const fonts = FontLibrary.use(font.family, [file]);
     if (fonts.length === 0) throw new Error(`could not load the bundled font from ${file}`);
@@ -72,7 +63,7 @@ export function ensureFonts(): void {
 
 const FAMILIES = BUNDLED_FONTS.map((font) => font.family).join(', ');
 
-/** A canvas font string for the bundled families: the engine's typeface (or the handwritten one), then its fallbacks. */
-export function fontString(size: number, weight: number, face?: TextFace): string {
-  return face === 'hand' ? `${weight} ${size}px ${HAND_FONT.family}, ${FAMILIES}` : `${weight} ${size}px ${FAMILIES}`;
+/** A canvas font string for the bundled families: the engine's typeface, then its fallbacks. */
+export function fontString(size: number, weight: number): string {
+  return `${weight} ${size}px ${FAMILIES}`;
 }

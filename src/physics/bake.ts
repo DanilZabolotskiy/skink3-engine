@@ -8,9 +8,7 @@
 // The result is keyed by engine version, physics version, scene hash and seed.
 
 import { existsSync } from 'node:fs';
-import { cameraAt, layerView, type CameraState } from '../camera/camera.ts';
 import { SecondOrder, SWAY_MAX_RATE, swayLean, swayTurn } from '../core/dynamics.ts';
-import { Noise } from '../core/noise.ts';
 import { DEG, type Vec2 } from '../core/math.ts';
 import { FPS, SIM_DT, SUBSTEPS } from '../core/time.ts';
 import type { CompiledShot } from '../scene/compile.ts';
@@ -24,7 +22,6 @@ import {
   matchesKey,
   PARTICLE_STRIDE,
   PARTICLE_TAIL_STRIDE,
-  PARTICLE_TURN_STRIDE,
   PARTICLE_VELOCITY_STRIDE,
   readBake,
   SPRING_STRIDE,
@@ -32,7 +29,7 @@ import {
   type BakeHeader,
   type BakeKey,
 } from './cache.ts';
-import { particlesTurn, simulateEmitter } from './particles.ts';
+import { simulateEmitter } from './particles.ts';
 import { sampleRise } from '../motion/tracks.ts';
 import { simulateRigid, type RigidBodyDef } from './rigid.ts';
 
@@ -95,32 +92,6 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
   const swayTarget = new Float64Array(nSprings);
   // A hard cut starts every spring again at rest: the picture after it is a shot of its own.
   const cuts = new Set(c.cuts ?? []);
-  // What a swaying node feels besides its parent: a shake of its layer jolts what it hangs on (in units of the layer),
-  // and a breeze blows past it, in gusts that every swaying node of the shot shares, each a little after another.
-  const shaken = c.cameraTrack?.shakes ? new Map<number, { readonly camera: CameraState; readonly at: readonly Vec2[] }>() : null;
-  const joltAt = (layer: number, frame: number): Vec2 => {
-    if (!shaken) return [0, 0];
-    let seen = shaken.get(frame);
-    if (!seen) {
-      shaken.clear();
-      const camera = cameraAt(c.spec.camera, c.cameraNoise, frame, frames, c.cameraTrack);
-      seen = { camera, at: camera.shake ?? [] };
-      shaken.set(frame, seen);
-    }
-    const offset = seen.at[layer];
-    if (!offset) return [0, 0];
-    const zoom = layerView(seen.camera, c.layers[layer]!.parallax).zoom;
-    return [offset[0] / zoom, offset[1] / zoom];
-  };
-  const air = new Noise(c.spec.seed, 'breeze');
-  const breezeAt = (node: CompiledShot['nodes'][number], frame: number): Vec2 => {
-    const b = node.node.type === 'group' ? node.node.sway?.breeze ?? 0 : 0;
-    if (b === 0) return [0, 0];
-    let lag = 0;
-    for (let i = 0; i < node.id.length; i++) lag = (lag * 31 + node.id.charCodeAt(i)) % 997;
-    const t = frame / FPS - (0.25 * lag) / 997;
-    return [b * air.fbm1(t * 0.45), 0.35 * b * air.fbm1(t * 0.6 + 17.3)];
-  };
   const stepping: PoseSource = {
     body: bodyPose,
     spring: (slot, frame, rest) => {
@@ -155,10 +126,8 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
     // not flicked, whatever the parent does. What is stored is the place of
     // the free end, at the lever's length from the pivot.
     sway: (slot, frame, pivot, rest, lever, shown) => {
-      const node = c.nodes[c.springs[slot]!]!;
-      const params = node.springParams!;
-      const jolt = joltAt(node.layer, frame);
-      const tip: Vec2 = [pivot[0] + Math.cos(rest) * lever + jolt[0], pivot[1] + Math.sin(rest) * lever + jolt[1]];
+      const params = c.nodes[c.springs[slot]!]!.springParams!;
+      const tip: Vec2 = [pivot[0] + Math.cos(rest) * lever, pivot[1] + Math.sin(rest) * lever];
       let sys = systems[slot];
       let lean = 0;
       if (!sys || !shown || cuts.has(frame)) {
@@ -168,9 +137,7 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
         swayTarget[slot] = 0;
       } else {
         const prev = lastRest[slot]!;
-        // How fast its tip goes sideways through the air (a breeze is air that goes past it).
-        const wind = breezeAt(node, frame);
-        const lateral = (-(tip[0] - prev[0]) * Math.sin(rest) + (tip[1] - prev[1]) * Math.cos(rest)) * FPS - (-wind[0] * Math.sin(rest) + wind[1] * Math.cos(rest));
+        const lateral = (-(tip[0] - prev[0]) * Math.sin(rest) + (tip[1] - prev[1]) * Math.cos(rest)) * FPS;
         const from = swayTarget[slot]!;
         // The wanted lean changes no faster than SWAY_MAX_RATE: a jump of the parent is taken over a few frames.
         const most = SWAY_MAX_RATE / FPS;
@@ -182,7 +149,6 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
       }
       lastRest[slot] = tip;
       const o = (frame * nSprings + slot) * SPRING_STRIDE;
-      // What is stored is in the layer, without the jolt: the shake moves the picture of the layer when it is drawn.
       springs[o] = pivot[0] + Math.cos(rest + lean) * lever;
       springs[o + 1] = pivot[1] + Math.sin(rest + lean) * lever;
       return swayDirection(springs[o]!, springs[o + 1]!, pivot, rest);
@@ -195,7 +161,6 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
   // 3. Particles.
   const streaks = c.emitters.some((i) => { const node = c.nodes[i]!.node; return node.type === 'emitter' && node.streak !== undefined; });
   const fading = c.emitters.some((i) => { const node = c.nodes[i]!.node; return node.type === 'emitter' && node.fade !== undefined; });
-  const shaped = c.emitters.some((i) => { const node = c.nodes[i]!.node; return node.type === 'emitter' && particlesTurn(node); });
   const header = (events: BakeHeader['events'], particleCount: number): BakeHeader => ({
     format: BAKE_FORMAT,
     engine: key.engine,
@@ -218,8 +183,6 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
       ...(streaks ? { particleTails: (particleCount / PARTICLE_STRIDE) * PARTICLE_TAIL_STRIDE } : {}),
       // Only a shot with an emitter that fades its particles names their opacities.
       ...(fading ? { particleAlphas: particleCount / PARTICLE_STRIDE } : {}),
-      // Only a shot with an emitter of particles that turn names their turns.
-      ...(shaped ? { particleTurns: (particleCount / PARTICLE_STRIDE) * PARTICLE_TURN_STRIDE } : {}),
     },
   });
   const nEmitters = c.emitters.length;
@@ -228,7 +191,6 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
   let velocities = new Float32Array(0);
   let tails = new Float32Array(0);
   let alphas = new Float32Array(0);
-  let turns = new Float32Array(0);
   if (nEmitters > 0) {
     // Where every emitter is at every frame, from the state baked so far.
     const partial = new Bake(header(rigid.events, 0), rigid.poses, springs, particleIndex, particles, velocities);
@@ -248,11 +210,6 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
     if (streaks) tails = new Float32Array((total / PARTICLE_STRIDE) * PARTICLE_TAIL_STRIDE);
     // Opaque particles of an emitter without a fade keep an opacity of 1.
     if (fading) alphas = new Float32Array(total / PARTICLE_STRIDE).fill(1);
-    // Discs do not turn: theirs stay at an angle of 0, facing the viewer whole.
-    if (shaped) {
-      turns = new Float32Array((total / PARTICLE_STRIDE) * PARTICLE_TURN_STRIDE);
-      for (let i = 1; i < turns.length; i += PARTICLE_TURN_STRIDE) turns[i] = 1;
-    }
     let offset = 0;
     results.forEach((r, slot) => {
       particles.set(r.data, offset);
@@ -260,13 +217,12 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
       velocities.set(r.velocity, base * PARTICLE_VELOCITY_STRIDE);
       if (r.tails) tails.set(r.tails, base * PARTICLE_TAIL_STRIDE);
       if (r.alphas) alphas.set(r.alphas, base);
-      if (r.turns) turns.set(r.turns, base * PARTICLE_TURN_STRIDE);
       for (let f = 0; f <= frames; f++) particleIndex[slot * (frames + 1) + f] = base + r.index[f]!;
       offset += r.data.length;
     });
   }
 
-  return new Bake(header(rigid.events, particles.length), rigid.poses, springs, particleIndex, particles, velocities, tails, alphas, turns);
+  return new Bake(header(rigid.events, particles.length), rigid.poses, springs, particleIndex, particles, velocities, tails, alphas);
 }
 
 export interface EnsureBakeResult {

@@ -21,8 +21,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const REFERENCE = 'docs/QUICK-REFERENCE.md';
 const RULE = `add it to ${REFERENCE} in the commit that adds the feature`;
 
-/** Most characters the reference may have. It is a reference, not a second guide; the cap was raised from 16 000 to make room for the new graphics (2026-12-09). */
-const MAX_CHARS = 24_000;
+/** Most characters the reference may have. It is a reference, not a second guide. */
+const MAX_CHARS = 16_000;
 
 /** In an example, the options after this mark may be left out: the values written there are their defaults. */
 const DEFAULTS_MARK = '/**/';

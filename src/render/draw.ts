@@ -5,12 +5,10 @@
 // Opacity is not applied here: a faded node arrives wrapped in a group, and the
 // compositor fades the whole group as one picture.
 
-import { Canvas, DOMMatrix, Path2D, type CanvasGradient, type CanvasRenderingContext2D } from 'skia-canvas';
+import { DOMMatrix, Path2D, type CanvasRenderingContext2D } from 'skia-canvas';
 import { quadAt, TAU, vrot, type Quad, type Vec2, type Xf } from '../core/math.ts';
-import { atmosphereTone, HIGHLIGHT_HUE, lightTone, mix, SHADOW_HUE, shadowTone, SHINE, withAlpha } from '../look/color.ts';
+import { atmosphereTone, HIGHLIGHT_HUE, lightTone, mix, SHADOW_HUE, shadowTone, withAlpha } from '../look/color.ts';
 import { litParts } from '../look/light.ts';
-import { CEL, celTone } from '../look/cel.ts';
-import { fillCelShadow } from './cel.ts';
 import type { ToneHues } from '../look/palette.ts';
 import { PULSE_LENGTH } from '../motion/curves.ts';
 import { PARTICLE_STRIDE, PARTICLE_TAIL_STRIDE } from '../physics/cache.ts';
@@ -26,20 +24,11 @@ import { projectedLine } from './projected-line.ts';
 import { drawGlobe } from './globe.ts';
 import { framePath } from './fresh.ts';
 import { drawRelief } from './relief.ts';
-import { drawShapedParticles } from './particle-shapes.ts';
-import { chalkDust, chalkFill, chalkOutline, chalkStroke } from './chalk.ts';
-import { writingOf, type WritingPiece } from '../text/write-on.ts';
-import { penTips, writingField, writtenBands, type WritingField } from './writing.ts';
-import type { TextFace, TextNode } from '../scene/types.ts';
-import { canvasGradient, pathBox, shapeBox } from './paint.ts';
-import { drawBokeh } from '../fx/bokeh.ts';
-import { drawPlate } from './plate.ts';
-import { drawXrayShape, xrayLine } from '../fx/xray.ts';
 import { ROLL_MIDDLE, ROLL_PITCH } from '../text/count.ts';
 import { ensureFonts, fontString } from '../text/fonts.ts';
 import { splitRuns, type RunSpan } from '../text/runs.ts';
 
-export type ToneKind = 'base' | 'shadow1' | 'shadow2' | 'shadow3' | 'rim' | 'highlight' | 'glow' | 'pulse' | 'pulseHead' | 'cel' | 'celSet' | 'shine';
+export type ToneKind = 'base' | 'shadow1' | 'shadow2' | 'shadow3' | 'rim' | 'highlight' | 'glow' | 'pulse' | 'pulseHead';
 
 const DEFAULT_HUES: ToneHues = { shadow: SHADOW_HUE, highlight: HIGHLIGHT_HUE };
 
@@ -54,9 +43,6 @@ function derive(kind: ToneKind, hex: string, hues: ToneHues): string {
     case 'glow': return lightTone(hex, 0.22, hues.highlight);
     case 'pulse': return lightTone(hex, 0.4, hues.highlight);
     case 'pulseHead': return lightTone(hex, 0.72, hues.highlight);
-    case 'cel': return celTone(hex, CEL.cel.depth, hues.shadow);
-    case 'celSet': return celTone(hex, CEL.set.depth, hues.shadow);
-    case 'shine': return lightTone(hex, SHINE, hues.highlight);
   }
 }
 
@@ -66,8 +52,6 @@ export interface Paint {
   readonly light: Vec2;
   /** A tone derived from a palette colour, as it appears at this layer's depth. */
   tone(kind: ToneKind, hex: string): string;
-  /** The atmosphere the layer's colours lean toward, and how far: what tone('base') does to a colour. */
-  readonly atmosphere: { readonly color: string; readonly amount: number };
 }
 
 const paints = new Map<string, Paint>();
@@ -85,7 +69,6 @@ export function makePaint(light: Vec2, atmosphere: string, tint: number, hues: T
     const cache = new Map<string, string>();
     paint = {
       light,
-      atmosphere: { color: atmosphere, amount: tint },
       tone(kind, hex) {
         const k = `${kind}${hex}`;
         let v = cache.get(k);
@@ -761,16 +744,6 @@ export function drawShape(ctx: CanvasRenderingContext2D, item: ShapeItem, paint:
     drawGlobe(ctx, item, (hex) => paint.tone('base', hex));
     return;
   }
-  if (item.plate) {
-    // A plate drawn outside the frame's layers (the frame draws it with canvases it disposes of itself).
-    drawPlate(ctx, item, paint, (w, h) => new Canvas(w, h, { gpu: false }));
-    return;
-  }
-  const field = (item.node.node as ShapeNode).bokeh;
-  if (field) {
-    drawBokeh(ctx, field, item.xf, item.time ?? 0, field.colors.map((_, k) => item.node.colors[`bokeh${k}`]!), (hex) => paint.tone('base', hex));
-    return;
-  }
   const lift = item.foot?.lift;
   if (lift) {
     // A body taller than the camera is high: at its whole height, every point mapped by itself (liftedContext).
@@ -838,8 +811,6 @@ function fillShape(ctx: CanvasRenderingContext2D, item: ShapeItem, paint: Paint)
   const base = itemFill(item);
   const shape = itemShape(item);
   const path = shapePath(shape);
-  // A gradient fill is drawn in every tone of the light as a gradient of that tone, stop by stop.
-  const tone = (kind: ToneKind): string | CanvasGradient => (item.gradient ? canvasGradient(ctx, item.gradient, shapeBox(shape), (hex) => paint.tone(kind, hex)) : paint.tone(kind, base));
   ctx.save();
   if (item.upon && item.upon[2] !== 0) standUp(ctx, xf, item.upon);
   else {
@@ -847,53 +818,26 @@ function fillShape(ctx: CanvasRenderingContext2D, item: ShapeItem, paint: Paint)
     ctx.rotate(xf.rot);
     ctx.scale(xf.scale, xf.scale);
   }
-  if (item.node.xray) {
-    // In a group with the look of an x-ray: a glowing, translucent body with a bright rim, and no light of its own.
-    drawXrayShape(ctx, framePath(path), tone('base'), paint.tone('base', base), xf.scale);
-    ctx.restore();
-    return;
-  }
-  ctx.fillStyle = tone(node.shine ? 'shine' : 'base');
+  ctx.fillStyle = paint.tone('base', base);
   ctx.fill(framePath(path));
-  if (node.lit && node.lit !== 'gloss') {
-    // The cel light: one shadow tone on the side away from the light, its terminator hard or soft. A rim of light and
-    // a highlight stroke only where the shape asks for them.
-    const toward = vrot(paint.light, -xf.rot);
-    const kind = node.lit === 'set' ? 'set' : 'cel';
-    fillCelShadow(ctx, shape, path, toward, node.edge === undefined ? { kind } : { kind, edge: node.edge }, tone(kind === 'set' ? 'celSet' : 'cel'));
-    const rimLight = item.node.colors['rimLight'];
-    if (rimLight || node.highlight === true) {
-      const parts = litParts(shape, toward);
-      if (rimLight) {
-        ctx.fillStyle = paint.tone('base', rimLight);
-        ctx.fill(framePath(parts.rimLight));
-      }
-      if (node.highlight === true) {
-        ctx.strokeStyle = tone('highlight');
-        ctx.lineWidth = parts.highlightWidth;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.stroke(framePath(parts.highlight));
-      }
-    }
-  } else if (node.lit) {
-    // The glossy light. The light direction in the shape's own space: the crescents stay on the
+  if (node.lit) {
+    // The light direction in the shape's own space: the crescents stay on the
     // correct side however the shape is turned.
     const parts = litParts(shape, vrot(paint.light, -xf.rot));
-    ctx.fillStyle = tone('shadow1');
+    ctx.fillStyle = paint.tone('shadow1', base);
     ctx.fill(framePath(parts.shadow));
-    ctx.fillStyle = tone('shadow2');
+    ctx.fillStyle = paint.tone('shadow2', base);
     ctx.fill(framePath(parts.deepShadow));
     const rimLight = item.node.colors['rimLight'];
     if (rimLight) {
       ctx.fillStyle = paint.tone('base', rimLight);
       ctx.fill(framePath(parts.rimLight));
     }
-    ctx.fillStyle = tone('rim');
+    ctx.fillStyle = paint.tone('rim', base);
     ctx.fill(framePath(parts.rim));
     // highlight: false keeps the crescents alone: on a long outline with deep bays the stroke would cut across it.
     if (node.highlight !== false) {
-      ctx.strokeStyle = tone('highlight');
+      ctx.strokeStyle = paint.tone('highlight', base);
       ctx.lineWidth = parts.highlightWidth;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -1099,8 +1043,7 @@ function strokePen(ctx: CanvasRenderingContext2D, path: ReturnType<typeof itemPa
  * are laid out by the width the stroke was given: a width that is keyed makes
  * every dash thicker where it is, and moves none.
  */
-/** Strokes the line of a stroke item in the stroke style of the canvas; `widen` units wider than the line, for its outline (ink). */
-function strokeLine(ctx: CanvasRenderingContext2D, item: StrokeItem, widen = 0): void {
+function strokeLine(ctx: CanvasRenderingContext2D, item: StrokeItem): void {
   const node = item.node.node as StrokeNode;
   const path = itemPath(item);
   const { xf } = item;
@@ -1109,7 +1052,7 @@ function strokeLine(ctx: CanvasRenderingContext2D, item: StrokeItem, widen = 0):
   ctx.translate(xf.x, xf.y);
   ctx.rotate(xf.rot);
   ctx.scale(xf.scale, xf.scale);
-  ctx.lineWidth = itemWidth(item) + widen;
+  ctx.lineWidth = itemWidth(item);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (node.dash && item.solid < 1 - 1e-6) {
@@ -1435,26 +1378,10 @@ function sideEdges(points: readonly Vec2[], closed: boolean, foot: Foot): Path2D
 }
 
 /** A stroke: a line along a path, solid or dashed, as far as it is drawn, and the lights that run along it. A wall that stands up is drawn over its side. */
-/** The outline of a line: the line `width` units wider on each side and round its ends, in `color`, as the layer paints it. */
-export function strokeOutline(ctx: CanvasRenderingContext2D, item: StrokeItem, width: number, color: string, paint: Paint): void {
-  ctx.strokeStyle = paint.tone('base', color);
-  strokeLine(ctx, item, 2 * width);
-}
-
 export function drawStroke(ctx: CanvasRenderingContext2D, item: StrokeItem, paint: Paint): void {
   if (item.foot) strokeSide(ctx, item, item.foot, paint);
-  if (item.gradient) {
-    // A gradient along the line, from its first point to its last unless it says otherwise.
-    const path = itemPath(item);
-    ctx.strokeStyle = canvasGradient(ctx, item.gradient, pathBox(path), (hex) => paint.tone('base', hex), [path.points[0]!, path.points[path.points.length - 1]!]);
-  } else ctx.strokeStyle = paint.tone('base', itemColor(item));
-  if (item.node.xray) {
-    ctx.save();
-    xrayLine(ctx, paint.tone('base', itemColor(item)));
-    strokeLine(ctx, item);
-    ctx.restore();
-  } else if ((item.node.node as StrokeNode).chalk && !item.runs && !item.part) chalkStroke(ctx, item, (item.node.node as StrokeNode).chalk!, paint.tone('base', itemColor(item)));
-  else strokeLine(ctx, item);
+  ctx.strokeStyle = paint.tone('base', itemColor(item));
+  strokeLine(ctx, item);
   if (item.pulses) {
     const width = itemWidth(item);
     const pulse = item.node.colors['pulseColor'] ?? itemColor(item);
@@ -1500,7 +1427,6 @@ function addStreak(p: Path2D, x: number, y: number, dx: number, dy: number, r: n
 
 /** Particles, batched into one path per colour, plus one for their inner discs if the emitter has a core. Streaks when the item has tails. */
 export function drawParticles(ctx: CanvasRenderingContext2D, item: ParticlesItem, paint: Paint, alpha = 1): void {
-  if ((item.node.node as EmitterNode).shape) return drawShapedParticles(ctx, item, paint, alpha);
   if (item.alphas) {
     drawFadingParticles(ctx, item, item.alphas, paint, alpha);
     return;
@@ -1595,16 +1521,12 @@ function drawFadingParticles(ctx: CanvasRenderingContext2D, item: ParticlesItem,
   ctx.restore();
 }
 
-/** The width of the ink ring of an eye (`rim`), as a share of its radius: it lies outside the white. */
-export const EYE_RIM = 0.24;
-
 /** An eye: a light disc, a pupil that looks somewhere, a glint toward the light. */
 export function drawEye(ctx: CanvasRenderingContext2D, item: EyeItem, paint: Paint): void {
   const node = item.node.node as EyeNode;
   const { xf } = item;
   const r = node.r;
-  // A big eye looks with its iris: the iris goes where a plain pupil would, and its pupil and glints ride in it.
-  const pr = r * (node.iris ? 0.66 : 0.54);
+  const pr = r * 0.54;
   // An eye with a reach of its own may look farther. Without one the pupil stays inside the white.
   const travel = node.reach === undefined ? (r - pr) * 0.86 : r * node.reach;
   const l = vrot(paint.light, -xf.rot);
@@ -1613,12 +1535,6 @@ export function drawEye(ctx: CanvasRenderingContext2D, item: EyeItem, paint: Pai
   ctx.translate(xf.x, xf.y);
   ctx.rotate(xf.rot);
   ctx.scale(xf.scale, xf.scale * item.open);
-  if (node.rim) {
-    ctx.fillStyle = paint.tone('base', item.node.colors['rim']!);
-    ctx.beginPath();
-    ctx.arc(0, 0, r * (1 + EYE_RIM), 0, TAU);
-    ctx.fill();
-  }
   ctx.fillStyle = white;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, TAU);
@@ -1628,11 +1544,6 @@ export function drawEye(ctx: CanvasRenderingContext2D, item: EyeItem, paint: Pai
   // The white clips the pupil only while the pupil reaches past it: inside it, it is drawn as it always was.
   const cut = node.reach !== undefined && Math.hypot(px, py) + pr > r;
   if (cut) ctx.clip();
-  if (node.iris) {
-    drawIris(ctx, px, py, pr, l, white, paint.tone('base', item.node.colors['iris']!), paint.tone('base', item.node.colors['pupil']!));
-    ctx.restore();
-    return;
-  }
   ctx.fillStyle = paint.tone('base', item.node.colors['pupil']!);
   ctx.beginPath();
   ctx.arc(px, py, pr, 0, TAU);
@@ -1656,35 +1567,16 @@ export function drawEye(ctx: CanvasRenderingContext2D, item: EyeItem, paint: Pai
   ctx.restore();
 }
 
-/** The iris of a big eye at (px, py), radius ri: the iris, a pupil half its size, a large glint toward the light and a small one across. */
-function drawIris(ctx: CanvasRenderingContext2D, px: number, py: number, ri: number, l: Vec2, white: string, iris: string, pupil: string): void {
-  ctx.fillStyle = iris;
-  ctx.beginPath();
-  ctx.arc(px, py, ri, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = pupil;
-  ctx.beginPath();
-  ctx.arc(px, py, ri * 0.52, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = white;
-  ctx.beginPath();
-  ctx.arc(px + l[0] * ri * 0.4, py + l[1] * ri * 0.4, ri * 0.3, 0, TAU);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(px - l[0] * ri * 0.45, py - l[1] * ri * 0.45, ri * 0.12, 0, TAU);
-  ctx.fill();
-}
-
 const textPathCache = new Map<string, Path2D | null>();
 
 /** A line of text as a path centred on x = 0 with its baseline at y = 0. */
-function textPath(ctx: CanvasRenderingContext2D, text: string, size: number, weight: number, face?: TextFace): Path2D | null {
-  const key = `${face === 'hand' ? 'hand|' : ''}${weight}|${size}|${text}`;
+function textPath(ctx: CanvasRenderingContext2D, text: string, size: number, weight: number): Path2D | null {
+  const key = `${weight}|${size}|${text}`;
   let p = textPathCache.get(key);
   if (p === undefined) {
     ensureFonts();
     ctx.save();
-    ctx.font = fontString(size, weight, face);
+    ctx.font = fontString(size, weight);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     p = ctx.outlineText(text);
@@ -1707,10 +1599,9 @@ function fillRunLines(
   weight: number,
   ink: string,
   runInk: string,
-  face?: TextFace,
 ): void {
   for (const line of lines) {
-    const p = textPath(ctx, line.text, size, weight, face);
+    const p = textPath(ctx, line.text, size, weight);
     if (!p) continue;
     ctx.save();
     ctx.translate(line.x, line.y);
@@ -1718,7 +1609,7 @@ function fillRunLines(
       ctx.fillStyle = ink;
       ctx.fill(framePath(p));
     } else {
-      const key = `${face === 'hand' ? 'hand|' : ''}${weight}|${size}|${line.runs.map((r) => r.join(',')).join(';')}|${line.text}`;
+      const key = `${weight}|${size}|${line.runs.map((r) => r.join(',')).join(';')}|${line.text}`;
       let parts = runPathCache.get(key);
       if (!parts) {
         parts = splitRuns(p, line.runs);
@@ -1749,121 +1640,25 @@ export function drawText(ctx: CanvasRenderingContext2D, item: TextItem, paint: P
     ctx.fillStyle = paint.tone('base', item.node.colors['box']!);
     ctx.fill(framePath(b.path));
   }
-  const face = item.layout.face;
-  const ink = paint.tone('base', item.node.colors['ink']!);
-  const runInk = item.node.colors['runInk'] ? paint.tone('base', item.node.colors['runInk']) : null;
-  const chalk = (item.node.node as TextNode).chalk;
-  // A line, or the glyphs of it whose middles lie from x0 to x1 (from its middle), drawn at its place.
-  const paintLine = (i: number, x0 = -Infinity, x1 = Infinity): Path2D | null => {
-    const line = item.lines[i]!;
-    const p = textPath(ctx, line.text, b.size, b.weight, face);
-    if (line.roll || !p) {
-      // A counter is clipped, not cut glyph by glyph: its digits roll.
-      ctx.save();
-      if (x0 > -Infinity || x1 < Infinity) {
-        const box = new Path2D();
-        box.rect(line.x + Math.max(x0, -1e5), line.y - 2 * b.size, Math.min(x1, 1e5) - Math.max(x0, -1e5), 3 * b.size);
-        ctx.clip(framePath(box));
-      }
-      ctx.fillStyle = ink;
-      fillLine(ctx, line, b.size, b.weight, face);
-      ctx.restore();
-      return null;
-    }
-    if (runInk) {
-      const own = item.lines[i]!.runs;
-      const parts = own ? splitRuns(p, own) : { plain: p, run: null };
-      for (const [part, color] of [[parts.plain, ink], [parts.run, runInk]] as const) {
-        const cut = part && (x0 > -Infinity || x1 < Infinity) ? splitRuns(part, [[x0, x1]]).run : part;
-        if (!cut) continue;
-        ctx.save();
-        ctx.translate(line.x, line.y);
-        ctx.fillStyle = color;
-        ctx.fill(framePath(cut));
-        ctx.restore();
-      }
-      return x0 > -Infinity || x1 < Infinity ? splitRuns(p, [[x0, x1]]).run : p;
-    }
-    const outline = chalk ? chalkOutline(p, b.size, chalk) : p;
-    const cut = x0 > -Infinity || x1 < Infinity ? splitRuns(outline, [[x0, x1]]).run : outline;
-    if (!cut) return null;
-    ctx.save();
-    ctx.translate(line.x, line.y);
-    if (chalk) chalkFill(ctx, cut, b.size, chalk, ink);
-    else {
-      ctx.fillStyle = ink;
-      ctx.fill(framePath(cut));
-    }
+  const runInk = item.node.colors['runInk'];
+  if (runInk) {
+    fillRunLines(ctx, item.lines, b.size, b.weight, paint.tone('base', item.node.colors['ink']!), paint.tone('base', runInk));
     ctx.restore();
-    return cut;
-  };
-  if (item.written === undefined || item.written >= 1) item.lines.forEach((_, i) => paintLine(i));
-  else for (const piece of writingOf(item.lines, item.written, b.size, b.weight, face)) writePiece(ctx, item, piece, paintLine, chalk, ink);
+    return;
+  }
+  ctx.fillStyle = paint.tone('base', item.node.colors['ink']!);
+  for (const line of item.lines) fillLine(ctx, line, b.size, b.weight);
   ctx.restore();
-}
-
-const fields = new Map<string, WritingField | null>();
-
-/**
- * A piece of a text being written on: a line written whole, or the glyphs of a line written so far and the letter
- * being written, grown along its strokes behind a soft front, with a puff of dust at the front for chalk.
- */
-function writePiece(
-  ctx: CanvasRenderingContext2D,
-  item: TextItem,
-  piece: WritingPiece,
-  paintLine: (i: number, x0?: number, x1?: number) => Path2D | null,
-  chalk: TextNode['chalk'],
-  ink: string,
-): void {
-  if (piece.whole) {
-    paintLine(piece.line);
-    return;
-  }
-  paintLine(piece.line, -Infinity, piece.cut);
-  const line = item.lines[piece.line]!;
-  const { size, weight } = item.block;
-  const face = item.layout.face;
-  const alpha = ctx.globalAlpha;
-  const shape = line.roll ? null : textPath(ctx, line.text, size, weight, face);
-  const key = `${face ?? ''}|${weight}|${size}|${piece.cut}|${line.text}`;
-  let field = fields.get(key);
-  if (field === undefined) {
-    const own = shape ? splitRuns(shape, [[piece.cut, piece.end]]).run : null;
-    field = own ? writingField(own, size) : null;
-    if (fields.size > 4000) fields.clear();
-    fields.set(key, field);
-  }
-  if (!field) {
-    // A digit of a counter, or a letter with no ink: it fades in.
-    ctx.globalAlpha = alpha * Math.min(1, piece.share);
-    paintLine(piece.line, piece.cut, piece.end);
-    ctx.globalAlpha = alpha;
-    return;
-  }
-  for (const band of writtenBands(field, piece.share)) {
-    ctx.save();
-    ctx.translate(line.x, line.y);
-    ctx.clip(framePath(band.region));
-    ctx.translate(-line.x, -line.y);
-    ctx.globalAlpha = alpha * band.alpha;
-    paintLine(piece.line, piece.cut, piece.end);
-    ctx.restore();
-  }
-  if (chalk) {
-    const tips = penTips(field, piece.share).map(([x, y]): Vec2 => [line.x + x, line.y + y]);
-    chalkDust(ctx, tips, size, chalk, ink, piece.index, Math.sin(Math.PI * Math.min(1, piece.share)));
-  }
 }
 
 /**
  * One piece of a line, in the fill style that is set. A digit of a counter on its way to the next is drawn in the
  * window of its cell: the digit it leaves moved up by its share of the pitch, the next one coming up under it.
  */
-function fillLine(ctx: CanvasRenderingContext2D, line: { readonly text: string; readonly x: number; readonly y: number; readonly roll?: TextItem['lines'][number]['roll'] }, size: number, weight: number, face?: TextFace): void {
+function fillLine(ctx: CanvasRenderingContext2D, line: { readonly text: string; readonly x: number; readonly y: number; readonly roll?: TextItem['lines'][number]['roll'] }, size: number, weight: number): void {
   const roll = line.roll;
   if (!roll) {
-    const p = textPath(ctx, line.text, size, weight, face);
+    const p = textPath(ctx, line.text, size, weight);
     if (!p) return;
     ctx.save();
     ctx.translate(line.x, line.y);

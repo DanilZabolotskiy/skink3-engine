@@ -146,9 +146,6 @@ function hueToward(h: number, target: number, maxDeg: number): number {
 export const SHADOW_HUE = 262;
 export const HIGHLIGHT_HUE = 52;
 
-/** How far toward the light the tone of a shine goes (lightTone): a streak of shine on hair, lighter than a lit rim. */
-export const SHINE = 0.5;
-
 /**
  * The shadow tone of a colour: darker, more saturated, its hue leaning toward
  * `toward` (degrees; null: it keeps its hue). `depth` 1 is the normal

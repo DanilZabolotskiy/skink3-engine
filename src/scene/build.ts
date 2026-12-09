@@ -5,8 +5,6 @@
 import { springParams, type SpringSpec } from '../core/dynamics.ts';
 import type { Vec2, Vec3 } from '../core/math.ts';
 import { lightVector, type LightSpec } from '../look/light.ts';
-import { CEL_MAX_EDGE } from '../look/cel.ts';
-import { INK_DEFAULTS, INK_WIDTH } from '../look/ink.ts';
 import { ROLES, type ColorRef, type Palette } from '../look/palette.ts';
 import { DEFAULT_RAMP, speedDistance, type MoveProfile, type SpeedKeys } from '../motion/curves.ts';
 import { isSoundKey, type Key } from '../motion/intents.ts';
@@ -31,21 +29,16 @@ import { TEXT_ALIGNS, type TextAlign } from '../text/block.ts';
 import { rollRefusal } from '../text/count.ts';
 import { isStringKey, type StringTables } from '../text/strings.ts';
 import { compileShot } from './compile.ts';
-import { checkGradient, gradientColor, isGradient, type GradientSpec } from './gradient.ts';
 import { RELIEF_SMOOTH_MAX, smoothHeights } from './ground.ts';
 import { flatten as seenStraightOn, PLANES, type PerspFocus, type PerspSpec, type PlaneAxes } from './space.ts';
-import { CAST_MAX_LENGTH, DETAIL_MAX, EYE_MAX_REACH, FINDING_KINDS_ALL, HAZE_MAX, LINK_MAX_WIDTH, OPENING_SHAPES, RISE_MAX, ROOF_CONTRAST_MAX, ROOF_KINDS, STREAK_MAX, PARTICLE_SHAPES, TEXT_FACES } from './types.ts';
+import { CAST_MAX_LENGTH, DETAIL_MAX, EYE_MAX_REACH, FINDING_KINDS_ALL, HAZE_MAX, LINK_MAX_WIDTH, OPENING_SHAPES, RISE_MAX, ROOF_CONTRAST_MAX, ROOF_KINDS, STREAK_MAX } from './types.ts';
 import type {
   BackgroundSpec,
   BodySpec,
   CameraPathSpec,
   CameraSpec,
   CastSpec,
-  ChalkSpec,
   CountSpec,
-  FlutterSpec,
-  ParticleShape,
-  TextFace,
   FogSpec,
   GlobeLayerSpec,
   GlobeSpec,
@@ -55,7 +48,6 @@ import type {
   EyeNode,
   GroupNode,
   HazeSpec,
-  InkSpec,
   IdleSpec,
   IntendedSpec,
   LabelNode,
@@ -177,8 +169,8 @@ function planeAxes(where: string, value: unknown): PlaneAxes {
   return { x, y };
 }
 
-/** The camera of a perspective layer, with what is left out filled in: the `perspective` of layer(), or of perspectiveMoves(). */
-export function perspectiveOf(where: string, value: unknown): PerspSpec {
+/** The camera of a perspective layer, with what is left out filled in. */
+function perspective(where: string, value: unknown): PerspSpec {
   const o = (value === true ? {} : value) as { aim?: unknown; distance?: unknown; tilt?: unknown; turn?: unknown; lens?: unknown; focus?: unknown };
   if (o === null || typeof o !== 'object' || Array.isArray(o)) fail(where, `perspective must be true or { aim, distance, tilt, turn, lens, focus }, got ${JSON.stringify(value)}`);
   checkKeys(`${where} perspective`, o, ['aim', 'distance', 'tilt', 'turn', 'lens', 'focus']);
@@ -210,14 +202,6 @@ function range(where: string, name: string, value: unknown, min: number, max: nu
   const [lo, hi] = vec(where, name, v);
   if (lo < min || hi > max || lo > hi) fail(where, `${name} must be [min, max] within ${min}..${max}, got ${JSON.stringify(value)}`);
   return [lo, hi];
-}
-
-/** A fill or a line's colour: a palette reference, or a gradient (linear(), radial()) and the colour that stands for it. */
-function paintOf(where: string, name: string, value: unknown): { colour: ColorRef; gradient?: GradientSpec } {
-  if (!isGradient(value)) return { colour: color(where, name, value) };
-  // Made by linear() or radial(), or written by hand: checked again either way.
-  const again = wrapShape(where, () => checkGradient(value));
-  return { colour: gradientColor(again), gradient: again };
 }
 
 function color(where: string, name: string, value: unknown): ColorRef {
@@ -283,8 +267,8 @@ function children(where: string, value: readonly SceneNode[] | undefined): reado
 /** Options every shape factory accepts. */
 export interface ShapeOptions {
   id: string;
-  /** Palette reference, e.g. "mid.violet"; or a gradient, linear() or radial(), of palette colours. */
-  fill: ColorRef | GradientSpec;
+  /** Palette reference, e.g. "mid.violet". */
+  fill: ColorRef;
   /** Position in the parent's space; default [0, 0]. */
   /** [x, y]; listed in a perspective layer, [x, y, z]: the third number is how far away it is. */
   at?: Vec2 | Vec3;
@@ -296,22 +280,10 @@ export interface ShapeOptions {
   scale?: number;
   /** 0..1 at the start; default 1. Animate it with fadeTo(). */
   opacity?: number;
-  /**
-   * Automatic light; default true: the cel light, two tones with a soft terminator. 'set': its softer variant for set
-   * pieces (walls, floors, props). 'gloss': the glossy light (shadow crescents, lit rim, highlight stroke). false: none.
-   */
-  lit?: boolean | 'cel' | 'set' | 'gloss';
-  /** The cel light: how wide its terminator is, a share of the shape's inner radius, 0 (hard) to 2; default 0.12, with 'set' 0.6. */
-  edge?: number;
-  /** The highlight stroke: the glossy light draws it unless false (for an outline with deep bays and long capes), the cel light only if true. */
+  /** Automatic light; default true. */
+  lit?: boolean;
+  /** false: the automatic light without its highlight stroke, for an outline with deep bays and long capes. */
   highlight?: boolean;
-  /** Drawn in the shine tone of its fill, lighter and leaning to the palette's highlight hue, with no light (lit: false): a streak of shine on hair. */
-  shine?: boolean;
-  /**
-   * An outline, drawn under the fill: true, or { width, color }: units of the frame (default 6), whatever the zoom; a
-   * colour of the palette (default the palette's ink). false: left out of the outline of a group it is in.
-   */
-  ink?: boolean | { width?: number; color?: ColorRef };
   /** 0..1; default 0. */
   glow?: number;
   /** 0..1: how much of its glow's lift of the background a glowing shape draws; default 1. 0 keeps the halo alone. */
@@ -394,7 +366,6 @@ export interface ShapeOptions {
 const SHAPE_KEYS = [
   'id', 'fill', 'at', 'rotation', 'scale', 'opacity', 'lit', 'highlight', 'glow', 'lift', 'rimLight', 'children', 'follow', 'idle', 'body',
   'cover', 'backdrop', 'clipTo', 'level', 'sound', 'depth', 'soft', 'rise', 'side', 'haze', 'roof', 'openings', 'stands', 'clipMask',
-  'edge', 'ink', 'shine',
 ];
 
 /** What a heat haze is when only its amount is given. */
@@ -592,46 +563,12 @@ function extras(where: string, o: { cover?: boolean; backdrop?: boolean; clipTo?
   };
 }
 
-/** The kind of the automatic light of a shape, as its node keeps it: true is the cel light. */
-function litOf(where: string, value: unknown): ShapeNode['lit'] {
-  if (value === undefined || value === true || value === 'cel') return true;
-  if (value === false || value === 'set' || value === 'gloss') return value;
-  return fail(where, `lit must be true (the cel light), 'cel', 'set', 'gloss' or false; got ${JSON.stringify(value)}`);
-}
-
-/**
- * An outline (ink): true, or { width?, color? }; false leaves the node out of the outline of a group it is in. Written
- * into the node only when it is given, so a node without it is the data it always was.
- */
-function inkOf(where: string, value: unknown): { ink?: InkSpec | false } {
-  if (value === undefined) return {};
-  if (value === false) return { ink: false };
-  if (value === true) return { ink: { width: INK_DEFAULTS.width, color: null } };
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) fail(where, `ink must be true, false or { width?, color? }; got ${JSON.stringify(value)}`);
-  checkKeys(`${where} ink`, value, ['width', 'color']);
-  const o = value as { width?: unknown; color?: unknown };
-  return {
-    ink: {
-      width: o.width === undefined ? INK_DEFAULTS.width : num(where, 'ink.width', o.width, INK_WIDTH[0], INK_WIDTH[1]),
-      color: o.color === undefined ? null : color(where, 'ink.color', o.color),
-    },
-  };
-}
-
 /** The options of the light and the glow that are written into a node only when they are given. */
-function lightExtras(where: string, o: ShapeOptions): { highlight?: boolean; lift?: number; edge?: number; shine?: boolean } {
-  const out: { highlight?: boolean; lift?: number; edge?: number; shine?: boolean } = {};
-  if (o.shine !== undefined) {
-    out.shine = flag(where, 'shine', o.shine);
-    if (out.shine && o.lit !== false) fail(where, 'a shine is drawn in one light tone of its fill and takes no light of its own: give it lit: false');
-  }
+function lightExtras(where: string, o: ShapeOptions): { highlight?: boolean; lift?: number } {
+  const out: { highlight?: boolean; lift?: number } = {};
   if (o.highlight !== undefined) {
     out.highlight = flag(where, 'highlight', o.highlight);
     if (o.lit === false) fail(where, 'highlight is a part of the automatic light, and the shape is not lit (lit: false); leave highlight out');
-  }
-  if (o.edge !== undefined) {
-    out.edge = num(where, 'edge', o.edge, 0, CEL_MAX_EDGE);
-    if (o.lit === false || o.lit === 'gloss') fail(where, `edge is the terminator of the cel light, and the shape has ${o.lit === false ? 'no light (lit: false)' : "the glossy light (lit: 'gloss')"}; leave edge out`);
   }
   if (o.lift !== undefined) {
     out.lift = num(where, 'lift', o.lift, 0, 1);
@@ -641,17 +578,12 @@ function lightExtras(where: string, o: ShapeOptions): { highlight?: boolean; lif
 }
 
 function shapeNode(where: string, o: ShapeOptions, shape: ShapeSpec, sway: SpringSpec | null): ShapeNode {
-  if (o.ink !== undefined && o.ink !== false) {
-    const what = o.rise !== undefined ? 'a body (rise)' : o.level !== undefined ? 'a content (level)' : o.haze !== undefined ? 'a haze' : o.stands ? 'a shape that stands up (stands)' : null;
-    if (what) fail(where, `ink outlines a flat shape, and this is ${what}; leave ink out`);
-  }
   if (o.level !== undefined && o.body !== undefined) fail(where, 'a rigid body cannot have a level');
   if (o.rise !== undefined && o.body !== undefined) fail(where, 'a rigid body cannot have a rise: the simulation knows its outline alone');
   if (o.rise !== undefined && o.level !== undefined) fail(where, 'a shape with a level cannot have a rise: a content fills an outline that lies flat');
   return {
     ...extras(where, o),
     ...lightExtras(where, o),
-    ...inkOf(where, o.ink),
     ...softness(where, o.soft),
     ...risen(where, o, 'shape'),
     ...hazy(where, o),
@@ -662,15 +594,12 @@ function shapeNode(where: string, o: ShapeOptions, shape: ShapeSpec, sway: Sprin
     type: 'shape',
     id: idOf(where, o.id),
     shape,
-    ...(() => {
-      const p = paintOf(where, 'fill', o.fill);
-      return p.gradient ? { fill: p.colour, gradient: p.gradient } : { fill: p.colour };
-    })(),
+    fill: color(where, 'fill', o.fill),
     ...place(where, o.at),
     rotation: o.rotation === undefined ? 0 : num(where, 'rotation', o.rotation, -1e5, 1e5),
     scale: o.scale === undefined ? 1 : num(where, 'scale', o.scale, 0.01, 100),
     opacity: o.opacity === undefined ? 1 : num(where, 'opacity', o.opacity, 0, 1),
-    lit: litOf(where, o.lit),
+    lit: o.lit ?? true,
     glow: o.glow === undefined ? 0 : num(where, 'glow', o.glow, 0, 1),
     rimLight: o.rimLight === undefined ? null : color(where, 'rimLight', o.rimLight),
     children: children(where, o.children),
@@ -790,11 +719,9 @@ export function region(o: ShapeOptions & { points: readonly Vec2[] | readonly Ve
   checkKeys(where, o, [...SHAPE_KEYS, 'points', 'smooth', 'back']);
   if (o.body !== undefined) fail(where, 'a region cannot be a rigid body: a body is a convex shape (compose the ground of several)');
   if (!Array.isArray(o.points)) fail(where, 'points must be a list of points [x, y]');
-  // A region that is drawn flat, or in the cel light, takes more points than one in the glossy light, or with a rim of
-  // light or a highlight: those are cut out of the outline, and that fails on thousands of points.
-  const cut = o.lit === 'gloss' || (o.lit !== false && (o.rimLight !== undefined || o.highlight === true));
-  const most = cut ? REGION_MAX_POINTS : REGION_MAX_FLAT_POINTS;
-  if (o.points.length > most) fail(where, `region: at most ${most} points, got ${o.points.length}${cut ? `; a region without the glossy light, a rim of light and a highlight takes up to ${REGION_MAX_FLAT_POINTS}` : ''}`);
+  // A region that is drawn flat takes more points than a lit one: the light is cut out of the outline, and that fails on thousands of points.
+  const most = o.lit === false ? REGION_MAX_FLAT_POINTS : REGION_MAX_POINTS;
+  if (o.points.length > most) fail(where, `region: at most ${most} points, got ${o.points.length}${o.lit === false ? '' : `; a region without the light (lit: false) takes up to ${REGION_MAX_FLAT_POINTS}`}`);
   // Points of three numbers: a region of the space of a perspective layer. Its shape is then the outline seen straight on.
   const solid = spacePoints(where, o.points);
   if (o.back !== undefined && !solid) fail(where, 'back is for a region of points of the space of a perspective layer, [x, y, z] each');
@@ -1171,12 +1098,6 @@ export function group(o: {
   upright?: boolean;
   children?: readonly SceneNode[];
   follow?: SpringSpec;
-  /**
-   * The group swings on a spring about its place, as a stick from there to `tip` (a point in its own space, required)
-   * would: hair, a tail, a flag on its pole. `spring` is a preset or { f, z, r } (default 'light'); `breeze`, units a
-   * second (default 0, up to 2000), a gentle wind its tip leans against.
-   */
-  sway?: { tip: Vec2; spring?: SpringSpec; breeze?: number };
   idle?: IdleSpec;
   /** Id of a shape of the same layer: the group is drawn only inside that shape's outline. */
   clipTo?: string | readonly string[];
@@ -1212,12 +1133,6 @@ export function group(o: {
   /** Units, up to 200: the group is drawn as one picture, blurred this far: soft shadows, a haze, a cloud. */
   soft?: number;
   /**
-   * 'xray': what is in it is drawn as on an x-ray, as one picture: every shape a translucent body of its own fill that
-   * adds up where shapes overlap, with a bright rim inside its outline, every line in a light tone of its colour, and a
-   * glow round it all. For a ground of a deep colour (a dark navy inset); the ground is the scene's own shape.
-   */
-  look?: 'xray';
-  /**
    * 'depth': the children are drawn far to near at every frame, whatever order they were listed in: bodies that stand
    * in a plane of a perspective layer hide each other rightly from every side the camera turns to, and in a flat layer
    * what stands lower on the screen is drawn over what stands higher. A stroke with a rise among them (a wall, a
@@ -1247,19 +1162,11 @@ export function group(o: {
    * one size it is drawn at on screen, exactly, at every zoom.
    */
   screen?: { size: number; least?: number; most?: number; keep?: number };
-  /**
-   * An outline of the whole group, as one silhouette: true, or { width, color } (as on a shape). Every shape and line in
-   * it is outlined, all the outlines under all the fills. false: the group and what is in it are left out of the outline
-   * of a group it is in. A group inside with its own ink is a silhouette of its own, outlined where it is drawn.
-   */
-  ink?: boolean | { width?: number; color?: ColorRef };
   /** Key of the node's voice in the bank of sounds: what its intents and its contacts sound like. */
   sound?: string;
 }): GroupNode {
   const where = `group("${o?.id}")`;
-  checkKeys(where, o, ['id', 'at', 'rotation', 'scale', 'opacity', 'upright', 'children', 'follow', 'sway', 'idle', 'clipTo', 'sound', 'depth', 'plane', 'back', 'tall', 'ground', 'fog', 'soft', 'sort', 'cast', 'detail', 'screen', 'ink', 'look']);
-  if (o.look !== undefined && o.look !== 'xray') fail(where, `look must be "xray", got ${JSON.stringify(o.look)}; leave it out to draw the group as it is`);
-  if (o.look !== undefined && o.plane !== undefined) fail(where, 'look is for a flat group: a group that lies in a plane is drawn through its perspective');
+  checkKeys(where, o, ['id', 'at', 'rotation', 'scale', 'opacity', 'upright', 'children', 'follow', 'idle', 'clipTo', 'sound', 'depth', 'plane', 'back', 'tall', 'ground', 'fog', 'soft', 'sort', 'cast', 'detail', 'screen']);
   if (o.sort !== undefined && o.sort !== 'depth') fail(where, `sort must be "depth" (the children are drawn far to near), got ${JSON.stringify(o.sort)}; leave it out to draw them as listed`);
   if (o.upright !== undefined && typeof o.upright !== 'boolean') fail(where, `upright must be true or false, got ${JSON.stringify(o.upright)}`);
   if (o.back !== undefined && o.plane === undefined) fail(where, 'back is for a group that lies in a plane of a perspective layer: give plane');
@@ -1275,13 +1182,10 @@ export function group(o: {
     ...softness(where, o.soft),
     // Written only when they are given: a group without them is the data it always was.
     ...(o.sort === undefined ? {} : { sort: o.sort }),
-    ...(o.look === undefined ? {} : { look: o.look }),
     ...castOf(where, o.cast),
     ...detailOf(where, o.detail),
     ...screenOf(where, o.screen, o.plane !== undefined),
-    ...inkOf(where, o.ink),
     ...voice(where, o.sound),
-    ...groupSway(where, o.sway, o.follow !== undefined, o.plane !== undefined),
     type: 'group',
     id: idOf(where, o.id),
     ...place(where, o.at),
@@ -1294,40 +1198,6 @@ export function group(o: {
     children: children(where, o.children),
     follow: spring(where, 'follow', o.follow),
     idle: idle(where, o.idle),
-  };
-}
-
-/** The sway of a group, checked; nothing when it is not given, so a group without one is the data it always was. */
-function groupSway(where: string, value: unknown, follows: boolean, plane: boolean): { sway?: GroupNode['sway'] } {
-  if (value === undefined) return {};
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) fail(where, `sway must be { tip, spring?, breeze? }, got ${JSON.stringify(value)}`);
-  checkKeys(`${where} sway`, value, ['tip', 'spring', 'breeze']);
-  if (follows) fail(where, 'use either sway or follow, not both');
-  if (plane) fail(where, 'sway is for a flat group: a group that lies in a plane is a ground or a wall');
-  const v = value as { tip?: unknown; spring?: unknown; breeze?: unknown };
-  const tip = vec(where, 'sway.tip', v.tip);
-  if (Math.hypot(tip[0], tip[1]) < 0.5) fail(where, `sway.tip must lie at least half a unit from the group's place, got ${JSON.stringify(v.tip)}: it is the free end the spring swings`);
-  return {
-    sway: {
-      spring: spring(where, 'sway.spring', (v.spring ?? 'light') as SpringSpec)!,
-      tip,
-      breeze: v.breeze === undefined ? 0 : num(where, 'sway.breeze', v.breeze, 0, 2000),
-    },
-  };
-}
-
-/** The vignette of a shot: how far its corners darken, and, only when they are given, toward what and from where. */
-function vignetteOf(where: string, value: unknown): { vignette: number; vignetteColor?: ColorRef; vignetteFrom?: number } {
-  if (value === undefined) return { vignette: 0.5 };
-  if (typeof value === 'number') return { vignette: num(where, 'vignette', value, 0, 1) };
-  if (typeof value !== 'object' || value === null) fail(where, `vignette must be a number 0..1 or { amount, color?, from? }, got ${JSON.stringify(value)}`);
-  const w = `${where} vignette`;
-  checkKeys(w, value, ['amount', 'color', 'from']);
-  const v = value as { amount?: unknown; color?: unknown; from?: unknown };
-  return {
-    vignette: num(w, 'amount', v.amount, 0, 1),
-    ...(v.color === undefined ? {} : { vignetteColor: color(w, 'color', v.color) }),
-    ...(v.from === undefined ? {} : { vignetteFrom: num(w, 'from', v.from, 0, 0.95) }),
   };
 }
 
@@ -1409,8 +1279,7 @@ export function stroke(o: {
   id: string;
   /** The points of the line: [x, y] each; listed in a perspective layer, [x, y, z] each: points of its space. */
   points: readonly Vec2[] | readonly Vec3[];
-  /** Palette reference; or a gradient, linear() (default: from its first point to its last) or radial(). */
-  color: ColorRef | GradientSpec;
+  color: ColorRef;
   /** Default 7. */
   width?: number;
   /** Back to the first point after the last; default false. */
@@ -1457,23 +1326,11 @@ export function stroke(o: {
    * shape (the same options); a face runs from one sharp corner of the line to the next, a smooth curve is one face.
    */
   openings?: ShapeOptions['openings'];
-  /** An outline along both sides and round the ends, drawn under the line: as on a shape. Not on a wall (rise). */
-  ink?: boolean | { width?: number; color?: ColorRef };
-  /** true, or { dry, seed }: a dry chalk line, broken and grainy; dry 0..1 is how much of the board shows through (0.35). */
-  chalk?: boolean | { dry?: number; seed?: number };
   /** Key of the node's voice in the bank of sounds. */
   sound?: string;
 }): StrokeNode {
   const where = `stroke("${o?.id}")`;
-  checkKeys(where, o, ['id', 'points', 'color', 'width', 'closed', 'smooth', 'curveSteps', 'dash', 'solid', 'drawn', 'at', 'rotation', 'scale', 'opacity', 'glow', 'pulseColor', 'clipTo', 'sound', 'depth', 'least', 'flow', 'rise', 'side', 'openings', 'ink', 'chalk']);
-  const chalk = chalkOf(where, o.id, o.chalk);
-  if (chalk) {
-    // Chalk is a texture of a flat line: a dash, a wall or a line of a space would each need a grain of their own.
-    for (const k of ['dash', 'rise', 'least', 'curveSteps'] as const) if (o[k] !== undefined) fail(where, `a chalk line is drawn as fibres along a flat line; leave ${k} out`);
-    if (Array.isArray(o.points) && o.points.some((p) => Array.isArray(p) && p.length === 3)) fail(where, 'a chalk line lies flat: give points [x, y]');
-    if (isGradient(o.color)) fail(where, 'chalk is one ink: give color a palette colour, not a gradient');
-  }
-  if (o.ink !== undefined && o.ink !== false && o.rise !== undefined) fail(where, 'ink outlines a flat line, and this is a wall (rise); leave ink out');
+  checkKeys(where, o, ['id', 'points', 'color', 'width', 'closed', 'smooth', 'curveSteps', 'dash', 'solid', 'drawn', 'at', 'rotation', 'scale', 'opacity', 'glow', 'pulseColor', 'clipTo', 'sound', 'depth', 'least', 'flow', 'rise', 'side', 'openings']);
   if (o.curveSteps !== undefined && ![1, 2, 4, 8, 16, 32].includes(o.curveSteps)) fail(where, 'curveSteps must be 1, 2, 4, 8, 16 or 32');
   if (!Array.isArray(o.points) || o.points.length < 2) fail(where, 'points must be a list of at least two points [x, y]');
   // Points of three numbers: a line of the space of a perspective layer. Its path is then the line seen straight on.
@@ -1501,12 +1358,10 @@ export function stroke(o: {
     ...risen(where, o, 'stroke'),
     ...openingsOf(where, o, 'stroke'),
     ...clipOf(where, o.clipTo),
-    ...inkOf(where, o.ink),
     ...(o.drawn === undefined ? {} : { drawn: num(where, 'drawn', o.drawn, 0, 1) }),
     // Written only when it is given: a stroke without it is the data it always was.
     ...(o.pulseColor === undefined ? {} : { pulseColor: color(where, 'pulseColor', o.pulseColor) }),
     ...(solid ? { points3: solid } : {}),
-    ...(chalk ? { chalk } : {}),
     ...order(where, o.depth),
     ...voice(where, o.sound),
     type: 'stroke',
@@ -1514,10 +1369,7 @@ export function stroke(o: {
     id: idOf(where, o.id),
     path,
     width,
-    ...(() => {
-      const p = paintOf(where, 'color', o.color);
-      return p.gradient ? { color: p.colour, gradient: p.gradient } : { color: p.colour };
-    })(),
+    color: color(where, 'color', o.color),
     dash,
     solid: o.solid === undefined ? 0 : num(where, 'solid', o.solid, 0, 1),
     ...place(where, o.at),
@@ -1642,21 +1494,11 @@ export function text(o: {
   count?: number | { from: number; decimals?: number; grouping?: boolean; roll?: boolean };
   /** Id of a shape of the same layer: the text is drawn only inside that shape's outline. */
   clipTo?: string | readonly string[];
-  /** The typeface: "sans" (default) or "hand", a handwritten face. */
-  face?: TextFace;
-  /** true, or { dry, seed }: letters of dry chalk, grainy, with broken edges; dry 0..1 (0.35). */
-  chalk?: boolean | { dry?: number; seed?: number };
   /** Key of the node's voice in the bank of sounds. */
   sound?: string;
 }): TextNode {
   const where = `text("${o?.id}")`;
-  checkKeys(where, o, ['id', 'text', 'ink', 'at', 'rotation', 'scale', 'opacity', 'size', 'minSize', 'maxWidth', 'maxLines', 'weight', 'align', 'box', 'runInk', 'count', 'clipTo', 'sound', 'depth', 'face', 'chalk']);
-  if (o.face !== undefined && !TEXT_FACES.includes(o.face)) fail(where, `face must be one of ${TEXT_FACES.map((f) => `"${f}"`).join(', ')}, got ${JSON.stringify(o.face)}`);
-  const chalk = chalkOf(where, o.id, o.chalk);
-  if (chalk && o.runInk !== undefined) fail(where, 'chalk letters are drawn in one ink: leave runInk out');
-  if (chalk && typeof o.count === 'object' && o.count !== null && (o.count as { roll?: unknown }).roll === true) fail(where, 'the rolling digits of a meter are clean print: leave chalk out, or roll');
-  // A counter sets its digits in cells measured in the engine's sans.
-  if (o.face === 'hand' && o.count !== undefined) fail(where, 'a counter is set in the engine\'s sans: leave face out, or count');
+  checkKeys(where, o, ['id', 'text', 'ink', 'at', 'rotation', 'scale', 'opacity', 'size', 'minSize', 'maxWidth', 'maxLines', 'weight', 'align', 'box', 'runInk', 'count', 'clipTo', 'sound', 'depth']);
   if (typeof o.text !== 'string' || !isStringKey(o.text)) {
     fail(where, `text must be a string-table key such as "title.main", got ${JSON.stringify(o.text)}. On-screen text never appears in scene code: put the words in the shot's string tables`);
   }
@@ -1670,9 +1512,6 @@ export function text(o: {
     ...order(where, o.depth),
     ...voice(where, o.sound),
     ...(o.runInk === undefined ? {} : { runInk: color(where, 'runInk', o.runInk) }),
-    // Written only when they are given: a text without them is the data it always was.
-    ...(o.face === undefined || o.face === 'sans' ? {} : { face: o.face }),
-    ...(chalk ? { chalk } : {}),
     type: 'text',
     id: idOf(where, o.id),
     text: o.text,
@@ -1741,15 +1580,11 @@ export function eye(o: {
    * hard to one side; past about 0.46 the edge of the white cuts the pupil. Left out: about 0.4, the pupil wholly inside.
    */
   reach?: number;
-  /** A big eye: the colour of an iris round a smaller pupil, with two glints. Left out: a plain pupil. */
-  iris?: ColorRef;
-  /** The colour of an ink ring round the white, closed with the lids. Left out: none. */
-  rim?: ColorRef;
   /** Key of the node's voice in the bank of sounds: what its intents and its contacts sound like. */
   sound?: string;
 }): EyeNode {
   const where = `eye("${o?.id}")`;
-  checkKeys(where, o, ['id', 'r', 'white', 'pupil', 'at', 'scale', 'opacity', 'lookAt', 'blink', 'open', 'reach', 'iris', 'rim', 'sound', 'depth']);
+  checkKeys(where, o, ['id', 'r', 'white', 'pupil', 'at', 'scale', 'opacity', 'lookAt', 'blink', 'open', 'reach', 'sound', 'depth']);
   return {
     ...order(where, o.depth),
     ...voice(where, o.sound),
@@ -1766,73 +1601,7 @@ export function eye(o: {
     blink: o.blink ?? true,
     open: o.open === undefined ? 1 : num(where, 'open', o.open, 0, 1),
     ...(o.reach === undefined ? {} : { reach: num(where, 'reach', o.reach, 0, EYE_MAX_REACH) }),
-    ...(o.iris === undefined ? {} : { iris: color(where, 'iris', o.iris) }),
-    ...(o.rim === undefined ? {} : { rim: color(where, 'rim', o.rim) }),
   };
-}
-
-/** Shapes that look the same at every turn: a spin, a flip or a heading means nothing on them. */
-const ROUND_PARTICLES: readonly ParticleShape[] = ['disc', 'dust', 'puff'];
-
-/** The form of an emitter's particles and how they turn, written into it only when given: an emitter without them is the data it always was. */
-function particleLook(
-  where: string,
-  o: { shape?: unknown; spin?: unknown; flutter?: unknown; orient?: unknown; ring?: unknown; arc?: unknown; streak?: unknown; direction?: unknown; core?: unknown },
-): Pick<EmitterNode, 'shape' | 'spin' | 'flutter' | 'orient' | 'ring' | 'arc'> {
-  const out: { shape?: ParticleShape; spin?: Vec2; flutter?: FlutterSpec; orient?: true; ring?: Vec2; arc?: Vec2 } = {};
-  const shape = (o.shape ?? 'disc') as ParticleShape;
-  if (o.shape !== undefined) {
-    if (!PARTICLE_SHAPES.includes(o.shape as ParticleShape)) fail(where, `shape must be one of ${PARTICLE_SHAPES.map((s) => `"${s}"`).join(', ')}, got ${JSON.stringify(o.shape)}`);
-    if (shape !== 'disc') out.shape = shape;
-  }
-  const round = ROUND_PARTICLES.includes(shape);
-  if (shape === 'line' && o.streak === undefined) fail(where, 'shape "line" is drawn along the streak of each particle: give it a streak (seconds of its way)');
-  if (o.core !== undefined && shape !== 'disc') fail(where, `a core is an inner disc of a round particle; a "${shape}" has none: leave core out`);
-  if (o.spin !== undefined) {
-    if (round || shape === 'line') fail(where, `a "${shape}" looks the same at every turn: spin is for petal, leaf, rect and shard`);
-    out.spin = range(where, 'spin', o.spin, 0, 3600);
-  }
-  if (o.flutter !== undefined) {
-    if (round || shape === 'line') fail(where, `a "${shape}" has no sides to flip: flutter is for petal, leaf, rect and shard`);
-    const f = typeof o.flutter === 'object' && o.flutter !== null && !Array.isArray(o.flutter) ? (o.flutter as { rate?: unknown; sway?: unknown }) : { rate: o.flutter };
-    if (f !== o.flutter) checkKeys(`${where} flutter`, f, ['rate', 'sway']);
-    out.flutter = { rate: range(where, 'flutter.rate', f.rate, 0.05, 12), sway: f.sway === undefined ? 0 : num(where, 'flutter.sway', f.sway, 0, 2000) };
-  }
-  if (o.orient !== undefined) {
-    if (o.orient !== true && o.orient !== false) fail(where, `orient must be true or false, got ${JSON.stringify(o.orient)}`);
-    if (o.orient === true) {
-      if (round || shape === 'line') fail(where, `a "${shape}" has no heading to show: orient is for petal, leaf, rect and shard (a line already lies along its way)`);
-      if (o.spin !== undefined) fail(where, 'orient points every particle along its way, so it cannot spin as well: give one of them');
-      out.orient = true;
-    }
-  }
-  if (o.ring !== undefined) {
-    if (o.direction !== undefined && o.arc === undefined) {
-      fail(where, 'on a ring every particle flies out along its own radius: leave direction out (spread turns them from it), or give arc, the part of the ring round direction they are born on');
-    }
-    out.ring = range(where, 'ring', o.ring, 0, 4000);
-    if (o.arc !== undefined) {
-      const arc = num(where, 'arc', o.arc, 1, 360);
-      // The whole ring is a ring without an arc.
-      if (arc < 360) out.arc = [o.direction === undefined ? -90 : num(where, 'direction', o.direction, -3600, 3600), arc];
-    }
-  } else if (o.arc !== undefined) fail(where, 'arc is the part of a ring the particles are born on: give ring as well');
-  return out;
-}
-
-/** How much of the board a chalk line shows through when it does not say. */
-export const CHALK_DRY = 0.35;
-
-/** The chalk of a stroke or a text: null without one. Its grain is seeded by the node's id unless it gives a seed. */
-function chalkOf(where: string, id: unknown, value: unknown): ChalkSpec | null {
-  if (value === undefined || value === false) return null;
-  if (value !== true && (typeof value !== 'object' || value === null || Array.isArray(value))) fail(where, `chalk must be true or { dry, seed }, got ${JSON.stringify(value)}`);
-  const o = value === true ? {} : (value as { dry?: unknown; seed?: unknown });
-  if (value !== true) checkKeys(`${where} chalk`, o, ['dry', 'seed']);
-  let seed = 0;
-  if (o.seed !== undefined) seed = Math.round(num(where, 'chalk.seed', o.seed, 0, 2 ** 31));
-  else for (const ch of String(id)) seed = (Math.imul(seed ^ ch.codePointAt(0)!, 16777619) >>> 0) % 2 ** 31;
-  return { dry: o.dry === undefined ? CHALK_DRY : num(where, 'chalk.dry', o.dry, 0, 0.9), seed };
 }
 
 /** A particle emitter. Give it `rate`, `bursts` or `onContact` (or several). */
@@ -1887,18 +1656,6 @@ export function emitter(o: {
   clipTo?: string | readonly string[];
   /** Seconds, up to 1: each particle is drawn as a streak as long as the way it travels in that time: rain, sparks. */
   streak?: number;
-  /** The form of every particle: "disc" (default), "petal", "leaf", "rect", "shard", "dust", "puff" or "line" (with a streak). */
-  shape?: ParticleShape;
-  /** Degrees a second, [min, max] or one number: each particle turns at a speed between them, one way or the other. */
-  spin?: Vec2 | number;
-  /** Flips a second ([min, max] or one number), or { rate, sway }: each particle flips over and sways sideways (units). */
-  flutter?: Vec2 | number | { rate: Vec2 | number; sway?: number };
-  /** true: every particle points along its way. */
-  orient?: boolean;
-  /** Radii [inner, outer] or one number: particles are born on a ring about the place and fly out from its middle. */
-  ring?: Vec2 | number;
-  /** On a ring: degrees of it they are born on, with direction (-90: up) its middle; default the whole ring. */
-  arc?: number;
   /** Key of the emitter's voice in the bank of sounds: what its bursts sound like. */
   sound?: string;
 }): EmitterNode {
@@ -1906,9 +1663,7 @@ export function emitter(o: {
   checkKeys(where, o, [
     'id', 'colors', 'size', 'life', 'at', 'attach', 'area', 'rate', 'from', 'until', 'bursts', 'onContact', 'prewarm',
     'direction', 'spread', 'speed', 'gravity', 'drag', 'turbulence', 'glow', 'core', 'sizing', 'opacity', 'fade', 'clipTo', 'streak', 'sound',
-    'shape', 'spin', 'flutter', 'orient', 'ring', 'arc',
   ]);
-  const look = particleLook(where, o);
   if (o.sizing !== undefined && o.sizing !== 'spark' && o.sizing !== 'steady' && o.sizing !== 'grow') fail(where, `sizing must be "spark", "steady" or "grow", got ${JSON.stringify(o.sizing)}`);
   if (!Array.isArray(o.colors) || o.colors.length === 0) fail(where, 'colors must be a non-empty array of palette references');
   let fade: Vec2 | undefined;
@@ -1958,7 +1713,6 @@ export function emitter(o: {
     ...(fade === undefined ? {} : { fade }),
     ...clipOf(where, o.clipTo),
     ...(o.streak === undefined ? {} : { streak: num(where, 'streak', o.streak, 0.001, STREAK_MAX) }),
-    ...look,
     ...voice(where, o.sound),
     type: 'emitter',
     id: idOf(where, o.id),
@@ -1972,8 +1726,7 @@ export function emitter(o: {
     onContact,
     prewarm: o.prewarm === undefined ? 0 : num(where, 'prewarm', o.prewarm, 0, 120),
     direction: o.direction === undefined ? -90 : num(where, 'direction', o.direction, -3600, 3600),
-    // On a ring every particle flies out along its own radius, turned from it by up to half the spread.
-    spread: o.spread === undefined ? (look.ring ? 0 : 360) : num(where, 'spread', o.spread, 0, 360),
+    spread: o.spread === undefined ? 360 : num(where, 'spread', o.spread, 0, 360),
     speed: o.speed === undefined ? [20, 60] : range(where, 'speed', o.speed, 0, 1e5),
     life: range(where, 'life', o.life, 0.05, 600),
     size: range(where, 'size', o.size, 0.1, 500),
@@ -2023,7 +1776,7 @@ export function layer(o: {
     parallax: o.parallax === undefined ? null : num(where, 'parallax', o.parallax, 0, 20),
     tint: o.tint === undefined ? null : num(where, 'tint', o.tint, 0, 1),
     // Written only when it is given: a flat layer is the data it always was.
-    ...(o.perspective === undefined ? {} : { perspective: perspectiveOf(where, o.perspective) }),
+    ...(o.perspective === undefined ? {} : { perspective: perspective(where, o.perspective) }),
   };
 }
 
@@ -2139,12 +1892,8 @@ export function shot(o: {
   timeline?: Nested<Key>;
   /** Default { from: 'top-left' }. */
   light?: LightSpec;
-  /**
-   * 0..1, how far the corners darken toward the outer colour of the background; default 0.5. Or { amount, color?,
-   * from? }: the colour they darken toward (a palette reference), and where the darkening starts, as a share of the
-   * way from the middle of the frame to a corner (0 to 0.95, default 0.45).
-   */
-  vignette?: number | { amount: number; color?: ColorRef; from?: number };
+  /** 0..1; default 0.5. */
+  vignette?: number;
   camera?: {
     at?: Vec2;
     /** speeds: keys [seconds from the start of the shot, units per second] in place of the one speed (units per frame). */
@@ -2169,12 +1918,7 @@ export function shot(o: {
       /** Keys [seconds from the start of the shot, units per second] in place of speed, profile, ramp and turn. */
       speeds?: readonly (readonly [number, number])[];
     };
-    /**
-     * Slow zoom: `from` on the first frame, `to` on the last. span: 'shot' (the default) runs it over the whole shot,
-     * started again at each hard cut at the same speed; 'picture' runs it over each picture between cuts, from `from`
-     * to `to` whatever its length. A shot with a cut that gives its own push is 'picture' unless span says otherwise.
-     */
-    pushIn?: { from?: number; to?: number; span?: 'shot' | 'picture' };
+    pushIn?: { from?: number; to?: number };
     focus?: { far?: number; near?: number };
   };
   physics?: Partial<PhysicsSpec>;
@@ -2215,12 +1959,7 @@ export function shot(o: {
   if (cam.drift?.speeds !== undefined && cam.drift.speed !== undefined) {
     fail(`${where} camera.drift`, 'speeds says how fast the camera drifts at every moment of the shot; leave speed out');
   }
-  if (cam.pushIn) checkKeys(`${where} camera.pushIn`, cam.pushIn, ['from', 'to', 'span']);
-  if (cam.pushIn?.span !== undefined && cam.pushIn.span !== 'shot' && cam.pushIn.span !== 'picture') {
-    fail(`${where} camera.pushIn`, `span must be "shot" or "picture", got ${JSON.stringify(cam.pushIn.span)}`);
-  }
-  // A cut with a push of its own pushes every picture over its own length, unless the shot says otherwise.
-  const perPicture = (cam.pushIn?.span ?? (timeline.some((k) => k && typeof k === 'object' && k.kind === 'cut' && k.push !== undefined) ? 'picture' : 'shot')) === 'picture';
+  if (cam.pushIn) checkKeys(`${where} camera.pushIn`, cam.pushIn, ['from', 'to']);
   if (cam.focus) checkKeys(`${where} camera.focus`, cam.focus, ['far', 'near']);
   let cameraPath: CameraPathSpec | null = null;
   if (cam.path !== undefined) {
@@ -2281,8 +2020,6 @@ export function shot(o: {
     pushIn: {
       from: num(where, 'camera.pushIn.from', cam.pushIn?.from ?? D.pushIn.from, 0.1, 20),
       to: num(where, 'camera.pushIn.to', cam.pushIn?.to ?? D.pushIn.to, 0.1, 20),
-      // Written only for a push over each picture: a shot without it is the data it always was.
-      ...(perPicture ? { span: 'picture' as const } : {}),
     },
     focus: {
       far: num(where, 'camera.focus.far', cam.focus?.far ?? D.focus.far, 0, 100),
@@ -2334,7 +2071,7 @@ export function shot(o: {
     light,
     background,
     atmosphere: color(where, 'atmosphere', o.atmosphere),
-    ...vignetteOf(where, o.vignette),
+    vignette: o.vignette === undefined ? 0.5 : num(where, 'vignette', o.vignette, 0, 1),
     camera,
     physics,
     layers: o.layers,

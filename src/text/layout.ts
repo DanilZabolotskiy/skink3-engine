@@ -6,7 +6,6 @@
 // text and complex shaping come with the full script coverage of phase 1.
 
 import { Canvas, type CanvasRenderingContext2D } from 'skia-canvas';
-import type { TextFace } from '../scene/types.ts';
 import { ensureFonts, fontString } from './fonts.ts';
 
 export interface TextStyle {
@@ -18,8 +17,6 @@ export interface TextStyle {
   /** Widest a line may get, in units. */
   readonly maxWidth: number;
   readonly maxLines: number;
-  /** The typeface: 'hand' is handwritten. Left out: the engine's sans. */
-  readonly face?: TextFace;
 }
 
 export interface TextLayout {
@@ -34,8 +31,6 @@ export interface TextLayout {
   readonly lineHeight: number;
   /** Height of a capital letter at this size. */
   readonly capHeight: number;
-  /** The handwritten face, when the text is set in it. Left out: the engine's sans. */
-  readonly face?: TextFace;
   /** True when the string does not fit even at the smallest size. */
   readonly overflow: boolean;
   /** What went wrong when `overflow` is true. */
@@ -58,12 +53,12 @@ function ctx(): CanvasRenderingContext2D {
 const widthCache = new Map<string, number>();
 
 /** Advance width of a single line of text. */
-export function measureText(text: string, size: number, weight: number, face?: TextFace): number {
-  const key = `${face === 'hand' ? 'hand|' : ''}${weight}|${size}|${text}`;
+export function measureText(text: string, size: number, weight: number): number {
+  const key = `${weight}|${size}|${text}`;
   let w = widthCache.get(key);
   if (w === undefined) {
     const c = ctx();
-    c.font = fontString(size, weight, face);
+    c.font = fontString(size, weight);
     w = c.measureText(text).width;
     widthCache.set(key, w);
   }
@@ -71,31 +66,31 @@ export function measureText(text: string, size: number, weight: number, face?: T
 }
 
 /** Height of a capital letter. */
-export function capHeight(size: number, weight: number, face?: TextFace): number {
-  const key = `cap|${face === 'hand' ? 'hand|' : ''}${weight}|${size}`;
+export function capHeight(size: number, weight: number): number {
+  const key = `cap|${weight}|${size}`;
   let h = widthCache.get(key);
   if (h === undefined) {
     const c = ctx();
-    c.font = fontString(size, weight, face);
+    c.font = fontString(size, weight);
     h = c.measureText('H').actualBoundingBoxAscent;
     widthCache.set(key, h);
   }
   return h;
 }
 
-function wrap(words: readonly string[], size: number, weight: number, maxWidth: number, face?: TextFace): { lines: string[]; widths: number[] } {
+function wrap(words: readonly string[], size: number, weight: number, maxWidth: number): { lines: string[]; widths: number[] } {
   const lines: string[] = [];
   const widths: number[] = [];
   let line = '';
   let lineW = 0;
   for (const word of words) {
     const candidate = line ? `${line} ${word}` : word;
-    const w = measureText(candidate, size, weight, face);
+    const w = measureText(candidate, size, weight);
     if (line && w > maxWidth) {
       lines.push(line);
       widths.push(lineW);
       line = word;
-      lineW = measureText(word, size, weight, face);
+      lineW = measureText(word, size, weight);
     } else {
       line = candidate;
       lineW = w;
@@ -138,8 +133,7 @@ export function layoutText(text: string, style: TextStyle): TextLayout {
     weight: style.weight,
     width: widths.reduce((a, b) => Math.max(a, b), 0),
     lineHeight: size * LINE_HEIGHT,
-    capHeight: capHeight(size, style.weight, style.face),
-    ...(style.face === 'hand' ? { face: style.face } : {}),
+    capHeight: capHeight(size, style.weight),
     overflow: reason !== null,
     overflowReason: reason,
   });
@@ -147,22 +141,22 @@ export function layoutText(text: string, style: TextStyle): TextLayout {
 
   const minSize = Math.min(style.minSize, style.size);
   for (let size = style.size; size >= minSize - 1e-9; size -= 1) {
-    const widest = words.reduce((a, w) => Math.max(a, measureText(w, size, style.weight, style.face)), 0);
+    const widest = words.reduce((a, w) => Math.max(a, measureText(w, size, style.weight)), 0);
     if (widest > style.maxWidth) continue;
-    const greedy = wrap(words, size, style.weight, style.maxWidth, style.face);
+    const greedy = wrap(words, size, style.weight, style.maxWidth);
     if (greedy.lines.length > style.maxLines) continue;
     // Balance: the narrowest width that still gives the same number of lines.
     let lo = widest;
     let hi = style.maxWidth;
     for (let i = 0; i < 18; i++) {
       const mid = (lo + hi) / 2;
-      if (wrap(words, size, style.weight, mid, style.face).lines.length <= greedy.lines.length) hi = mid;
+      if (wrap(words, size, style.weight, mid).lines.length <= greedy.lines.length) hi = mid;
       else lo = mid;
     }
-    const balanced = wrap(words, size, style.weight, hi, style.face);
+    const balanced = wrap(words, size, style.weight, hi);
     return make(size, balanced.lines, balanced.widths, null);
   }
-  const last = wrap(words, minSize, style.weight, style.maxWidth, style.face);
+  const last = wrap(words, minSize, style.weight, style.maxWidth);
   const widest = last.widths.reduce((a, b) => Math.max(a, b), 0);
   const reason = widest > style.maxWidth
     ? `a word is wider than ${style.maxWidth} units even at size ${minSize}`

@@ -16,11 +16,9 @@ import { FPS } from '../core/time.ts';
 import { pulseSpan, speedDistance } from '../motion/curves.ts';
 import { pathTable, type PathSpec } from '../motion/paths.ts';
 import { sampleAxis, sampleBend, sampleCount, sampleDrawn, sampleLevel, sampleLid, sampleOpacity, sampleReveal, sampleRise, sampleRot, sampleScale, sampleSolid, sampleStrokePulses, sampleWidth, sunStep } from '../motion/tracks.ts';
-import { PARTICLE_STRIDE, PARTICLE_TAIL_STRIDE, PARTICLE_TURN_STRIDE, PARTICLE_VELOCITY_STRIDE, type Bake } from '../physics/cache.ts';
-import { particlesTurn } from '../physics/particles.ts';
+import { PARTICLE_STRIDE, PARTICLE_TAIL_STRIDE, PARTICLE_VELOCITY_STRIDE, type Bake } from '../physics/cache.ts';
 import { backgroundStep } from '../scene/background.ts';
 import { fillStep } from '../scene/fill.ts';
-import { gradientStep } from '../scene/gradient.ts';
 import type { CNode, CompiledShot } from '../scene/compile.ts';
 import {
   castFall,
@@ -151,13 +149,6 @@ export interface PlacedSeries {
   readonly radius: number;
   /** Radius at which a turn of the node shows: 0 when turning it changes nothing (a plain disc). */
   readonly turnRadius: number;
-  /**
-   * A plate (image()) in a group that lies in a plane of a perspective layer: the map of that plane at each frame
-   * (PlaneMap's a, b, c, d, e, f, g, h, nine numbers a frame, the ninth 1 while the camera sees the plane, else 0) and
-   * the plate's transform in the plane (x, y, rot in radians, scale, four a frame), so that its picture can be followed
-   * as it is drawn. null for any other node.
-   */
-  readonly planar?: { readonly map: Float64Array; readonly xf: Float64Array } | null;
 }
 
 /** A link over the whole shot. */
@@ -317,97 +308,6 @@ export interface MotionSeries {
    * before is a cut, not a motion. Each side of it is judged as a shot of its own. Left out in a shot without any.
    */
   readonly seams?: Uint8Array;
-  /** The point of an outline that was asked for (SampleOptions.point). Left out when none was. */
-  readonly point?: OutlinePointSeries;
-}
-
-/**
- * One point of the outline of a region or a stroke, frame by frame: one of the points it is drawn through, or its
- * centroid. A graph of it shows how that part of the outline moves, which the travel of the outline as a whole hides.
- */
-export interface OutlinePointSeries {
-  readonly node: CNode;
-  readonly id: string;
-  /** The index of the point among those the outline is drawn through, or 'centroid'. */
-  readonly at: number | 'centroid';
-  /** Where it is in the node's layer, in units. */
-  readonly x: Float32Array;
-  readonly y: Float32Array;
-  /** Where it is in the outline itself, at the node's size: the change of the outline alone, the motion of the node left out. */
-  readonly ownX: Float32Array;
-  readonly ownY: Float32Array;
-}
-
-/** The point of an outline to follow (SampleOptions.point): the id of a region or a stroke, and a point of it. */
-export interface OutlinePointOption {
-  readonly node: string;
-  /** The index of one of the points the outline is drawn through (a region's or a polygon's points, a stroke's path points), or 'centroid'. */
-  readonly at: number | 'centroid';
-}
-
-/** The centroid of a closed outline: of the area it holds; the mean of its points when it holds none. */
-function areaCentroid(ring: readonly Vec2[]): Vec2 {
-  let a = 0;
-  let cx = 0;
-  let cy = 0;
-  let mx = 0;
-  let my = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const [x0, y0] = ring[i]!;
-    const [x1, y1] = ring[(i + 1) % ring.length]!;
-    const cross = x0 * y1 - x1 * y0;
-    a += cross;
-    cx += (x0 + x1) * cross;
-    cy += (y0 + y1) * cross;
-    mx += x0;
-    my += y0;
-  }
-  return Math.abs(a) < 1e-9 ? [mx / ring.length, my / ring.length] : [cx / (3 * a), cy / (3 * a)];
-}
-
-/** The centroid of a line: the middle of its length, each piece of it counted by how long it is. */
-function lineCentroid(path: PathSpec): Vec2 {
-  const { xs, ys } = pathTable(path);
-  let total = 0;
-  let cx = 0;
-  let cy = 0;
-  for (let i = 1; i < xs.length; i++) {
-    const d = Math.hypot(xs[i]! - xs[i - 1]!, ys[i]! - ys[i - 1]!);
-    total += d;
-    cx += ((xs[i]! + xs[i - 1]!) / 2) * d;
-    cy += ((ys[i]! + ys[i - 1]!) / 2) * d;
-  }
-  return total > 0 ? [cx / total, cy / total] : [xs[0]!, ys[0]!];
-}
-
-/** Refuses a point that is no point of the outline of a node, before any frame is sampled. */
-function checkOutlinePoint(c: CompiledShot, o: OutlinePointOption): CNode {
-  const n = c.byId.get(o.node);
-  if (!n) throw new Error(`point: there is no node "${o.node}"`);
-  if (n.node.type !== 'shape' && n.node.type !== 'stroke') throw new Error(`point: "${o.node}" is a ${n.node.type}; a point of an outline belongs to a shape or a stroke`);
-  if (o.at !== 'centroid' && (!Number.isInteger(o.at) || o.at < 0)) throw new Error(`point: give the index of a point (0, 1, ...) or "centroid", got ${JSON.stringify(o.at)}`);
-  return n;
-}
-
-/**
- * A point of the outline of a region or a stroke at time t, with the transform its node is drawn with: where it is
- * in the node's layer, and where it is in the outline itself at the node's size.
- */
-export function outlinePoint(n: CNode, xf: Xf, t: number, at: number | 'centroid'): { layer: Vec2; own: Vec2 } {
-  let p: Vec2;
-  if (n.node.type === 'stroke') {
-    const path = strokePathOf(n, t);
-    if (at === 'centroid') p = lineCentroid(path);
-    else if (at < path.points.length) p = path.points[at]!;
-    else throw new Error(`point: the line of "${n.id}" runs through ${path.points.length} points (0..${path.points.length - 1}); there is no point ${at}`);
-  } else {
-    const shape = shapeOf(n, t);
-    if (at === 'centroid') p = areaCentroid(outlineOf(shape));
-    else if (shape.kind !== 'polygon' || shape.rings) throw new Error(`point: "${n.id}" is a ${shape.kind === 'polygon' ? 'polygon of rings' : shape.kind}, which has no points of its own to follow; give "centroid"`);
-    else if (at < shape.points.length) p = shape.points[at]!;
-    else throw new Error(`point: the outline of "${n.id}" runs through ${shape.points.length} points (0..${shape.points.length - 1}); there is no point ${at}`);
-  }
-  return { layer: xfApply(xf, p), own: [p[0] * xf.scale, p[1] * xf.scale] };
 }
 
 /** True when the step from frame f - 1 to frame f is a hard cut. */
@@ -420,12 +320,7 @@ export interface SampleOptions {
   readonly lang?: string;
   /** Read the particles too (how fast they travel, where they move); default true. */
   readonly particles?: boolean;
-  /** Follow one point of the outline of a region or a stroke too (MotionSeries.point), for a graph of it. */
-  readonly point?: OutlinePointOption;
 }
-
-/** A plate (image()) whose picture drifts in it. */
-const drifts = (n: CNode): boolean => n.node.type === 'shape' && n.node.image !== undefined && (n.node.image.drift[0] !== 0 || n.node.image.drift[1] !== 0);
 
 /** Region bits of a circle on screen (0 when it is outside the frame). */
 export function regionsOf(sx: number, sy: number, r: number): number {
@@ -668,16 +563,12 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
       (n.stroke !== null && n.stroke.draws.length + n.stroke.solids.length + n.stroke.pulses.length > 0) ||
       // Dashes that flow along a stroke.
       (node.type === 'stroke' && node.flow !== undefined && node.flow.some((k) => k[1] !== 0)) ||
-      // A picture that drifts in its plate.
-      drifts(n) ||
       (n.parent >= 0 && still[n.parent] === 0) ||
       (node.type === 'label' && still[n.targetIndex] === 0);
     still[n.index] = animated ? 0 : 1;
   }
 
   const f32 = (): Float32Array => new Float32Array(frames);
-  const pointNode = opts.point ? checkOutlinePoint(c, opts.point) : null;
-  const point: OutlinePointSeries | null = pointNode ? { node: pointNode, id: pointNode.id, at: opts.point!.at, x: f32(), y: f32(), ownX: f32(), ownY: f32() } : null;
   const placed: (PlacedSeries | null)[] = c.nodes.map((n): PlacedSeries | null => {
     const type = n.node.type;
     if (type === 'link' || type === 'emitter') return null;
@@ -702,7 +593,7 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
       open: type === 'eye' ? f32() : null,
       level: n.level ? f32() : null,
       axis: n.axis ? { sx: f32().fill(1), sy: f32().fill(1) } : null,
-      life: type === 'stroke' || n.count !== null || drifts(n) ? f32() : null,
+      life: type === 'stroke' || n.count !== null ? f32() : null,
       roll: (n.node.type === 'text' || n.node.type === 'label') && n.node.count?.roll === true && n.count !== null && n.count.segs.length > 0 ? f32() : null,
       outline: n.outline || n.form?.drive ? f32() : null,
       width: n.width ? f32() : null,
@@ -711,7 +602,6 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
       light: n.sun ? f32() : null,
       radius: radius[n.index]!,
       turnRadius: turnRadius[n.index]!,
-      planar: n.plane >= 0 && n.node.type === 'shape' && n.node.image ? { map: new Float64Array(9 * frames), xf: new Float64Array(4 * frames) } : null,
     };
   });
   const links: LinkSeries[] = c.nodes
@@ -800,13 +690,8 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
     camera.x[f] = cam.x;
     camera.y[f] = cam.y;
     camera.zoom[f] = cam.keyZoom === undefined ? cam.zoom : cam.zoom * cam.keyZoom;
-    if (point) {
-      const at = outlinePoint(point.node, world[point.node.index]!, t, point.at);
-      [point.x[f], point.y[f]] = at.layer;
-      [point.ownX[f], point.ownY[f]] = at.own;
-    }
     c.layers.forEach((layer, li) => {
-      const v = layerView(cam, layer.parallax, li);
+      const v = layerView(cam, layer.parallax);
       views[li]!.zoom[f] = v.zoom;
       views[li]!.tx[f] = v.tx;
       views[li]!.ty[f] = v.ty;
@@ -973,13 +858,6 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
       s.ownRot[f] = f === 0 ? ownRaw : unwrap(s.ownRot[f - 1]!, prevOwnRot[i]!, ownRaw);
       prevOwnRot[i] = ownRaw;
 
-      if (s.planar && places) {
-        // A plate in a plane: the map of its plane and its place in it, for the review of its picture's edges.
-        const map = places.planes.get(n.plane);
-        const flat = places.flat[i];
-        if (map) s.planar.map.set([map.a, map.b, map.c, map.d, map.e, map.f, map.g, map.h, 1], 9 * f);
-        if (flat) s.planar.xf.set([flat.x, flat.y, flat.rot, flat.scale], 4 * f);
-      }
       if (s.open && n.lid) s.open[f] = sampleLid(n.lid, t) * eyeOpen(n.blinks, t);
       if (s.level) s.level[f] = levelGeometry(n, xf, t).y;
       if (s.shadow && n.rise) {
@@ -1004,8 +882,6 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
         const wheels = countWheels((u) => sampleCount(track, u), f, FPS, node.count.decimals, rollWheels([track.base, ...track.segs.map((g) => g.to)], node.count.decimals));
         s.roll[f] = f === 0 ? 0 : rollTravel(wheels) * ROLL_PITCH * size * xf.scale;
       }
-      // A picture that drifts in its plate: how far it has drifted.
-      if (s.life && node.type === 'shape' && node.image) s.life[f] = Math.hypot(node.image.drift[0], node.image.drift[1]) * t * xf.scale;
       if (s.life && node.type === 'stroke') {
         const length = pathTable(strokePathOf(n, t)).length;
         let life = (sampleDrawn(n.stroke!, t) + (node.dash ? sampleSolid(n.stroke!, t) : 0)) * length;
@@ -1022,8 +898,7 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
         s.outline[f] = formWay[i]!;
       }
       if (s.width && n.width) s.width[f] = sampleWidth(n.width, t) * xf.scale;
-      // A gradient that changes: as fast as the stop of it that changes most.
-      if (s.fill && n.fill && f > 0) s.fill[f] = n.gradient ? Math.max(fillStep(n.fill, (f - 1) / FPS, t), gradientStep(n.gradient, (f - 1) / FPS, t)) : fillStep(n.fill, (f - 1) / FPS, t);
+      if (s.fill && n.fill && f > 0) s.fill[f] = fillStep(n.fill, (f - 1) / FPS, t);
       if (s.light && n.sun && f > 0) s.light[f] = sunStep(n.sun, (f - 1) / FPS, t);
 
       if (drawn[i]) {
@@ -1117,8 +992,6 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
       // Streaks are as long, along their way, as their tails make them.
       const streak = n.node.type === 'emitter' && n.node.streak !== undefined;
       const fading = n.node.type === 'emitter' && n.node.fade !== undefined;
-      // Shaped particles that spin or flutter: their edge travels with their turn, as that of a node that turns does.
-      const turning = n.node.type === 'emitter' && particlesTurn(n.node);
       // A particle whose opacity runs over its life fast enough to be seen to change is life while it is seen, however
       // slowly it drifts: the slowest change is that of the longest life.
       const twinkles = n.node.type === 'emitter' && n.node.fade !== undefined && Math.abs(n.node.fade[1] - n.node.fade[0]) / (n.node.life[1] * FPS) >= T.aliveOpacity;
@@ -1130,7 +1003,6 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
         const vel = bake.velocitiesAt(slot, f);
         const tails = streak ? bake.tailsAt(slot, f) : null;
         const alphas = fading ? bake.alphasAt(slot, f) : null;
-        const turns = turning ? bake.turnsAt(slot, f) : null;
         const zoom = view.zoom[f]!;
         const tx = view.tx[f]!;
         const ty = view.ty[f]!;
@@ -1145,12 +1017,9 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
           if (sx + pr < 0 || sy + pr < 0 || sx - pr > STAGE_W || sy - pr > STAGE_H) continue;
           // A particle that has faded too far to be seen is neither judged nor counted as life.
           if (alphas && alphas[k / PARTICLE_VELOCITY_STRIDE]! * shown < T.visibleAlpha) continue;
-          const travel = (Math.hypot(vel[k]!, vel[k + 1]!) / FPS) * zoom;
+          const speed = (Math.hypot(vel[k]!, vel[k + 1]!) / FPS) * zoom;
           const length = tails ? Math.hypot(tails[(k / PARTICLE_VELOCITY_STRIDE) * PARTICLE_TAIL_STRIDE]!, tails[(k / PARTICLE_VELOCITY_STRIDE) * PARTICLE_TAIL_STRIDE + 1]!) * zoom : 0;
-          // The way of its edge in a frame as it spins or turns over, measured against its size as a travel is.
-          const edge = turns ? (Math.abs(turns[(k / PARTICLE_VELOCITY_STRIDE) * PARTICLE_TURN_STRIDE + 2]!) / FPS) * pr : 0;
-          const speed = Math.max(travel, edge);
-          const ratio = Math.max(travel / (2 * pr + length), pr > 0 ? edge / (2 * pr) : 0);
+          const ratio = speed / (2 * pr + length);
           ratios.push(ratio);
           speeds.push(speed);
           if (pr < 0.5) continue;
@@ -1231,14 +1100,7 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
     seams = new Uint8Array(frames);
     for (const f of c.cuts) seams[f] = 1;
   }
-  const more = {
-    ...(perspectives.length > 0 ? { perspectives } : {}),
-    ...(hazes.length > 0 ? { hazes } : {}),
-    ...(focus.length > 0 ? { focus } : {}),
-    ...(seams ? { seams } : {}),
-    ...(globeLayers.length > 0 ? { globeLayers } : {}),
-    ...(point ? { point } : {}),
-  };
+  const more = { ...(perspectives.length > 0 ? { perspectives } : {}), ...(hazes.length > 0 ? { hazes } : {}), ...(focus.length > 0 ? { focus } : {}), ...(seams ? { seams } : {}), ...(globeLayers.length > 0 ? { globeLayers } : {}) };
 
   if (c.backgroundTrack) {
     const background = f32();

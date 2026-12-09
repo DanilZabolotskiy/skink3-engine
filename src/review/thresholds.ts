@@ -223,24 +223,6 @@ export const THRESHOLDS = {
     why: 'A sixth of the frame may rest longer than the whole frame, but not for most of a shot.',
   },
 
-  slide: {
-    value: 1,
-    unit: 'units',
-    why: 'A foot that stands on the ground and creeps by more than a pixel reads as skating; below that it is rounding.',
-  },
-
-  // --- Plates -------------------------------------------------------------------
-  plateEdgePx: {
-    value: 1,
-    unit: 'px',
-    why: 'An edge of a picture that comes more than a pixel into the frame shows what is behind it as a line or a strip.',
-  },
-  plateUpsample: {
-    value: 1.5,
-    unit: 'x',
-    why: 'A picture enlarged more than one and a half times looks soft beside the sharp vectors over it.',
-  },
-
   // --- Size of the printed report --------------------------------------------------------
   reportSubjects: {
     value: 12,

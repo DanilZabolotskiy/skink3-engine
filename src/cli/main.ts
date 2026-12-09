@@ -1,4 +1,4 @@
-// Command-line entry point: bake, still, guide, strip, sheet, render, check, the
+// Command-line entry point: bake, still, strip, sheet, render, check, the
 // motion review (motion, trail, graph), the physics review (physics), the
 // sound of a shot (events, sfx), and the render queue of the machine (queue).
 // Output goes to ./out and the bake cache to ./cache of the caller's working
@@ -18,7 +18,6 @@ import { ensureBake } from '../physics/bake.ts';
 import { bakeHash, readBake } from '../physics/cache.ts';
 import { ffmpegAvailable, type Encoder } from '../render/encode.ts';
 import { frameRaw, heightFor, rendererInfo } from '../render/frame.ts';
-import { plateGuide } from '../render/guide.ts';
 import { renderGroup } from '../render/group.ts';
 import { GIB, renderMemory } from '../render/memory.ts';
 import { chunkFrames, planOf, renderChunk, renderParallel } from '../render/parallel.ts';
@@ -30,7 +29,6 @@ import { P } from '../review/physics-thresholds.ts';
 import { formatPhysicsReport, physicsReportJson } from '../review/physics-report.ts';
 import { reviewPhysics } from '../review/physics.ts';
 import { formatMotionReport, motionReportJson, reviewMotion } from '../review/report.ts';
-import { checkRig, formatRig } from '../review/rig.ts';
 import { T } from '../review/thresholds.ts';
 import type { CompiledShot } from '../scene/compile.ts';
 import { CAMERA_SUBJECT } from '../scene/types.ts';
@@ -45,13 +43,11 @@ Commands
   check   the palette's own rules, string tables, glyphs and text fit in every language; the reviews in short
   bake    simulate physics, springs and particles; write the cache
   still   one or more frames as PNG
-  guide   the layout guide of a plate: a frame, flat, framed as plateFit lays the plate, as PNG
   strip   a motion strip: consecutive frames side by side
   sheet   a contact sheet of the whole shot (or of chosen frames, per language)
   render  the shot as an mp4 (parallel chunk workers, joined by ffmpeg)
   motion  the motion review: jumps, missing ease, strobing speed, springs, dead areas
   physics the physics review: overlap, tunnelling, escapes, jitter, piles that do not settle, energy, unseen hits
-  rig     the characters' promise: rigid parts keep their outline, swept widths their flesh, joints close, no pop
   trail   a ghost trail: nodes drawn at every k-th frame in one picture
   graph   a speed graph of a node, an emitter or the camera
   events  what happens in the shot, as events: every intent, every contact, every burst
@@ -67,7 +63,6 @@ Common options
   --cache <dir>       bake cache directory (default ./cache)
 
 still   --frame <n[,n...]> | --time <s[,s...]>   [--hash] [--alone]
-guide   --time <s> [--margin 0.04] [--layers <id[,id...]>]   the picture a plate is painted on
 strip   --from <frame> [--count 12] [--step 2] [--cols 6] [--tile 480] [--crop x,y,w,h] [--alone]
 sheet   [--cols 6] [--rows 5] [--frames n,n,...] [--lang a,b] [--tile 480] [--crop x,y,w,h] [--alone]
 render  [--workers <n>] [--chunk <frames>] [--from <frame>] [--to <frame>] [--encoder x264|nvenc] [--hashes] [--reuse-scene] [--force]
@@ -75,9 +70,8 @@ bake    [--force]
 check   [--bank <bank.json>]        with a bank, a sound key it does not know fails the checks; --lang limits the text checks
 motion  [--pictures [--top 3]]      report as text, and as JSON in out/<shot>/motion.json
 physics [--pictures [--top 3]]      report as text, and as JSON in out/<shot>/physics.json
-rig     [--from <frame>] [--to <frame>] | [--time <s,s>]   fails on a part that changed shape
 trail   --node <id[,id...]> [--from <frame>] [--to <frame>] | [--time <s,s>]  [--every <k>] [--space stage|screen]
-graph   --node <id> [--point <n>|centroid] | --camera   [--from <frame>] [--to <frame>] | [--time <s,s>]
+graph   --node <id> | --camera      [--from <frame>] [--to <frame>] | [--time <s,s>]
 events  (no options)                the events as JSON in out/<shot>/events.json
 sfx     --bank <bank.json>          a WAV of 48 kHz, stereo, as long as the shot; its report as text, and as JSON in out/<shot>/sfx.json
         [--sheet [--cols 4] [--tile 480]]   also the sound sheet, out/<shot>/sfx_sheet.png: which event each sound belongs to
@@ -89,9 +83,6 @@ about a second slower a frame: without it, on the GPU, a frame drawn soon after 
 frame of another zoom may differ by a few pixels of a curved edge. --pictures writes
 pictures of the worst few subjects of the report: a trail and a graph for
 motion; a close-up, a trail or a graph, by the kind of finding, for physics.
---point (of graph) follows one point of the outline of a region or a stroke:
-the index of one of the points it is drawn through, or its centroid; the graph
-shows its speed on the stage and within the outline, and its place.
 --sheet (of sfx) writes the sound sheet of the track: a tile for every sound,
 with the frame it is placed on, the node it comes from ringed, an arrow along
 the way of a move, and the sound, the kind of event and the time written on
@@ -199,8 +190,6 @@ async function run(argv: readonly string[], keep: (lease: RenderLease | null) =>
       cache: { type: 'string' },
       frame: { type: 'string' },
       time: { type: 'string' },
-      margin: { type: 'string' },
-      layers: { type: 'string' },
       hash: { type: 'boolean', default: false },
       from: { type: 'string' },
       to: { type: 'string' },
@@ -221,7 +210,6 @@ async function run(argv: readonly string[], keep: (lease: RenderLease | null) =>
       force: { type: 'boolean', default: false },
       bake: { type: 'string' },
       node: { type: 'string' },
-      point: { type: 'string' },
       camera: { type: 'boolean', default: false },
       every: { type: 'string' },
       space: { type: 'string' },
@@ -262,7 +250,6 @@ async function run(argv: readonly string[], keep: (lease: RenderLease | null) =>
     switch (command) {
       case '_chunk': return Infinity;
       case 'still': return stillFrames().length;
-      case 'guide': return 1;
       case 'strip': return int('count', str('count'), 12, 1, 200);
       case 'sheet': {
         const frames = str('frames')
@@ -417,24 +404,6 @@ async function run(argv: readonly string[], keep: (lease: RenderLease | null) =>
       return 0;
     }
 
-    case 'guide': {
-      const time = numList('time', str('time') ?? fail('guide: give --time <s>'));
-      if (time.length !== 1) fail('guide: --time takes one moment in seconds');
-      const margin = str('margin') === undefined ? [] : numList('margin', str('margin')!);
-      if (margin.length > 1) fail('guide: --margin takes one share of the frame, e.g. 0.04');
-      const layers = str('layers')?.split(',');
-      const { bake } = await ensureBake(c, common.cacheDir);
-      loaded();
-      const guide = { at: time[0]!, ...(margin.length ? { margin: margin[0]! } : {}), ...(layers ? { layers } : {}) };
-      const png = await plateGuide(c, bake, guide, { width: common.width, lang: common.lang, gpu: common.gpu });
-      const frame = Math.round(time[0]! * FPS);
-      const file = outFile(`guide_${String(frame).padStart(5, '0')}_${common.lang}.png`);
-      write(file, png);
-      lease?.verify();
-      console.log(`guide of frame ${frame}${layers ? ` (${layers.join(', ')})` : ''}  ${file}`);
-      return 0;
-    }
-
     case 'strip': {
       const from = checkFrame(c, int('from', str('from') ?? fail('strip: give --from <frame>'), 0, 0, 1e9));
       const count = int('count', str('count'), 12, 1, 200);
@@ -580,14 +549,6 @@ async function run(argv: readonly string[], keep: (lease: RenderLease | null) =>
       return 0;
     }
 
-    case 'rig': {
-      const { bake } = await ensureBake(c, common.cacheDir);
-      loaded();
-      const report = checkRig(c, bake, window('rig'));
-      console.log(formatRig(report));
-      return report.ok ? 0 : 1;
-    }
-
     case 'physics': {
       const { bake } = await ensureBake(c, common.cacheDir);
       loaded();
@@ -642,18 +603,14 @@ full report: ${file}`);
 
     case 'graph': {
       const subject = flag('camera') ? CAMERA_SUBJECT : (str('node') ?? fail('graph: give --node <id> or --camera'));
-      // A point of the outline of a region or a stroke: an index of the points it is drawn through, or its centroid.
-      const given = str('point');
-      if (given !== undefined && flag('camera')) fail('graph: --point is a point of the outline of a node; give it with --node');
-      const point = given === undefined ? undefined : given === 'centroid' ? 'centroid' as const : /^\d+$/.test(given) ? Number(given) : fail(`graph: --point is the index of a point (0, 1, ...) or "centroid", got "${given}"`);
       const { bake } = await ensureBake(c, common.cacheDir);
-      const { series, report } = reviewMotion(c, bake, { lang: common.lang, ...(point === undefined ? {} : { point: { node: subject, at: point } }) });
+      const { series, report } = reviewMotion(c, bake, { lang: common.lang });
       // Findings an intended exception covers are marked too: the graph shows what happens, wanted or not.
       const findings = [...report.findings, ...report.honoured.flatMap((h) => h.findings)];
       const { renderGraph } = await import('../review/graph.ts');
-      const graph = await renderGraph(series, { subject, ...window('graph'), findings, ...(point === undefined ? {} : { point }) });
+      const graph = await renderGraph(series, { subject, ...window('graph'), findings });
       const whole = graph.from === 0 && graph.to === c.frames - 1;
-      const name = flag('camera') ? 'camera' : `${subject}${point === undefined ? '' : point === 'centroid' ? '_centroid' : `_p${point}`}`;
+      const name = flag('camera') ? 'camera' : subject;
       const file = outFile(`graph_${name}${whole ? '' : `_${String(graph.from).padStart(5, '0')}-${String(graph.to).padStart(5, '0')}`}.png`);
       write(file, graph.png);
       console.log(`graph of ${subject}: frames ${graph.from}-${graph.to}, ${graph.panels.length} panel(s): ${file}`);

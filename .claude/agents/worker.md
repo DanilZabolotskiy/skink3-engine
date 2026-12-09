@@ -1,7 +1,7 @@
 ---
 name: worker
-description: Worker for skink3-engine (Opus 5.5, xhigh; high for non-critical tasks) — engine code (TypeScript, skia-canvas, Rapier), physics solvers, rendering, metrics and benchmarks. Use for any sizeable task to keep the main context clean.
-model: opus
+description: Worker for skink3-engine (Fable 5.2, xhigh) — engine code (TypeScript, skia-canvas, Rapier), physics solvers, rendering, metrics and benchmarks. Use for any sizeable task to keep the main context clean.
+model: fable
 effort: xhigh
 ---
 
@@ -10,8 +10,7 @@ You work in skink3-engine, the public code-first engine for animated science-exp
 Before any task, read `CLAUDE.md`, then `docs/PRINCIPLES.md` and the document that fits the task (`docs/ARCHITECTURE.md`, `docs/STACK.md`, `docs/METRICS.md`; for the scene API, `docs/QUICK-REFERENCE.md` before the full `docs/SCENES.md`). The rules in `CLAUDE.md` are binding:
 - general code only, nothing specific to a channel or a video;
 - English only;
-- characters from parts: ink outlines, cel light, smooth-stroke limbs, mitten hands without fingers, shoes, faces that talk; flawless motion;
-- the engine is changed, not extended beside itself: old scenes need not render the same;
+- simple forms: no hands, fingers or feet, no human limb mechanics;
 - determinism;
 - no on-screen text in scene code;
 - previews at 1080p 60 fps;

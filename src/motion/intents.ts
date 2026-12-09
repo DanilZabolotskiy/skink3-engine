@@ -7,11 +7,7 @@ import { FPS } from '../core/time.ts';
 import { DEFAULT_RAMP, MOVE_PROFILES, profileRamps, settleMoments, speedDistance, speedDuration, type MoveProfile, type SpeedKeys } from './curves.ts';
 import { pathLength, type PathSpec } from './paths.ts';
 import { HAZE_MAX, RISE_MAX } from '../scene/types.ts';
-import { checkGradient, isGradient, type GradientSpec } from '../scene/gradient.ts';
 import { MAX_ANTICIPATION_UNITS, MAX_OVERSHOOT_UNITS } from './tracks.ts';
-import type { SwapKey } from './swap.ts';
-import type { ShakeKey } from '../camera/shake.ts';
-import { checkGrade, GRADE_TO_DEFAULTS, type GradeInput, type GradeToKey } from '../scene/plate.ts';
 
 /**
  * What an intent says about its sound. Left out, its events sound as the bank
@@ -252,8 +248,8 @@ export interface FillToKey extends Voiced {
   readonly kind: 'fillTo';
   readonly target: string;
   readonly at: number;
-  /** Palette reference, or a gradient: the fill when the key ends. */
-  readonly to: string | GradientSpec;
+  /** Palette reference: the fill when the key ends. */
+  readonly to: string;
   readonly dur: number;
   readonly profile: Exclude<MoveProfile, 'settle'>;
   readonly ramp: number;
@@ -264,8 +260,8 @@ export interface ColorToKey extends Voiced {
   readonly kind: 'colorTo';
   readonly target: string;
   readonly at: number;
-  /** Palette reference, or a gradient: the colour of the line when the key ends. */
-  readonly to: string | GradientSpec;
+  /** Palette reference: the colour of the line when the key ends. */
+  readonly to: string;
   readonly dur: number;
   readonly profile: Exclude<MoveProfile, 'settle'>;
   readonly ramp: number;
@@ -437,8 +433,6 @@ export interface BackgroundToKey extends Voiced {
   readonly atmosphere?: string;
   /** How far the corners darken toward the outer colour when the key ends, 0..1. */
   readonly vignette?: number;
-  /** Palette reference: the colour the corners darken toward when the key ends. */
-  readonly vignetteColor?: string;
   readonly profile: Exclude<MoveProfile, 'settle'>;
   readonly ramp: number;
 }
@@ -502,11 +496,6 @@ export interface BlurToKey extends Voiced {
   readonly at: number;
   /** The blur radius it ends at, in units, as a layer's own `blur`. */
   readonly to: number;
-  /**
-   * A pull of the focus of the whole shot (focusTo, `layer` FOCUS_ALL): the depth it ends at, from which every layer
-   * whose blur comes from its depth takes the blur it ends at; `to` is then not read. Left out: a pull of one layer.
-   */
-  readonly focus?: number;
   readonly dur: number;
   readonly profile: Exclude<MoveProfile, 'settle'>;
   readonly ramp: number;
@@ -525,11 +514,6 @@ export interface CutKey {
   /** A cut has no node. */
   readonly target: null;
   readonly at: number;
-  /**
-   * The push-in of the picture that starts at the cut, [from, to]: it runs over that picture's own length, from
-   * `from` on the frame of the cut to `to` on its last frame. Left out: the camera's pushIn.
-   */
-  readonly push?: readonly [number, number];
   readonly sound?: undefined;
 }
 
@@ -579,10 +563,7 @@ export type Key =
   | PerspectiveToKey
   | BlurToKey
   | CutKey
-  | SfxKey
-  | SwapKey
-  | ShakeKey
-  | GradeToKey;
+  | SfxKey;
 
 export class IntentError extends Error {}
 
@@ -1377,28 +1358,20 @@ export function fillTo(id: string, opts: ColourKeyOptions): FillToKey {
 }
 
 /** The options of a colour key (fillTo, colorTo). */
-type ColourKeyOptions = { at: number; to: string | GradientSpec; dur?: number; profile?: Exclude<MoveProfile, 'settle'>; ramp?: number };
+type ColourKeyOptions = { at: number; to: string; dur?: number; profile?: Exclude<MoveProfile, 'settle'>; ramp?: number };
 
 /** A colour key's options, checked, with their defaults. */
 function colourKey(w: string, id: string, opts: ColourKeyOptions): Omit<FillToKey, 'kind'> {
   only(w, opts, ['at', 'to', 'dur', 'profile', 'ramp']);
-  let to: string | GradientSpec;
-  if (isGradient(opts.to)) {
-    // A gradient (linear(), radial()): every stop eases to its own colour, opacity and place.
-    try {
-      to = checkGradient(opts.to);
-    } catch (e) {
-      throw new IntentError(`${w}: to: ${(e as Error).message}`);
-    }
-  } else if (typeof opts.to !== 'string' || !/^[a-z]+\.\S+$/.test(opts.to)) {
-    throw new IntentError(`${w}: to must be a palette reference "role.name" such as "accent.amber", or a gradient (linear(), radial()), got ${JSON.stringify(opts.to)}. Raw colour values are not accepted in scenes`);
-  } else to = opts.to;
+  if (typeof opts.to !== 'string' || !/^[a-z]+\.\S+$/.test(opts.to)) {
+    throw new IntentError(`${w}: to must be a palette reference "role.name" such as "accent.amber", got ${JSON.stringify(opts.to)}. Raw colour values are not accepted in scenes`);
+  }
   const profile = profileOf(w, opts.profile, RAMPED, 'ease');
   if (opts.ramp !== undefined && profile === 'steady') throw new IntentError(`${w}: ramp applies to the profiles ease, in and out`);
   return {
     target: target(w, id),
     at: num(w, 'at', opts.at, MIN_T, MAX_T),
-    to,
+    to: opts.to,
     dur: num(w, 'dur', opts.dur ?? 0.6, 0.05, 600),
     profile,
     ramp: num(w, 'ramp', opts.ramp ?? DEFAULT_RAMP, 0.02, 0.5),
@@ -1574,24 +1547,14 @@ export function cameraTo(opts: { at: number; dur?: number; zoom?: number; to?: V
  * judges each side as a shot of its own: nothing that changes across the cut
  * is a jump or an abrupt start or stop. A cut makes no sound.
  *
- * `push: [from, to]` gives the picture after the cut a push-in of its own: from
- * `from` on the frame of the cut to `to` on the last frame of the picture,
- * whatever its length (each in 0.1..20, as the camera's pushIn). A shot that
- * gives one pushes every picture over its own length: the first one, and those
- * after a cut without push, with the camera's pushIn (camera.pushIn.span).
- *
  *   cut({ at: 4.2 }), cameraTo({ at: 4.2, dur: 0, zoom: 3, to: [600, 0] }), fadeTo('room', { at: 4.2, to: 0, dur: 0 })
- *   cut({ at: 7, push: [1.1, 1.18] })
  */
-export function cut(opts: { at: number; push?: readonly [number, number] }): CutKey {
+export function cut(opts: { at: number }): CutKey {
   const w = 'cut';
-  only(w, opts, ['at', 'push']);
+  only(w, opts, ['at']);
   const at = num(w, 'at', opts.at, 0, MAX_T);
   if (at <= 0) throw new IntentError(`${w}: at must be after the start of the shot; a shot starts with its first picture`);
-  if (opts.push === undefined) return { kind: 'cut', target: null, at };
-  if (!Array.isArray(opts.push) || opts.push.length !== 2) throw new IntentError(`${w}: push is [from, to], the zoom of the push-in on the frame of the cut and on the last frame of its picture, e.g. [1, 1.08]`);
-  const push: readonly [number, number] = [num(w, 'push[0]', opts.push[0], 0.1, 20), num(w, 'push[1]', opts.push[1], 0.1, 20)];
-  return { kind: 'cut', target: null, at, push };
+  return { kind: 'cut', target: null, at };
 }
 
 /**
@@ -1717,11 +1680,9 @@ const DRIVE_MAX_POINTS = 600;
  * Before the key the node is as authored; after it, it stays as the last
  * sample left it. A channel that a drive sets is not also keyed: a driven
  * place takes no moveTo, hop or travel, a driven rotation no turnTo, a driven
- * scale no scaleTo, a driven opacity no fadeTo. Put the node in a group to add
- * such a move. Driven points are the exception: a flat outline may have
- * reshape and swap keys too, and then its drives hold it while they run and
- * its keys at every other moment (a mouth that talks between expressions).
- * The motion review judges a driven node like any other.
+ * scale no scaleTo, a driven opacity no fadeTo, driven points no reshape. Put
+ * the node in a group to add such a move. The motion review judges a driven
+ * node like any other.
  */
 export function drive(id: string, opts: { at?: number; dur: number; by?: (seconds: number) => Driven; samples?: DriveSamples }): DriveKey {
   const w = `drive("${id}")`;
@@ -1887,73 +1848,6 @@ export function blurTo(
   };
 }
 
-/** The layer a pull of the focus of the whole shot (focusTo) names: every layer whose blur comes from its depth. */
-export const FOCUS_ALL = '*';
-
-/**
- * Pull the focus of the whole shot to another depth at a moment, as a lens is pulled from what is near to what is far:
- * every layer that takes its blur from its depth (one without a `blur` of its own) runs to the blur it would have if the
- * camera's focus lay at `depth`: the camera's `focus.far` for every unit of depth behind it, `focus.near` for every
- * unit in front, so the layer at `depth` comes sharp. It runs as `blurTo` does, on each of those layers, and chains
- * with their keys.
- *
- *   focusTo({ at: 2, depth: 1.2 })    // the far layer comes sharp, the stage softens
- */
-export function focusTo(opts: { at: number; depth: number; dur?: number; profile?: Exclude<MoveProfile, 'settle'>; ramp?: number }): BlurToKey {
-  const w = 'focusTo';
-  only(w, opts, ['at', 'depth', 'dur', 'profile', 'ramp']);
-  const profile = profileOf(w, opts.profile, RAMPED, 'ease');
-  if (opts.ramp !== undefined && profile === 'steady') throw new IntentError(`${w}: ramp applies to the profiles ease, in and out`);
-  return {
-    kind: 'blurTo',
-    target: null,
-    layer: FOCUS_ALL,
-    at: num(w, 'at', opts.at, MIN_T, MAX_T),
-    to: 0,
-    focus: num(w, 'depth', opts.depth, -0.9, 100),
-    dur: durOrCut(w, opts.dur ?? 1.2, 0.05, 600),
-    profile,
-    ramp: num(w, 'ramp', opts.ramp ?? DEFAULT_RAMP, 0.02, 0.5),
-  };
-}
-
-/**
- * Change the grade of a raster plate (image()) over time: a light that changes over the picture. `to` is a grade as
- * image() takes it; what it leaves out stays as it was. With `sweep` (degrees, in the plate's own space: 0 from its
- * left to its right, 90 from its top down) the new grade travels across the plate behind a soft front `edge` of its
- * extent wide; without it the whole plate changes at once. Keys follow each other: one change of the grade at a time.
- *
- *   gradeTo('sky', { at: 2, to: { lightness: 0.6, tint: ['deep.navy', 0.4] }, sweep: 0 })
- */
-export function gradeTo(
-  id: string,
-  opts: { at: number; to: GradeInput; dur?: number; sweep?: number; edge?: number; profile?: Exclude<MoveProfile, 'settle'>; ramp?: number; sound?: string | false },
-): GradeToKey {
-  const w = `gradeTo("${id}")`;
-  only(w, opts, ['at', 'to', 'dur', 'sweep', 'edge', 'profile', 'ramp', 'sound']);
-  let to;
-  try {
-    to = checkGrade(opts.to);
-  } catch (e) {
-    throw new IntentError(`${w}: to: ${(e as Error).message}`);
-  }
-  if (opts.edge !== undefined && opts.sweep === undefined) throw new IntentError(`${w}: edge is the front of a sweep; give sweep too, or leave edge out`);
-  const profile = profileOf(w, opts.profile, RAMPED, 'ease');
-  if (opts.ramp !== undefined && profile === 'steady') throw new IntentError(`${w}: ramp applies to the profiles ease, in and out`);
-  return {
-    kind: 'gradeTo',
-    target: target(w, id),
-    at: num(w, 'at', opts.at, MIN_T, MAX_T),
-    dur: num(w, 'dur', opts.dur ?? GRADE_TO_DEFAULTS.dur, 0.05, 600),
-    profile,
-    ramp: num(w, 'ramp', opts.ramp ?? DEFAULT_RAMP, 0.02, 0.5),
-    to,
-    sweep: opts.sweep === undefined ? null : num(w, 'sweep', opts.sweep, -3600, 3600),
-    edge: num(w, 'edge', opts.edge ?? GRADE_TO_DEFAULTS.edge, 0.02, 1),
-    ...voiced(w, opts),
-  };
-}
-
 /**
  * Change the background of the shot at a moment, while everything in it goes
  * on: one sky turns into another. `inner` and `outer` are the colours of its
@@ -1976,17 +1870,16 @@ export function backgroundTo(opts: {
   radius?: number;
   atmosphere?: string;
   vignette?: number;
-  vignetteColor?: string;
   profile?: Exclude<MoveProfile, 'settle'>;
   ramp?: number;
 }): BackgroundToKey {
   const w = 'backgroundTo';
-  only(w, opts, ['at', 'dur', 'inner', 'outer', 'center', 'radius', 'atmosphere', 'vignette', 'vignetteColor', 'profile', 'ramp']);
-  const given = (['inner', 'outer', 'center', 'radius', 'atmosphere', 'vignette', 'vignetteColor'] as const).filter((name) => opts[name] !== undefined);
-  if (given.length === 0) throw new IntentError(`${w}: give what changes: inner, outer, center, radius, atmosphere, vignette or vignetteColor`);
+  only(w, opts, ['at', 'dur', 'inner', 'outer', 'center', 'radius', 'atmosphere', 'vignette', 'profile', 'ramp']);
+  const given = (['inner', 'outer', 'center', 'radius', 'atmosphere', 'vignette'] as const).filter((name) => opts[name] !== undefined);
+  if (given.length === 0) throw new IntentError(`${w}: give what changes: inner, outer, center, radius, atmosphere or vignette`);
   const profile = profileOf(w, opts.profile, RAMPED, 'ease');
   if (opts.ramp !== undefined && profile === 'steady') throw new IntentError(`${w}: ramp applies to the profiles ease, in and out`);
-  const ref = (name: 'inner' | 'outer' | 'atmosphere' | 'vignetteColor'): string => {
+  const ref = (name: 'inner' | 'outer' | 'atmosphere'): string => {
     const value = opts[name];
     if (typeof value !== 'string' || !/^[a-z]+\.\S+$/.test(value)) {
       throw new IntentError(`${w}: ${name} must be a palette reference "role.name" such as "deep.night", got ${JSON.stringify(value)}. Raw colour values are not accepted in scenes`);
@@ -2005,7 +1898,6 @@ export function backgroundTo(opts: {
     ...(opts.radius === undefined ? {} : { radius: num(w, 'radius', opts.radius, 0.05, 5) }),
     ...(opts.atmosphere === undefined ? {} : { atmosphere: ref('atmosphere') }),
     ...(opts.vignette === undefined ? {} : { vignette: num(w, 'vignette', opts.vignette, 0, 1) }),
-    ...(opts.vignetteColor === undefined ? {} : { vignetteColor: ref('vignetteColor') }),
     profile,
     ramp: num(w, 'ramp', opts.ramp ?? DEFAULT_RAMP, 0.02, 0.5),
   };

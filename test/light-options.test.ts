@@ -78,9 +78,9 @@ test('lift: a glowing shape draws that share of the lift of the background; 0 ke
   for (const [x, y] of [[0, 0], [62, 0], [70, 0], [100, 40]] as const) assert.equal(far(none(x, y), whole(x, y)), 0, `at ${x}, ${y} inside the shell`);
 });
 
-test('highlight: false keeps the crescents of the glossy light and leaves out the stroke that would cut across a shape', async () => {
-  const lit = await raw(make([region({ id: 'coast', points: bays(), smooth: 0.3, fill: 'mid.jade', lit: 'gloss' })]));
-  const plain = await raw(make([region({ id: 'coast', points: bays(), smooth: 0.3, fill: 'mid.jade', lit: 'gloss', highlight: false })]));
+test('highlight: false keeps the crescents of the light and leaves out the stroke that would cut across a shape', async () => {
+  const lit = await raw(make([region({ id: 'coast', points: bays(), smooth: 0.3, fill: 'mid.jade' })]));
+  const plain = await raw(make([region({ id: 'coast', points: bays(), smooth: 0.3, fill: 'mid.jade', highlight: false })]));
   const unlit = await raw(make([region({ id: 'coast', points: bays(), smooth: 0.3, fill: 'mid.jade', lit: false })]));
   let gone = 0;
   let darker = 0;
@@ -111,8 +111,5 @@ test('lift and highlight are refused where they mean nothing, and are opt-in', a
   // Given at their defaults, they draw the pixels of a shape that leaves them out.
   assert.equal(await hash(make(core({ lift: 1 }))), await hash(make(core())));
   const coast = (extra: object): LayerSpec['nodes'] => [region({ id: 'coast', points: bays(), smooth: 0.3, fill: 'mid.jade', ...extra })];
-  // The glossy light draws its highlight unless told not to, the cel light only when asked.
-  assert.equal(await hash(make(coast({ lit: 'gloss', highlight: true }))), await hash(make(coast({ lit: 'gloss' }))));
-  assert.equal(await hash(make(coast({ highlight: false }))), await hash(make(coast({}))));
-  assert.notEqual(await hash(make(coast({ highlight: true }))), await hash(make(coast({}))));
+  assert.equal(await hash(make(coast({ highlight: true }))), await hash(make(coast({}))));
 });
