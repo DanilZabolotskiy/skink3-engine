@@ -34,16 +34,19 @@ export interface MouthForm {
 
 const form = (w: number, lift: number, up: number, down: number, full: number, teeth = 0, lower = 0, tongue = 0): MouthForm => ({ w, lift, up, down, full, teeth, lower, tongue });
 
-/** The named forms. A closed mouth and a frown are a line: their lips lie a line's width apart. */
+/**
+ * The named forms. A mouth is small at rest and opens into shapes clear at a glance. A closed mouth and a frown are a
+ * line: their lips lie a line's width apart.
+ */
 export const MOUTH_FORMS: Readonly<Record<MouthShape, MouthForm>> = {
-  closed: form(14, 0, 2.2, 2.2, 0.3),
-  small: form(10, 1, 3, 7, 0.9, 0, 0, 0.25),
-  wide: form(19, 0, 6, 21, 0.75, 0.2, 0, 0.32),
-  O: form(9.5, 0, 11, 12, 1, 0, 0, 0.22),
-  smile: form(22, 8, 1.5, 17, 0.8, 0.28, 0, 0.3),
-  frown: form(16, -7, 2.2, 2.2, 0.35),
-  grimace: form(24, -1, 8, 8, 0.32, 0.47, 0.42),
-  shout: form(21, -2, 12, 26, 0.7, 0.17, 0, 0.36),
+  closed: form(10, 0, 2.4, 2.4, 0.3),
+  small: form(8, 1, 3, 6, 0.9, 0, 0, 0.25),
+  wide: form(16, 0, 6, 18, 0.75, 0.2, 0, 0.32),
+  O: form(7.5, 0, 8.5, 9.5, 1, 0, 0, 0.22),
+  smile: form(17, 7, 1.5, 13, 0.8, 0.3, 0, 0.3),
+  frown: form(11, -6, 2.4, 2.4, 0.35),
+  grimace: form(20, -1, 7.5, 7.5, 0.3, 0.45, 0.4),
+  shout: form(17, -2, 10, 21, 0.7, 0.17, 0, 0.36),
 };
 
 /** Points along each lip between the corners: the outline has twice as many. */

@@ -23,13 +23,13 @@ export interface Envelope {
 
 /** The open forms a talking mouth takes, one per syllable, in units of a head of radius 100. */
 export const TALK_FORMS: Readonly<Record<'ah' | 'oh' | 'ee', MouthForm>> = {
-  ah: { w: 19, lift: 0, up: 6, down: 19, full: 0.8, teeth: 0.2, lower: 0, tongue: 0.3 },
-  oh: { w: 12, lift: 0, up: 12, down: 15, full: 1, teeth: 0, lower: 0, tongue: 0.2 },
-  ee: { w: 22, lift: 1, up: 5, down: 11, full: 0.55, teeth: 0.32, lower: 0.25, tongue: 0 },
+  ah: { w: 15, lift: 0, up: 5, down: 15, full: 0.8, teeth: 0.2, lower: 0, tongue: 0.3 },
+  oh: { w: 9.5, lift: 0, up: 9.5, down: 12, full: 1, teeth: 0, lower: 0, tongue: 0.2 },
+  ee: { w: 17, lift: 1, up: 4, down: 9, full: 0.55, teeth: 0.32, lower: 0.25, tongue: 0 },
 };
 
 /** The area of the opening at the loudest, in units of a head of radius 100: every open form is brought to it. */
-export const TALK_AREA = 800;
+export const TALK_AREA = 520;
 /** The fewest frames between two turns of the opening (shut to open, open to shut): about seven a second at most. */
 export const MIN_TURN = 5;
 /** The loudness at and below which the mouth is shut (talk's floor when none is given). */

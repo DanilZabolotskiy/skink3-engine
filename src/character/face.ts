@@ -2,34 +2,44 @@
 // one group that a scene puts on any head: a circle, a blob, the head of a figure. Everything is placed and sized by
 // the radius of that head, so one face fits a head of any size. The brows and the mouth are regions whose outlines
 // are worked out from a few numbers (mouth.ts, expressions.ts), so an expression and a voice (talk.ts) change them
-// point for point; the eyes are the engine's eyes, which blink together because they share the face as parent; the
-// marks (emanata.ts) wait hidden until they are called. The colours are the scene's.
+// point for point. The eyes are toon eyes, regions too (toon.ts), which expressions, blinks and looks draw anew
+// (lids.ts), or the engine's eyes, which blink together because they share the face as parent. The creases of strain
+// and the marks (emanata.ts) wait hidden until they are called. The colours are the scene's.
 
 import type { Vec2 } from '../core/math.ts';
 import type { ColorRef } from '../look/palette.ts';
 import { checkKeys, eye, fail, group, num, region, SceneError, vec } from '../scene/build.ts';
 import type { GroupNode, SceneNode } from '../scene/types.ts';
 import { markNodes, type Marks } from './emanata.ts';
-import { browPoints, EXPRESSIONS, expressionSpec, mouthFormOf, type ExpressionSpec } from './expressions.ts';
+import { browPoints, creaseOutline, EXPRESSIONS, expressionSpec, eyeStates, mouthFormOf, type ExpressionSpec } from './expressions.ts';
+import { planEyes } from './lids.ts';
 import { mouthParts, planMouth, type MouthPlace } from './mouth.ts';
+import { eyeParts, TOON_DESIGNS, TOON_EYES, type EyePart, type ToonDesign, type ToonEye } from './toon.ts';
 
-/** The kinds of eyes a face can have: the engine's eye with a pupil, an ink dot, a big eye with an iris and glints. */
-export const EYE_KINDS = ['round', 'dot', 'big'] as const;
+/**
+ * The kinds of eyes a face can have: toon eyes (oval, almond, egg: toon.ts), or the engine's eye with a pupil (round),
+ * an ink dot, a big eye with an iris and glints.
+ */
+export const EYE_KINDS = ['oval', 'almond', 'egg', 'round', 'dot', 'big'] as const;
 export type EyeKind = (typeof EYE_KINDS)[number];
 
 /**
- * Where the parts of a face sit, in units of a head of radius 100, by the kind of its eyes: the radius of an eye, how
- * far each eye is from the middle, how far the eyes are below it (above 0: below), the gap from the top of an eye to
- * its brow. The size of a brow is BROW_SIZE (expressions.ts).
+ * Where the parts of a face sit, in units of a head of radius 100, by the kind of its eyes: the radius of an eye (of a
+ * toon eye, about half its height), how far each eye is from the middle, how far the eyes are below it (above 0:
+ * below), the gap from the top of an eye to its brow, how far the middle of the mouth is below the middle of the face.
+ * The size of a brow is BROW_SIZE (expressions.ts).
  */
-export const FACE_LAYOUT: Readonly<Record<EyeKind, { eye: number; apart: number; eyeY: number; browGap: number }>> = {
-  round: { eye: 15, apart: 33, eyeY: -6, browGap: 12 },
-  dot: { eye: 7.5, apart: 30, eyeY: -4, browGap: 15 },
-  big: { eye: 23, apart: 38, eyeY: -2, browGap: 11 },
+export const FACE_LAYOUT: Readonly<Record<EyeKind, { eye: number; apart: number; eyeY: number; browGap: number; mouth: number }>> = {
+  oval: { eye: 17, apart: 34, eyeY: -2, browGap: 12, mouth: 40 },
+  almond: { eye: 14.5, apart: 35, eyeY: -2, browGap: 14, mouth: 40 },
+  egg: { eye: 17.5, apart: 33, eyeY: -3, browGap: 11, mouth: 40 },
+  round: { eye: 15, apart: 33, eyeY: -6, browGap: 12, mouth: 44 },
+  dot: { eye: 7.5, apart: 30, eyeY: -4, browGap: 15, mouth: 44 },
+  big: { eye: 23, apart: 38, eyeY: -2, browGap: 11, mouth: 44 },
 };
 
-/** How far the middle of the mouth is below the middle of the face, in units of a head of radius 100. */
-export const MOUTH_Y = 44;
+/** The way to the light that the glints of toon eyes face, on the stage: up and to the left. */
+export const TOON_LIGHT: Vec2 = [-0.6, -0.8];
 
 export interface FaceOptions {
   /** The id of the face's group; its parts are `<id>-brow-l`, `<id>-eye-l`, `<id>-mouth` and so on. */
@@ -38,13 +48,13 @@ export interface FaceOptions {
   r: number;
   /** The colour of the brows, the mouth, the pupils and the rims. */
   ink: ColorRef;
-  /** The colour of the whites, the teeth and the glints. Needed by round and big eyes; without it the mouth has no teeth. */
+  /** The colour of the whites, the teeth and the glints. Needed by all eyes but dot; without it the mouth has no teeth. */
   white?: ColorRef;
   /** The kind of eyes (round). */
   eyes?: EyeKind;
-  /** Big eyes: the colour of the iris. */
+  /** The colour of the iris of almond and big eyes (which need it), and of the shine low in an oval eye (none without it). */
   iris?: ColorRef;
-  /** A ring of ink round each white (round and big eyes). Left out: none. */
+  /** A ring of ink round each white of round and big eyes. Left out: none. Toon eyes have the rim of their design. */
   rim?: boolean;
   /** The colour of the inside of the mouth. Left out: the ink. */
   mouth?: ColorRef;
@@ -56,9 +66,9 @@ export interface FaceOptions {
   expressions?: Readonly<Record<string, ExpressionSpec>>;
   /** The middle of the face on the head, in the head's units ([0, 0]): moved aside, the face looks turned that way. */
   at?: Vec2;
-  /** A node the eyes look at. */
+  /** A node the engine's eyes look at (toon eyes look where look() turns them). */
   lookAt?: string;
-  /** The eyes blink now and then (true). */
+  /** The engine's eyes blink now and then (true). Toon eyes blink when told: blink(face, { at }) or blink(face, { from, to }). */
   blink?: boolean;
   /** The marks of a feeling it can show (emote): each is made only when it is given its colour. */
   blush?: ColorRef;
@@ -100,6 +110,19 @@ export interface Face {
   readonly expressions: Readonly<Record<string, ExpressionSpec>>;
   /** The marks it can show, with what emote() needs of each. */
   readonly marks: Marks;
+  /** The creases of strain between the brows, [left, right]: shown by an expression with creases, hidden by others. */
+  readonly creases: readonly [string, string];
+  /** Toon eyes, as blink(), look() and expression() draw them; null for the engine's eyes. */
+  readonly toon: ToonEyes | null;
+}
+
+/** What a face's toon eyes are: their design, units of the stage per unit of it, the light, the ids of each eye's parts. */
+export interface ToonEyes {
+  readonly kind: ToonEye;
+  readonly design: ToonDesign;
+  readonly k: number;
+  readonly light: Vec2;
+  readonly parts: readonly [Partial<Record<EyePart, string>>, Partial<Record<EyePart, string>>];
 }
 
 /**
@@ -116,11 +139,15 @@ export function face(o: FaceOptions): Face {
   const r = num(where, 'r', o.r, 4, 4000);
   const kind = o.eyes ?? 'round';
   if (!EYE_KINDS.includes(kind)) fail(where, `eyes must be one of ${EYE_KINDS.join(', ')}; got ${JSON.stringify(kind)}`);
+  const toon = (TOON_EYES as readonly string[]).includes(kind) ? TOON_DESIGNS[kind as ToonEye] : null;
   if (kind !== 'dot' && o.white === undefined) fail(where, `${kind} eyes need white: the colour of the whites, a palette key`);
-  if (kind === 'big' && o.iris === undefined) fail(where, 'big eyes need iris: the colour of the iris, a palette key');
-  if (kind !== 'big' && o.iris !== undefined) fail(where, 'iris is the colour of a big eye; give eyes: "big", or leave iris out');
+  if ((kind === 'big' || kind === 'almond') && o.iris === undefined) fail(where, `${kind} eyes need iris: the colour of the iris, a palette key`);
+  if (kind !== 'big' && kind !== 'almond' && kind !== 'oval' && o.iris !== undefined) fail(where, `iris is the colour of an almond, oval or big eye; ${kind} eyes have none: leave iris out`);
   if (o.rim !== undefined && typeof o.rim !== 'boolean') fail(where, 'rim must be true or false');
   if (kind === 'dot' && o.rim) fail(where, 'a dot eye is all ink already: leave rim out');
+  if (toon && o.rim !== undefined) fail(where, `${kind} eyes have the rim of their design: leave rim out`);
+  if (toon && o.lookAt !== undefined) fail(where, `${kind} eyes look where look(face, { at, to }) turns them: leave lookAt out`);
+  if (toon && o.blink !== undefined) fail(where, `${kind} eyes blink when told, with blink(face, { at }) or blink(face, { from, to }): leave the option blink out`);
   const at = o.at === undefined ? ([0, 0] as Vec2) : vec(where, 'at', o.at);
   if (Math.hypot(at[0], at[1]) > 0.6 * r) fail(where, `at moves the face ${Math.hypot(at[0], at[1]).toFixed(0)} units off the middle of the head; at most 0.6 r (${(0.6 * r).toFixed(0)})`);
   const expressions: Record<string, ExpressionSpec> = { ...EXPRESSIONS };
@@ -144,11 +171,11 @@ export function face(o: FaceOptions): Face {
     [eyeAt[1][0], browY],
   ];
   const eyeR = lay.eye * k;
-  const ids = { browL: `${o.id}-brow-l`, browR: `${o.id}-brow-r`, eyeL: `${o.id}-eye-l`, eyeR: `${o.id}-eye-r`, mouth: `${o.id}-mouth` };
+  const ids = { browL: `${o.id}-brow-l`, browR: `${o.id}-brow-r`, eyeL: `${o.id}-eye-l`, eyeR: `${o.id}-eye-r`, mouth: `${o.id}-mouth`, creaseL: `${o.id}-crease-l`, creaseR: `${o.id}-crease-r` };
   const mouth: Mouth = {
     id: ids.mouth,
     scale: k,
-    at: [at[0], at[1] + MOUTH_Y * k],
+    at: [at[0], at[1] + lay.mouth * k],
     teeth: o.white !== undefined ? `${o.id}-teeth` : null,
     lowerTeeth: o.white !== undefined ? `${o.id}-teeth-low` : null,
     tongue: o.tongue !== undefined ? `${o.id}-tongue` : null,
@@ -173,6 +200,39 @@ export function face(o: FaceOptions): Face {
       open: typeof lids === 'number' ? lids : lids[side]!,
       ...(wide === 1 ? {} : { scale: wide }),
     });
+  // A toon eye: a group at its place, of regions in the state of the first expression; the iris and its glints are cut
+  // by the white, so that the lids, which draw the white, hide them.
+  const toonParts: [Partial<Record<EyePart, string>>, Partial<Record<EyePart, string>>] = [{}, {}];
+  const toonEye = (id: string, side: 0 | 1): SceneNode => {
+    const pts = eyeParts(toon!, eyeStates(start)[side], k, side, TOON_LIGHT);
+    const named = toonParts[side];
+    const part = (p: EyePart, fill: ColorRef, more: { clipTo?: string; children?: SceneNode[] } = {}): SceneNode[] => {
+      const points = pts[p];
+      if (points === null) return [];
+      named[p] = `${id}-${p}`;
+      return [region({ id: named[p], points, fill, lit: false, ...more })];
+    };
+    const white = `${id}-white`;
+    const inIris = [
+      ...(o.iris !== undefined ? part('shine', o.iris, { clipTo: white }) : []),
+      ...part('pupil', o.ink, { clipTo: white }),
+      ...part('glint', o.white!, { clipTo: white }),
+      ...part('spark', o.white!, { clipTo: white }),
+    ];
+    return group({
+      id,
+      at: eyeAt[side],
+      children: [
+        ...part('rim', o.ink),
+        ...part('white', o.white!),
+        ...part('iris', toon!.irisFill === 'iris' ? o.iris! : o.ink, { clipTo: white, children: inIris }),
+        ...part('lid', o.ink),
+        ...part('lash', o.ink),
+        ...part('lower', o.ink),
+      ],
+    });
+  };
+  const creaseTop = (side: -1 | 1): Vec2 => [at[0] + side * 0.3 * lay.apart * k, browY + 3 * k];
   const parts = mouthParts(mouth, mouthFormOf(start));
   const inside: SceneNode[] = [];
   if (mouth.tongue) inside.push(region({ id: mouth.tongue, points: parts.tongue, fill: o.tongue!, lit: false, clipTo: ids.mouth }));
@@ -187,10 +247,12 @@ export function face(o: FaceOptions): Face {
       id: o.id,
       children: [
         ...marks.behind,
-        eyeOf(ids.eyeL, 0),
-        eyeOf(ids.eyeR, 1),
+        toon ? toonEye(ids.eyeL, 0) : eyeOf(ids.eyeL, 0),
+        toon ? toonEye(ids.eyeR, 1) : eyeOf(ids.eyeR, 1),
         region({ id: ids.browL, points: browL, fill: o.ink, lit: false }),
         region({ id: ids.browR, points: browR, fill: o.ink, lit: false }),
+        region({ id: ids.creaseL, points: creaseOutline(-1, k, creaseTop(-1)), fill: o.ink, lit: false, opacity: start.creases ? 1 : 0 }),
+        region({ id: ids.creaseR, points: creaseOutline(1, k, creaseTop(1)), fill: o.ink, lit: false, opacity: start.creases ? 1 : 0 }),
         region({ id: ids.mouth, points: parts.mouth, fill: o.mouth ?? o.ink, lit: false, children: inside }),
         ...marks.front,
       ],
@@ -199,5 +261,23 @@ export function face(o: FaceOptions): Face {
     if (e instanceof SceneError) fail(where, e.message);
     throw e;
   }
-  return { id: o.id, node, r, eyes: kind, mouth, brows: [ids.browL, ids.browR], browAt, eyeIds: [ids.eyeL, ids.eyeR], eyeAt, eyeR, wide, expressions, marks: marks.marks };
+  const made: Face = {
+    id: o.id,
+    node,
+    r,
+    eyes: kind,
+    mouth,
+    brows: [ids.browL, ids.browR],
+    browAt,
+    eyeIds: [ids.eyeL, ids.eyeR],
+    eyeAt,
+    eyeR,
+    wide,
+    expressions,
+    marks: marks.marks,
+    creases: [ids.creaseL, ids.creaseR],
+    toon: toon ? { kind: kind as ToonEye, design: toon, k, light: TOON_LIGHT, parts: toonParts } : null,
+  };
+  if (toon) planEyes(made, eyeStates(start));
+  return made;
 }

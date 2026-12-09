@@ -67,7 +67,7 @@ const refuses = (f: () => unknown, re: RegExp): void => assert.throws(f, (e: unk
 test('face: brows, eyes and a mouth in one group, placed and sized by the radius of the head', () => {
   const f = face({ id: 'hero', r: 100, ...COLOURS, tongue: 'mid.rose' });
   assert.equal(f.node.type, 'group');
-  assert.deepEqual(ids(f.node).sort(), ['hero', 'hero-brow-l', 'hero-brow-r', 'hero-eye-l', 'hero-eye-r', 'hero-mouth', 'hero-teeth', 'hero-teeth-low', 'hero-tongue'].sort());
+  assert.deepEqual(ids(f.node).sort(), ['hero', 'hero-brow-l', 'hero-brow-r', 'hero-crease-l', 'hero-crease-r', 'hero-eye-l', 'hero-eye-r', 'hero-mouth', 'hero-teeth', 'hero-teeth-low', 'hero-tongue'].sort());
   assert.deepEqual(f.brows, ['hero-brow-l', 'hero-brow-r']);
   assert.deepEqual(f.eyeIds, ['hero-eye-l', 'hero-eye-r']);
   assert.equal(f.mouth.id, 'hero-mouth');
@@ -84,7 +84,7 @@ test('face: brows, eyes and a mouth in one group, placed and sized by the radius
   assert.deepEqual(turned.mouth.at, [f.mouth.at[0] + 20, f.mouth.at[1] + 5]);
   // Without a white there are no teeth; without a tongue colour, no tongue. Only the marks given a colour are made.
   const plain = face({ id: 'p', r: 60, ink: 'deep.ink', eyes: 'dot' });
-  assert.deepEqual(ids(plain.node).sort(), ['p', 'p-brow-l', 'p-brow-r', 'p-eye-l', 'p-eye-r', 'p-mouth'].sort());
+  assert.deepEqual(ids(plain.node).sort(), ['p', 'p-brow-l', 'p-brow-r', 'p-crease-l', 'p-crease-r', 'p-eye-l', 'p-eye-r', 'p-mouth'].sort());
   assert.deepEqual(plain.marks, {});
   const marked = face({ id: 'm', r: 60, ...COLOURS, ...MARK_COLOURS });
   assert.deepEqual(Object.keys(marked.marks).sort(), [...MARKS].sort());
@@ -109,10 +109,10 @@ test('face: three kinds of eyes: the engine eye, an ink dot, a big eye with an i
 test('face: what it refuses', () => {
   refuses(() => face({ id: '1x', r: 100, ...COLOURS }), /id must be a string of letters/);
   refuses(() => face({ id: 'f', r: 2, ...COLOURS }), /r must be a number in 4\.\.4000/);
-  refuses(() => face({ id: 'f', r: 100, ...COLOURS, eyes: 'square' as never }), /eyes must be one of round, dot, big/);
+  refuses(() => face({ id: 'f', r: 100, ...COLOURS, eyes: 'square' as never }), /eyes must be one of oval, almond, egg, round, dot, big/);
   refuses(() => face({ id: 'f', r: 100, ink: 'deep.ink' }), /round eyes need white/);
   refuses(() => face({ id: 'f', r: 100, ...COLOURS, eyes: 'big' }), /big eyes need iris/);
-  refuses(() => face({ id: 'f', r: 100, ...COLOURS, iris: 'mid.ocean' }), /iris is the colour of a big eye/);
+  refuses(() => face({ id: 'f', r: 100, ...COLOURS, iris: 'mid.ocean' }), /iris is the colour of an almond, oval or big eye/);
   refuses(() => face({ id: 'f', r: 100, ink: 'deep.ink', eyes: 'dot', rim: true }), /a dot eye is all ink already/);
   refuses(() => face({ id: 'f', r: 100, ...COLOURS, at: [70, 0] }), /at most 0\.6 r/);
   refuses(() => face({ id: 'f', r: 100, ...COLOURS, expression: 'bored' }), /expression "bored" is not one it knows/);
@@ -145,7 +145,7 @@ test('face: every form of the mouth, and every form between two of them, is a re
   for (const s of MOUTH_SHAPES) region({ id: 'm', points: mouthParts(place, MOUTH_FORMS[s]).mouth, fill: 'deep.ink' });
   for (const spec of Object.values(EXPRESSIONS)) for (const b of browPoints({ r: 100, eyes: 'round', browAt: [[-33, -33], [33, -33]] }, spec)) region({ id: 'b', points: b, fill: 'deep.ink' });
   // An open mouth is open, a closed one a line; a smile turns its corners up, a frown down.
-  assert.ok(outlineArea(mouthParts(place, MOUTH_FORMS.shout).mouth) > 10 * outlineArea(mouthParts(place, MOUTH_FORMS.closed).mouth));
+  assert.ok(outlineArea(mouthParts(place, MOUTH_FORMS.shout).mouth) > 8 * outlineArea(mouthParts(place, MOUTH_FORMS.closed).mouth));
   const corner = (s: 'smile' | 'frown'): number => mouthParts({ scale: 1, at: [0, 0] }, MOUTH_FORMS[s]).mouth[0]![1];
   assert.ok(corner('smile') < -5 && corner('frown') > 5);
 });
@@ -192,8 +192,8 @@ test('expression: the brows and the mouth change at once, on the first frame at 
   assert.equal(outline(c, bake, 61, 'f-brow-r'), node(want, 'f-brow-r'));
   // The eyes are wide within a few frames of it: their size and their lids.
   const eyeAt = (frame: number) => drawn(c, bake, frame, 'f-eye-l')!;
-  assert.ok(Math.abs(eyeAt(64).xf!.scale / eyeAt(0).xf!.scale - 1.18) < 1e-6);
-  assert.ok(Math.abs(eyeAt(125).open! - 0.72) < 1e-6);
+  assert.ok(Math.abs(eyeAt(64).xf!.scale / eyeAt(0).xf!.scale - EXPRESSIONS.surprised!.wide!) < 1e-6);
+  assert.ok(Math.abs(eyeAt(125).open! - (EXPRESSIONS.angry!.eyes as number)) < 1e-6);
   // No jump, no abrupt start or stop: a switch is a drawing that changes.
   const findings = reviewMotion(c, bake).report.findings.filter((x) => x.subject.startsWith('f-'));
   assert.deepEqual(findings.map((x) => `${x.kind} ${x.subject} ${x.channel} f${x.from}`), []);
@@ -203,8 +203,8 @@ test('expression: a face may leave its mouth out of a switch, add expressions an
   const f = face({ id: 'f', r: 100, ...COLOURS, expressions: { smug: { brows: [{ lift: 0, tilt: 8, arch: 2 }, { lift: 6, tilt: -4, arch: 6 }], eyes: 0.6, mouth: 'smile' } } });
   const keys = expression(f, 'smug', { at: 1 });
   const targets = (k: Key[]): string[] => [...new Set(k.map((x) => (x as { target: string }).target))].sort();
-  assert.deepEqual(targets(keys), ['f-brow-l', 'f-brow-r', 'f-eye-l', 'f-eye-r', 'f-mouth', 'f-teeth', 'f-teeth-low']);
-  assert.deepEqual(targets(expression(f, 'smug', { at: 1, mouth: false })), ['f-brow-l', 'f-brow-r', 'f-eye-l', 'f-eye-r']);
+  assert.deepEqual(targets(keys), ['f-brow-l', 'f-brow-r', 'f-crease-l', 'f-crease-r', 'f-eye-l', 'f-eye-r', 'f-mouth', 'f-teeth', 'f-teeth-low']);
+  assert.deepEqual(targets(expression(f, 'smug', { at: 1, mouth: false })), ['f-brow-l', 'f-brow-r', 'f-crease-l', 'f-crease-r', 'f-eye-l', 'f-eye-r']);
   // Every face knows the eight; the same switch, the same keys.
   assert.deepEqual(Object.keys(f.expressions).slice(0, 8), ['neutral', 'happy', 'sad', 'angry', 'surprised', 'scared', 'doubtful', 'shouting']);
   assert.deepEqual(expression(f, 'sad', { at: 2 }), expression(f, 'sad', { at: 2 }));

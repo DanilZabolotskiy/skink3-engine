@@ -7,7 +7,7 @@
 // --- Scene authoring -------------------------------------------------------
 export { shot, layer, circle, capsule, polygon, rect, blob, region, fillRings, relief, lens, globe, globeBlob, group, link, label, eye, emitter, stroke, text, intended, type LonLat } from './scene/build.ts';
 export { SceneError, CAMERA_DEFAULTS, PHYSICS_DEFAULTS, type ShapeOptions } from './scene/build.ts';
-export { moveTo, popIn, popOut, turnTo, scaleTo, fadeTo, bump, drawOn, pulse, openTo, blink, stagger } from './motion/intents.ts';
+export { moveTo, popIn, popOut, turnTo, scaleTo, fadeTo, bump, drawOn, pulse, openTo, stagger } from './motion/intents.ts';
 export { hop, travel, levelTo, squash, moveTimes, sfx, solidTo, cameraTo, zoomTo, countTo, bendTo, widthTo, riseTo, sunTo, hazeTo, fillTo, colorTo, backgroundTo, reshape } from './motion/intents.ts';
 export { drive, perspectiveTo, blurTo, focusTo, rateTo, cut, type Driven, type DriveSamples } from './motion/intents.ts';
 export { gradeTo } from './motion/intents.ts';
@@ -20,7 +20,9 @@ export { matchPoints, reachedAt } from './motion/match.ts';
 export { water, woods, trees, flecks, parcels, houses, logRoad, locator, inside, distTo, scatter, selectByCell, oval, smoothLine, patches } from './scene/map.ts';
 export { fabric, type Fabric, type FabricOptions } from './scene/fabric.ts';
 export { figure, pose, walk, grip, POSES, limb, mitten, shoe, reach, type Figure, type FigureIds, type PoseSpec, type ArmPose, type LegPose, type Build, type View, type Side, type Ink, type Mitten, type MittenPose, type Reach, type Bend } from './character/index.ts';
-export { face, type Face, type FaceOptions, type EyeKind, type Mouth } from './character/face.ts';
+export { face, type Face, type FaceOptions, type EyeKind, type Mouth, type ToonEyes } from './character/face.ts';
+export { blink, look } from './character/lids.ts';
+export { TOON_EYES, type ToonEye } from './character/toon.ts';
 export { expression, EXPRESSIONS, type ExpressionSpec, type BrowForm } from './character/expressions.ts';
 export { MOUTH_SHAPES, type MouthShape, type MouthForm } from './character/mouth.ts';
 export { talk, envelopeOf, type Envelope } from './character/talk.ts';
