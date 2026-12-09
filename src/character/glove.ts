@@ -57,8 +57,8 @@ const FRONT = 4;
 const SPINE = 4;
 
 const RT = 0.54; // the thumb's radius at the root of a closed hand
-const RO = 0.66; // a finger's radius in an open hand: cartoon-thick, its tip round
-const RTO = 0.7; // the thumb's
+const RO = 0.72; // a finger's radius in an open hand: cartoon-thick, its tip round
+const RTO = 0.74; // the thumb's
 
 /** The line between two fingers side by side (centrelines of as many points): from x0 on, `trim` short of their tips. */
 function divide(a: readonly P[], b: readonly P[], x0: number, trim: number): P[] {
@@ -147,16 +147,16 @@ const RELAXED = {
   thumb: [[0.55, 0.98], [1.45, 1.48], [2.25, 1.66]] as P[],
 };
 const OPEN = {
-  ring: [[2.3, -0.95], [3.35, -1.15], [4.2, -1.42]] as P[],
-  middle: [[2.4, 0], [3.6, 0.02], [4.55, 0.04]] as P[],
-  index: [[2.3, 0.95], [3.35, 1.15], [4.2, 1.42]] as P[],
-  thumb: [[0.5, 0.95], [1.35, 1.8], [1.95, 2.45]] as P[],
+  ring: [[2.3, -1.0], [3.35, -1.14], [4.15, -1.34]] as P[],
+  middle: [[2.4, 0], [3.6, 0.02], [4.5, 0.04]] as P[],
+  index: [[2.3, 1.0], [3.35, 1.14], [4.15, 1.34]] as P[],
+  thumb: [[0.5, 1.0], [1.4, 1.78], [2.05, 2.3]] as P[],
 };
 const WAVE = {
-  ring: [[2.3, -0.92], [3.4, -1.04], [4.25, -1.22]] as P[],
-  middle: [[2.4, 0], [3.65, 0], [4.6, 0.02]] as P[],
-  index: [[2.3, 0.92], [3.4, 1.04], [4.25, 1.22]] as P[],
-  thumb: [[0.5, 0.95], [1.3, 1.72], [1.75, 2.32]] as P[],
+  ring: [[2.3, -1.0], [3.4, -1.08], [4.2, -1.2]] as P[],
+  middle: [[2.4, 0], [3.65, 0], [4.55, 0.02]] as P[],
+  index: [[2.3, 1.0], [3.4, 1.08], [4.2, 1.2]] as P[],
+  thumb: [[0.5, 1.0], [1.3, 1.72], [1.75, 2.28]] as P[],
 };
 const FLAT = {
   ring: [[2.25, -0.9], [3.5, -0.92], [4.4, -0.92]] as P[],
@@ -165,8 +165,17 @@ const FLAT = {
   thumb: [[0.55, 0.98], [1.5, 1.5], [2.4, 1.7]] as P[],
 };
 const spread = (f: typeof RELAXED): Finger[] => [{ c: f.ring, r: RO }, { c: f.middle, r: RO }, { c: f.index, r: RO }, { c: f.thumb, r: RTO }];
-/** The creases between the three fingers of an open pose, from `x0` on, `trim` short of where they part. */
-const divides = (f: typeof RELAXED, x0: number, trim: number): P[][] => [divide(f.ring, f.middle, x0, trim), divide(f.middle, f.index, x0, trim)];
+/**
+ * The creases between the three fingers of an open pose, from `x0` on, up to `gap` short of the notch where their
+ * outlines part (past the middle of their tips, as far as their round tips still overlap).
+ */
+function divides(f: typeof RELAXED, x0: number, gap = 0.12): P[][] {
+  const crease = (a: readonly P[], b: readonly P[]): P[] => {
+    const d = Math.hypot(a[a.length - 1]![0] - b[b.length - 1]![0], a[a.length - 1]![1] - b[b.length - 1]![1]);
+    return divide(a, b, x0, gap - Math.sqrt(Math.max(0, RO * RO - (d * d) / 4)));
+  };
+  return [crease(f.ring, f.middle), crease(f.middle, f.index)];
+}
 // The thumb of a closed hand: its root joins the palm, the rest lies across the front or stands out of it.
 const THUMB_ROOT: Finger = { c: [[0.35, 0.85], [1, 1.32]], r: RT };
 const THUMB_ACROSS: Finger = { c: [[0.7, 1.32], [1.3, 1.12], [1.52, 0.3], [1.52, -0.75]], r: 0.53, tip: 0.8 };
@@ -192,16 +201,16 @@ const DESIGNS: Record<HandPose, Design> = {
   relaxed: {
     palm: [2.4, 1.38, 0.25],
     fingers: spread(RELAXED),
-    lines: divides(RELAXED, 2.55, 0.2),
+    lines: divides(RELAXED, 2.55),
     front: [],
     hold: 2.4,
   },
-  open: { palm: [2.5, 1.48, 0.25], fingers: spread(OPEN), lines: [crease(OPEN.thumb), ...divides(OPEN, 2.6, 0.75)], front: [], hold: 2.5 },
-  wave: { palm: [2.5, 1.48, 0.25], fingers: spread(WAVE), lines: [[[0.9, 0.55], [1.5, 0.1], [2, -0.55]], ...divides(WAVE, 2.6, 0.3)], front: [], hold: 2.5 },
+  open: { palm: [2.5, 1.55, 0.25], fingers: spread(OPEN), lines: [crease(OPEN.thumb), ...divides(OPEN, 2.9)], front: [], hold: 2.5 },
+  wave: { palm: [2.5, 1.55, 0.25], fingers: spread(WAVE), lines: [[[0.9, 0.55], [1.5, 0.1], [2, -0.55]], ...divides(WAVE, 2.9)], front: [], hold: 2.5 },
   flat: {
     palm: [2.45, 1.4, 0.25],
     fingers: spread(FLAT),
-    lines: divides(FLAT, 2.6, 0.2),
+    lines: divides(FLAT, 2.6),
     front: [],
     hold: 2.5,
   },
