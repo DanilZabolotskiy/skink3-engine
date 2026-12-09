@@ -1,4 +1,5 @@
-// A mitten: a hand without fingers. A palm, the mass of the hand and its fingers in one, and a thumb apart from it,
+// A mitten: a hand without fingers, the other kind of hand beside the glove (glove.ts). A palm, the mass of the hand
+// and its fingers in one, and a thumb apart from it,
 // a short curved stroke with round ends. Each pose is drawn as an outline of the same points, so a pose swaps for
 // another on a frame, or turns into it point for point; its width at the wrist is the forearm's, so the hand grows
 // out of the arm. The palm and the thumb are two nodes at the same place: what the hand holds is drawn between them,
@@ -12,10 +13,15 @@ import { checkKeys, fail, num, region, stroke } from '../scene/build.ts';
 import type { ShapeNode, StrokeNode } from '../scene/types.ts';
 import type { Ink } from './limb.ts';
 
-/** The poses of a mitten. */
-export const MITTEN_POSES = ['relaxed', 'open', 'fist', 'grip', 'point', 'flat'] as const;
+/** The poses of a hand, a glove's and a mitten's alike. */
+export const HAND_POSES = ['relaxed', 'open', 'fist', 'grip', 'point', 'flat', 'wave', 'thumbsup'] as const;
 
-export type MittenPose = (typeof MITTEN_POSES)[number];
+export type HandPose = (typeof HAND_POSES)[number];
+
+/** The poses of a mitten: those of every hand. */
+export const MITTEN_POSES = HAND_POSES;
+
+export type MittenPose = HandPose;
 
 /** The width of the wrist of a mitten that is given none, a share of its length. */
 export const WRIST = 0.56;
@@ -31,7 +37,8 @@ export const THUMB_WIDTH = 0.5;
  * - relaxed: as a hand hangs, a little cupped, the fingers curling toward the palm and the thumb loose beside them;
  * - open: spread, the thumb out at an angle; flat: straight, the thumb along it;
  * - fist: a round lump, the thumb across its front; grip: a fist a little open round what it holds;
- * - point: closed below, its back drawn out to a blunt tip, the thumb tucked.
+ * - point: closed below, its back drawn out to a blunt tip, the thumb tucked;
+ * - wave: open, the thumb a little out; thumbsup: a fist, the thumb standing out from it.
  */
 const SHAPES: Record<MittenPose, { palm: readonly Vec2[]; thumb: readonly [Vec2, Vec2, Vec2]; hold: number }> = {
   relaxed: {
@@ -63,6 +70,16 @@ const SHAPES: Record<MittenPose, { palm: readonly Vec2[]; thumb: readonly [Vec2,
     palm: [[-0.06, -1], [0.2, -1.24], [0.44, -1.32], [0.68, -1.14], [0.9, -0.98], [1.06, -0.68], [1.04, -0.06], [0.86, 0.12], [0.62, 0.62], [0.4, 1.14], [0.15, 1.14], [-0.06, 1]],
     thumb: [[0.22, 1.02], [0.4, 0.88], [0.54, 0.52]],
     hold: 0.45,
+  },
+  wave: {
+    palm: [[-0.06, -1], [0.24, -1.2], [0.54, -1.4], [0.82, -1.36], [0.98, -1], [1.04, -0.18], [0.98, 0.56], [0.84, 1.02], [0.62, 1.18], [0.4, 1.16], [0.16, 1.08], [-0.06, 1]],
+    thumb: [[0.18, 1], [0.3, 1.56], [0.4, 1.98]],
+    hold: 0.5,
+  },
+  thumbsup: {
+    palm: [[-0.06, -1], [0.14, -1.26], [0.34, -1.46], [0.52, -1.38], [0.63, -1.02], [0.67, -0.3], [0.65, 0.42], [0.57, 0.96], [0.43, 1.22], [0.28, 1.26], [0.12, 1.16], [-0.06, 1]],
+    thumb: [[0.2, 1.04], [0.25, 1.62], [0.28, 2.12]],
+    hold: 0.32,
   },
 };
 
@@ -99,10 +116,10 @@ export interface Mitten {
  * A hand without fingers: a palm and a thumb, `size` units long from the wrist
  * (its place) along its own x, `wrist` wide where it meets the forearm (WRIST of
  * its length). `side` is the side of its x the thumb is on: 1 its +y, -1 its -y.
- * Poses (MITTEN_POSES): 'relaxed' (a little cupped, the thumb loose), 'open'
+ * Poses (HAND_POSES): 'relaxed' (a little cupped, the thumb loose), 'open'
  * (spread, the thumb out), 'flat', 'fist' (a round lump, the thumb across it),
- * 'grip' (a fist round what it holds, the thumb over it) and 'point' (drawn out
- * to a blunt point). The palm and the thumb are two nodes with the same place
+ * 'grip' (a fist round what it holds, the thumb over it), 'point' (drawn out
+ * to a blunt point), 'wave' and 'thumbsup'. The palm and the thumb are two nodes with the same place
  * and turn: list the palm, then what the hand holds, then the thumb, and move
  * both alike. `to` gives the keys of a change of pose.
  *
@@ -126,7 +143,7 @@ export function mitten(o: {
   const size = num(where, 'size', o.size, 4, 2000);
   const wrist = o.wrist === undefined ? WRIST * size : num(where, 'wrist', o.wrist, 0.2 * size, 1.2 * size);
   const pose = o.pose ?? 'relaxed';
-  if (!MITTEN_POSES.includes(pose)) fail(where, `pose must be one of ${MITTEN_POSES.join(', ')}, got ${JSON.stringify(pose)}`);
+  if (!HAND_POSES.includes(pose)) fail(where, `pose must be one of ${HAND_POSES.join(', ')}, got ${JSON.stringify(pose)}`);
   const side = o.side ?? 1;
   if (side !== 1 && side !== -1) fail(where, `side is 1 or -1, got ${JSON.stringify(side)}`);
   const place = { ...(o.at === undefined ? {} : { at: o.at }), ...(o.rotation === undefined ? {} : { rotation: o.rotation }) };
@@ -140,7 +157,7 @@ export function mitten(o: {
     palm,
     thumb,
     to(next: MittenPose, opts: { at: number; dur?: number }): Key[] {
-      if (!MITTEN_POSES.includes(next)) fail(where, `pose must be one of ${MITTEN_POSES.join(', ')}, got ${JSON.stringify(next)}`);
+      if (!HAND_POSES.includes(next)) fail(where, `pose must be one of ${HAND_POSES.join(', ')}, got ${JSON.stringify(next)}`);
       const out = mittenOutline(next, size, side, wrist);
       if (opts.dur === undefined) return [swap(id, { at: opts.at, points: out.palm }), swap(thumbId, { at: opts.at, points: out.thumb })];
       return [reshape(id, { at: opts.at, dur: opts.dur, points: out.palm }), reshape(thumbId, { at: opts.at, dur: opts.dur, points: out.thumb })];

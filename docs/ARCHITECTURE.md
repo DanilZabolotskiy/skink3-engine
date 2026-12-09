@@ -57,7 +57,7 @@ On 2026-12-09 the engine began to move from simple flat forms to cartoon charact
 |---|---|---|
 | E0 | the rules of the switch; instant changes of a node on a frame (`swap`, `show`, `hide`), which the motion review takes as intended; a seeded, decaying shake of the camera and, by weight, of a layer (`shake`) | `src/motion`, `src/camera`, `src/review` |
 | E1 | ink outlines (one width on screen at any zoom, one silhouette for a group of parts) and two-tone cel light with a hard or soft terminator, a soft cel for sets | `src/look`, `src/render` |
-| E2 | the body: limbs as smooth strokes through their joints with an analytic two-segment IK, mitten hands without fingers in a few poses, shoes, poses with overshoot and settle, a procedural walk whose shoes stay planted, a grip that holds a thing | `src/scene`, `src/motion` |
+| E2 | the body: limbs as smooth strokes through their joints with an analytic two-segment IK, hands in a few poses (gloves of three fingers and a thumb, or mittens), shoes, poses with overshoot and settle, a procedural walk whose shoes stay planted, a grip that holds a thing | `src/scene`, `src/motion` |
 | E3 | the face: brows, eyes, a mouth in a few shapes, a mouth that follows the loudness of a voice, expressions changed with `swap`, signs of emotion | `src/scene`, `src/motion` |
 | E4 | linear and radial gradients (also keyed over time), a pull of focus with bokeh, a vignette with a colour and a strength, an x-ray look | `src/render`, `src/look` |
 | E5 | shaped particles (petals, leaves, confetti, shards, dust) that spin and flutter, fire and smoke, speed lines and an impact, a chalk-like stroke, a handwritten OFL font that writes itself on | `src/physics`, `src/render`, `src/text` |

@@ -1,12 +1,13 @@
 // A person: a cartoon human of a body type (physique.ts), drawn as a mascot figure is, from parts that never swim. Its
 // torso, neck, arms and legs, and the clothes over them, are outlines swept at fixed widths along smooth curves through
 // their joints (profile.ts): an elbow bends as a drawn arm does, and a sleeve or a trouser leg is the same profile a
-// little wider, on the same curve. Its head (a skull with its jaw, ears, a nose, a beard, a face and hair), its mittens,
+// little wider, on the same curve. Its head (a skull with its jaw, ears, a nose, a beard, a face and hair), its hands,
 // its shoes and a skirt are rigid: carried, turned, and changed only by a swap. It takes the figure's moves (pose,
 // walk, grip, buildTo) and its own: idle() and viewTo().
 
 import { DEG, type Vec2 } from '../core/math.ts';
 import { FPS } from '../core/time.ts';
+import { lightVector, type LightFrom } from '../look/light.ts';
 import type { ColorRef } from '../look/palette.ts';
 import { drive, type Key } from '../motion/intents.ts';
 import { hide, show } from '../motion/swap.ts';
@@ -16,9 +17,9 @@ import { humanArm, humanArmSide, humanLegFront, humanLegSide, humanTorsoFront, h
 import { shoulderAt, solve, SIDES, VIEWS, type Build, type Rig, type RigState, type Side, type View } from './body.ts';
 import type { Face } from './face.ts';
 import { shoe } from './feet.ts';
-import { addMove, checkFlesh, fleshAt, moveWith, type Figure, type FigureIds, type Move, type PlantedKey } from './figure.ts';
+import { addMove, checkFlesh, figureIds, fleshAt, handKeys, moveWith, type Figure, type FigureIds, type Move, type PlantedKey } from './figure.ts';
+import { HAND_KINDS, handHold, handParts, liesUnder, type HandKind, type HandParts } from './glove.ts';
 import type { Hair, HairLook } from './hair.ts';
-import { mitten, type Mitten } from './hands.ts';
 import { reach } from './ik.ts';
 import { blink } from './lids.ts';
 import type { Ink } from './limb.ts';
@@ -66,12 +67,16 @@ export interface PersonOptions {
   /** The colour of the lines inside the body (the nose, the ears, the lines of muscle): the face's ink, or the ink's. */
   line?: ColorRef;
   pose?: string | PoseSpec;
-  /** What it holds: drawn over its palms and under its thumbs. */
+  /** What it holds: drawn over its palms and under what of its hands lies in front (a grip's fingers, a thumb). */
   held?: SceneNode[];
   ink?: Ink;
   lit?: boolean;
-  /** Seen far away: fewer points, dots for eyes, no nose, no lines in the ears and no lines of muscle. */
+  /** Seen far away: fewer points, dots for eyes, no nose, no lines in the ears and no lines of muscle, mittens. */
   far?: boolean;
+  /** Its hands: 'glove' (three fingers and a thumb; the default) or 'mitten' (the default of a person seen far away). */
+  hands?: HandKind;
+  /** Where the shot's light comes from, if not 'top-left': a hand that points toward it is drawn under the end of its forearm. */
+  light?: LightFrom | number;
 }
 
 /** The ids of a person's parts in one view. */
@@ -144,7 +149,7 @@ interface Body {
   readonly node: GroupNode;
   readonly face: Face | null;
   readonly hair: Hair | null;
-  readonly mittens: { l: Mitten; r: Mitten };
+  readonly hands: { l: HandParts; r: HandParts };
   readonly rigid: string[];
   readonly swept: SweptPart[];
   readonly joints: Joint[];
@@ -152,12 +157,13 @@ interface Body {
   state: RigState;
   until: number;
   last: Map<string, Sample>;
-  mittenFree: { l: number; r: number };
+  handFree: { l: number; r: number };
 }
 
 interface Plan {
   bodies: Map<View, Body>;
   cur: Body;
+  light: Vec2;
   until: number;
   flesh: Flesh;
   changes: { from: number; to: number; flesh: (t: number) => Flesh }[];
@@ -179,6 +185,8 @@ interface Look {
   readonly lit: boolean;
   readonly far: boolean;
   readonly held: SceneNode[];
+  readonly hands: HandKind;
+  readonly light: Vec2;
 }
 
 /**
@@ -192,7 +200,7 @@ interface Look {
  */
 export function person(o: PersonOptions): Person {
   const where = `person("${o?.id}")`;
-  checkKeys(where, o, ['id', 'type', 'view', 'views', 'at', 'scale', 'depth', 'height', 'muscle', 'fat', 'jaw', 'skin', 'top', 'bottom', 'shoes', 'hair', 'beard', 'face', 'line', 'pose', 'held', 'ink', 'lit', 'far']);
+  checkKeys(where, o, ['id', 'type', 'view', 'views', 'at', 'scale', 'depth', 'height', 'muscle', 'fat', 'jaw', 'skin', 'top', 'bottom', 'shoes', 'hair', 'beard', 'face', 'line', 'pose', 'held', 'ink', 'lit', 'far', 'hands', 'light']);
   if (typeof o.id !== 'string' || o.id.length === 0) fail(where, 'id must be a non-empty string');
   const view = o.view ?? 'front';
   if (!VIEWS.includes(view)) fail(where, `view must be one of ${VIEWS.join(', ')}, got ${JSON.stringify(view)}`);
@@ -214,6 +222,14 @@ export function person(o: PersonOptions): Person {
   const inkColor = typeof ink === 'object' ? ink.color : undefined;
   const line = o.line ?? o.face?.ink ?? inkColor;
   if (line === undefined) fail(where, 'give line, the colour of the lines inside the body, or a face or an ink with a colour');
+  const hands = o.hands ?? (o.far ? 'mitten' : 'glove');
+  if (!HAND_KINDS.includes(hands)) fail(where, `hands must be one of ${HAND_KINDS.join(', ')}, got ${JSON.stringify(hands)}`);
+  let light: Vec2;
+  try {
+    light = lightVector({ from: o.light ?? 'top-left' });
+  } catch (e) {
+    fail(where, (e as Error).message);
+  }
   const look: Look = {
     skin: o.skin,
     line,
@@ -227,6 +243,8 @@ export function person(o: PersonOptions): Person {
     lit: o.lit ?? true,
     far: o.far ?? false,
     held: o.held ?? [],
+    hands,
+    light,
   };
   const bodies = new Map<View, Body>();
   views.forEach((v, i) => bodies.set(v, makeBody(where, i === 0 ? o.id : `${o.id}-${v}`, ph, v, look, o.pose ?? 'stand', i === 0)));
@@ -238,7 +256,7 @@ export function person(o: PersonOptions): Person {
     ...(o.depth === undefined ? {} : { depth: o.depth }),
     children: [...bodies.values()].map((b) => b.node),
   });
-  const plan: Plan = { bodies, cur: first, until: -Infinity, flesh: ph.flesh, changes: [] };
+  const plan: Plan = { bodies, cur: first, until: -Infinity, flesh: ph.flesh, changes: [], light: look.light };
   const faces: Partial<Record<View, Face>> = {};
   for (const [v, b] of bodies) if (b.face) faces[v] = b.face;
   const p: Person = {
@@ -346,17 +364,10 @@ function plays(plan: Plan, b: Body, move: Move): Key[] {
     const end = frames[frames.length - 1]!.get(id)!;
     b.last.set(id, { ...end, ...(samples.rotation ? { rotation: samples.rotation[samples.rotation.length - 1]! } : {}) });
   }
-  // A mitten swaps its drawing for the next pose on the frame the state changes it.
+  // A hand swaps its drawing for the next pose on the frame the state changes it, and lies under or over the end of
+  // its forearm as it turns toward the light or away from it.
   for (const side of SIDES) {
-    let pose = b.state.hands[side].mitten;
-    states.forEach((s, i) => {
-      const next = s.hands[side].mitten;
-      if (next === pose) return;
-      pose = next;
-      const when = Math.max((f0 + i) / FPS, b.mittenFree[side]);
-      keys.push(...b.mittens[side].to(next, { at: when }));
-      b.mittenFree[side] = when + 1 / FPS;
-    });
+    keys.push(...handKeys(b.hands[side], b.handFree, side, b.state.hands[side].mitten, states.map((s) => s.hands[side].mitten), frames.map((fr) => fr.get(b.ids.hand[side])!.rotation!), f0, plan.light));
   }
   if (move.flesh) {
     plan.changes.push({ from: move.from, to: move.to, flesh: move.flesh });
@@ -419,20 +430,22 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
 
   // The ids.
   const pair = (part: string): { l: string; r: string } => ({ l: `${pid}-${part}-l`, r: `${pid}-${part}-r` });
+  const base = figureIds(pid, look.hands);
   const ids: PersonIds = {
     figure: pid,
     body: `${pid}-body`,
     torso: `${pid}-torso`,
     chest: `${pid}-torso`,
     head: `${pid}-head`,
-    arm: pair('arm'),
-    hand: pair('hand'),
-    thumb: { l: `${pid}-hand-l-thumb`, r: `${pid}-hand-r-thumb` },
-    leg: pair('leg'),
-    shoe: pair('shoe'),
-    far: `${pid}-far`,
-    trunk: `${pid}-trunk`,
-    near: pair('near'),
+    arm: base.arm,
+    hand: base.hand,
+    thumb: base.thumb,
+    hands: base.hands,
+    leg: base.leg,
+    shoe: base.shoe,
+    far: base.far,
+    trunk: base.trunk,
+    near: base.near,
     neck: `${pid}-neck`,
     behind: `${pid}-head-behind`,
     shirt: shirt ? `${pid}-shirt` : null,
@@ -500,6 +513,7 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
     armLength: ph.arm.upper + ph.arm.lower,
     thumb: front ? { l: -1, r: 1 } : { l: -facing as 1 | -1, r: -facing as 1 | -1 },
     toe: front ? { l: -1, r: 1 } : { l: facing, r: facing },
+    hold: (pose) => handHold(look.hands, pose, ph.hand, wrist(ph.flesh)),
   };
   const cover = (path: Path, u0: number, u1: number, m: number, spec: ProfileSpec, width: number, h: (us: number[]) => Halves, corner: readonly [number, number]): Vec2[] => {
     const us = shares(m, u0, u1);
@@ -577,8 +591,7 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
       const path = limbPath([root, r.joint, r.end], ah.a, ah.b, BEND_ROUND, nL, Math.floor(nL * elbow));
       out.set(ids.arm[side], { points: sweep(path, ah.a, ah.b, armSpec, ph.arm.width) });
       const dir = Math.atan2(r.end[1] - r.joint[1], r.end[0] - r.joint[0]) / DEG;
-      out.set(ids.hand[side], { at: r.end, rotation: dir + h.turn });
-      out.set(ids.thumb[side], { at: r.end, rotation: dir + h.turn });
+      for (const id of ids.hands[side]) out.set(id, { at: r.end, rotation: dir + h.turn });
       if (sleeve && ids.sleeve) out.set(ids.sleeve[side], { points: cover(path, 0, sleeve.u1, mC, armSpec, ph.arm.width, (us) => plusEach(armHalves(fl, us), sleeveOff(us)), [0, 0.04]) });
       if (!far && armsBare && (front || side === 'r')) {
         // The inside of an arm that hangs from the front, its front from the side.
@@ -624,11 +637,26 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
   // The head's twin behind the body is always there (the mover drives it), empty when nothing hangs behind the head.
   const behind: SceneNode[] = [group({ id: ids.behind, at: headPlace.at!, rotation: headPlace.rotation!, children: head.back ? [head.back] : [] })];
 
-  const mittens = {} as { l: Mitten; r: Mitten };
+  const hands = {} as { l: HandParts; r: HandParts };
   for (const side of SIDES) {
-    const own = front || side === 'r' ? { ink } : {};
     const hp = first.get(ids.hand[side])!;
-    mittens[side] = mitten({ id: ids.hand[side], size: ph.hand, wrist: wrist(ph.flesh), color: look.skin, pose: state.hands[side].mitten, side: rig.thumb[side], at: hp.at!, rotation: hp.rotation!, lit, ...own });
+    hands[side] = handParts({
+      kind: look.hands,
+      id: ids.hand[side],
+      size: ph.hand,
+      wrist: wrist(ph.flesh),
+      color: look.skin,
+      line: look.line,
+      lineWidth: lineW,
+      ink,
+      thumbInk: front || side === 'r',
+      pose: state.hands[side].mitten,
+      side: rig.thumb[side],
+      at: hp.at!,
+      rotation: hp.rotation!,
+      lit,
+      under: liesUnder(hp.rotation!, look.light, false),
+    });
   }
   const shoes = {} as Record<Side, SceneNode>;
   for (const side of SIDES) {
@@ -670,7 +698,7 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
   const zip = top === 'jacket' && front ? [stroke({ id: `${pid}-zip`, points: pts(`${pid}-zip`), color: look.line, width: lineW * 0.8, ink: false, opacity: 0.8 })] : [];
   const torsoLines = lines([...first.keys()].filter((k) => k.startsWith(`${pid}-pec-`) || k === `${pid}-abs` || k.startsWith(`${pid}-ab-`)));
   const sleeveOf = (s: Side): SceneNode[] => (ids.sleeve ? [silhouette(`${pid}-sleeve-${s}-ink`, [cloth(ids.sleeve[s], topColor)])] : []);
-  const armOf = (s: Side): SceneNode[] => [skinRegion(ids.arm[s]), ...lines([`${pid}-biceps-${s}`]), mittens[s].palm, ...sleeveOf(s)];
+  const armOf = (s: Side): SceneNode[] => [...hands[s].under, skinRegion(ids.arm[s]), ...lines([`${pid}-biceps-${s}`]), ...hands[s].base, ...sleeveOf(s)];
   const legOf = (s: Side): SceneNode[] => [skinRegion(ids.leg[s]), ...lines([`${pid}-calf-${s}`]), shoes[s]];
   const trunkCore = (legSides: readonly Side[]): SceneNode[] => [
     ...legSides.flatMap(legOf),
@@ -683,14 +711,14 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
     headNode,
   ];
   const children: SceneNode[] = front
-    ? [...behind, silhouette(ids.trunk, trunkCore(['l', 'r'])), silhouette(ids.near.l, armOf('l')), silhouette(ids.near.r, armOf('r')), ...look.held, mittens.l.thumb, mittens.r.thumb]
+    ? [...behind, silhouette(ids.trunk, trunkCore(['l', 'r'])), silhouette(ids.near.l, armOf('l')), silhouette(ids.near.r, armOf('r')), ...look.held, ...hands.l.over, ...hands.r.over]
     : [
-        silhouette(ids.far, [...legOf('l'), ...pants(['l'], false, `${pid}-pants-far`), skinRegion(ids.arm.l), mittens.l.palm, mittens.l.thumb, ...sleeveOf('l')]),
+        silhouette(ids.far, [...legOf('l'), ...pants(['l'], false, `${pid}-pants-far`), ...hands.l.under, skinRegion(ids.arm.l), ...hands.l.base, ...hands.l.over, ...sleeveOf('l')]),
         ...behind,
         silhouette(ids.trunk, trunkCore(['r'])),
         silhouette(ids.near.r, armOf('r')),
         ...look.held,
-        mittens.r.thumb,
+        ...hands.r.over,
       ];
   const node = group({ id: ids.body, ...(visible ? {} : { opacity: 0 }), children });
 
@@ -713,17 +741,17 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
     { name: 'head', a: { node: ids.neck, station: nN - 1, across: 0.5 }, b: { node: ids.head } },
     ...SIDES.flatMap((s): Joint[] => [
       { name: `shoulder-${s}`, a: { node: ids.arm[s], station: 0, across: 0.5 }, b: { node: ids.torso, station: sShoulder, across: across.shoulder[s] } },
-      { name: `wrist-${s}`, a: { node: ids.arm[s], station: nL - 1, across: 0.5 }, b: { node: ids.hand[s] } },
+      ...hands[s].wrists.map((w, i): Joint => ({ name: i === 0 ? `wrist-${s}` : `wrist-${s}-${i + 1}`, a: { node: ids.arm[s], station: nL - 1, across: 0.5 }, b: { node: w } })),
       { name: `hip-${s}`, a: { node: ids.leg[s], station: 0, across: 0.5 }, b: { node: ids.torso, station: sHip, across: across.hip[s] } },
       { name: `ankle-${s}`, a: { node: ids.leg[s], station: nL - 1, across: 0.5 }, b: { node: ids.shoe[s] } },
       ...(ids.sleeve ? [{ name: `sleeve-${s}`, a: { node: ids.sleeve[s], station: 0, across: 0.5 }, b: { node: ids.arm[s], station: 0, across: 0.5 } }] : []),
       ...(ids.legCover ? [{ name: `leg-cover-${s}`, a: { node: ids.legCover[s], station: 0, across: 0.5 }, b: { node: ids.leg[s], station: 0, across: 0.5 } }] : []),
     ]),
   ];
-  const rigid = [...SIDES.flatMap((s) => [ids.hand[s], ids.thumb[s], ids.shoe[s]]), ...head.rigid, ...(ids.skirt ? [`${ids.skirt}-shape`] : [])];
+  const rigid = [...SIDES.flatMap((s) => [...hands[s].rigid, ids.shoe[s]]), ...head.rigid, ...(ids.skirt ? [`${ids.skirt}-shape`] : [])];
   const last = new Map<string, Sample>();
   for (const [id, s] of first) last.set(id, s);
-  return { view, rig, ids, node, face: head.face, hair: head.hair, mittens, rigid, swept, joints, frame, state, until: -Infinity, last, mittenFree: { l: -Infinity, r: -Infinity } };
+  return { view, rig, ids, node, face: head.face, hair: head.hair, hands, rigid, swept, joints, frame, state, until: -Infinity, last, handFree: { l: -Infinity, r: -Infinity } };
 }
 
 /**

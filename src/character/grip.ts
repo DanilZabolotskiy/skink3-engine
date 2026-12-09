@@ -1,15 +1,15 @@
 // A grip: a hand of a figure that takes hold of a point and follows it. The
 // point is a place in the body's space, still or moving (a function of time):
-// the handle of a prop, the end of a bar, a rope. The hand reaches it, its
-// mitten closes into a grip, and from then on the middle of the mitten is on
-// the point at every frame, the arm worked out by inverse kinematics.
+// the handle of a prop, the end of a bar, a rope. The hand reaches it, it
+// closes into a grip, and from then on the middle of the hand is on the point
+// at every frame, the arm worked out by inverse kinematics.
 
 import { DEG, type Vec2 } from '../core/math.ts';
 import type { Key } from '../motion/intents.ts';
 import { checkKeys, fail, num, vec } from '../scene/build.ts';
 import { shoulderAt, type HandState, type RigState, type Side } from './body.ts';
 import { addMove, type Figure } from './figure.ts';
-import { MITTEN_POSES, mittenHold, type MittenPose } from './hands.ts';
+import { HAND_POSES, mittenHold, type HandPose } from './hands.ts';
 import { reach, type Bend } from './ik.ts';
 
 /** Seconds a hand takes to reach the point it grips, when the key gives none. */
@@ -30,11 +30,11 @@ type Point = Vec2 | ((seconds: number) => Vec2);
  * the seconds since `at` that gives it, the same function that moves the prop,
  * so that the hand moves with it. A point outside the figure, in its layer, is
  * ((p - figure's at) / its scale) - fig.state.place. Each hand reaches its
- * point over `reach` seconds along an arc round the shoulder, its mitten
- * closing (`mitten`, default 'grip') half-way; from then on the middle of the
- * mitten is on the point at every frame. The rest of the figure holds still. A point out of
+ * point over `reach` seconds along an arc round the shoulder, the hand
+ * closing into its pose (`mitten`, default 'grip') half-way; from then on the middle of the
+ * hand is on the point at every frame. The rest of the figure holds still. A point out of
  * reach is reached for: the arm lies straight toward it. `turn`: degrees the
- * mitten turns from the forearm; `bend`: the side the elbow bends to, as for a
+ * hand turns from the forearm; `bend`: the side the elbow bends to, as for a
  * figure facing right. The next move of the figure lets go.
  *
  *   grip(hero, { at: 2, dur: 3, hand: 'r', on: [180, -420] })
@@ -48,7 +48,7 @@ export function grip(
     hand: Side | 'both';
     on: Point | { readonly l: Point; readonly r: Point };
     reach?: number;
-    mitten?: MittenPose;
+    mitten?: HandPose;
     turn?: number;
     bend?: Bend;
   },
@@ -63,7 +63,7 @@ export function grip(
   if (hand !== 'l' && hand !== 'r' && hand !== 'both') fail(where, `hand is 'l', 'r' or 'both', got ${JSON.stringify(hand)}`);
   const reachTime = Math.min(dur, num(where, 'reach', opts.reach ?? GRIP_REACH, 0, 10));
   const pose = opts.mitten ?? 'grip';
-  if (!MITTEN_POSES.includes(pose)) fail(where, `mitten must be one of ${MITTEN_POSES.join(', ')}, got ${JSON.stringify(pose)}`);
+  if (!HAND_POSES.includes(pose)) fail(where, `mitten must be one of ${HAND_POSES.join(', ')}, got ${JSON.stringify(pose)}`);
   if (opts.bend !== undefined && opts.bend !== 1 && opts.bend !== -1) fail(where, `bend is 1 or -1, got ${JSON.stringify(opts.bend)}`);
   const turnOpt = opts.turn === undefined ? undefined : num(where, 'turn', opts.turn, -360, 360);
   const toPoint = (name: string, on: unknown): ((s: number) => Vec2) => {
@@ -104,9 +104,9 @@ export function grip(
         p = [sh[0] + l * Math.cos(a), sh[1] + l * Math.sin(a)];
       }
       const tw = h0.turn + (turn - h0.turn) * v;
-      // The point lies in the middle of the mitten, not at the wrist: the wrist stands back from it along the
-      // mitten, which lies along the forearm (turned by tw), which in turn depends on where the wrist is.
-      const hold = mittenHold(pose, rig.build.hand) * v;
+      // The point lies in the middle of the hand, not at the wrist: the wrist stands back from it along the
+      // hand, which lies along the forearm (turned by tw), which in turn depends on where the wrist is.
+      const hold = (rig.hold ? rig.hold(pose) : mittenHold(pose, rig.build.hand)) * v;
       let wrist = p;
       for (let i = 0; i < 12 && hold > 0; i++) {
         const r = reach(sh, wrist, upper, lower, bend);

@@ -163,6 +163,21 @@ test('swap, show, hide: the motion review takes them as intended; a drive that m
   assert.deepEqual(mixed, ['jump mouth opacity f120-121']);
 });
 
+test('swap, show, hide: a node shown in the middle of its move is judged with the steps it took unseen', async () => {
+  // One of two drawings shown in turn (a hand over or under its arm): it moves while hidden, is shown at frame 60, and
+  // stops sharply. Its first seen steps stand out only against the rest after them, not against its whole move; a
+  // teleport at frame 90 is still a jump.
+  const steps: number[] = [];
+  for (let f = 0; f <= 120; f++) steps.push(f >= 50 && f <= 60 ? 24 + 2 * (f - 50) : f === 90 ? 300 : ({ 61: 30, 62: 28, 63: 6, 64: 2, 65: 1, 66: 0.5 } as Record<number, number>)[f] ?? 0);
+  const x: number[] = [];
+  steps.reduce((sum, d, f) => (x[f] = sum + d), -500);
+  const move = drive('lamp', { at: 0.5, dur: 1.5, by: (t) => ({ at: [x[Math.round(30 + 60 * t)]!, 0] }) });
+  const lamp = (r: Awaited<ReturnType<typeof review>>): string[] => list(r).filter((f) => f.includes(' lamp '));
+  assert.deepEqual(lamp(await review([hide('lamp', { at: 0.2 }), show('lamp', { at: 1 }), move])), ['jump lamp position f89-90']);
+  // As it would be judged if it were seen all along.
+  assert.deepEqual(lamp(await review([move])), ['jump lamp position f89-90']);
+});
+
 test('swap, show, hide: they chain with the keys of their channel', async () => {
   // A fade after a hide starts from 0; a fillTo after a swap from the swapped colour; a reshape after a swap from its outline.
   const { c, motion } = await review([

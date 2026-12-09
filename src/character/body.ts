@@ -20,7 +20,7 @@ export interface Build {
   readonly arm: { readonly upper: number; readonly lower: number; readonly width: number };
   /** Thigh and shin lengths, and the width of the leg with no flesh. */
   readonly leg: { readonly upper: number; readonly lower: number; readonly width: number };
-  /** Length of a mitten from the wrist. */
+  /** The size of a hand: a mitten's length from the wrist (a glove is about 1.2 times as long). */
   readonly hand: number;
   /** A shoe: heel to toe, sole to top, and how far the ankle stands over the sole. */
   readonly shoe: { readonly length: number; readonly height: number; readonly ankle: number };
@@ -105,8 +105,10 @@ export interface Rig {
   /** Leg and arm lengths. */
   readonly legLength: number;
   readonly armLength: number;
-  /** The side of its x each mitten has its thumb on. */
+  /** The side of its x each hand has its thumb on. */
   readonly thumb: { readonly l: 1 | -1; readonly r: 1 | -1 };
+  /** Where a hand in a pose holds what it holds: units along it from the wrist. Left out: a mitten's of the build's size. */
+  readonly hold?: (pose: MittenPose) => number;
   /** The way each shoe points. */
   readonly toe: { readonly l: 1 | -1; readonly r: 1 | -1 };
 }
@@ -154,7 +156,7 @@ export interface Parts {
   /** Root, joint and end of each arm and leg, in body space. */
   readonly arms: { readonly l: readonly [Vec2, Vec2, Vec2]; readonly r: readonly [Vec2, Vec2, Vec2] };
   readonly legs: { readonly l: readonly [Vec2, Vec2, Vec2]; readonly r: readonly [Vec2, Vec2, Vec2] };
-  /** The mittens at the wrists and the shoes at the ankles, in body space, with their turns. */
+  /** The hands at the wrists and the shoes at the ankles, in body space, with their turns. */
   readonly hands: { readonly l: Placed; readonly r: Placed };
   readonly shoes: { readonly l: Placed; readonly r: Placed };
   /** True for a limb whose target was out of its reach. */

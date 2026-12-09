@@ -1,20 +1,22 @@
 // A figure: a character built from parts (a torso with a head on it, two arms,
-// two mittens, two legs, two shoes) as one group with named parts, and the
+// two hands, two legs, two shoes) as one group with named parts, and the
 // moves that animate it (pose, walk, grip). A move is planned on the figure and
 // turned into drive keys of its parts, sampled at every frame, so the compiler
 // sees nothing but groups, shapes, strokes and drives.
 
 import type { Vec2 } from '../core/math.ts';
 import { FPS } from '../core/time.ts';
+import { lightVector, type LightFrom } from '../look/light.ts';
 import type { ColorRef } from '../look/palette.ts';
 import { drive, type DriveKey, type Key } from '../motion/intents.ts';
 import { checkKeys, circle, fail, group, num, region, stroke, vec } from '../scene/build.ts';
 import type { GroupNode, SceneNode } from '../scene/types.ts';
 import { BUILD, makeRig, solve, SIDES, VIEWS, type Build, type Parts, type Rig, type RigState, type Side, type View } from './body.ts';
+import type { HandPose } from './hands.ts';
 import { figureFlesh } from './figure-flesh.ts';
 import { shoe } from './feet.ts';
 import { hairOf, HAIR_LOOK_KEYS, type Hair, type HairLook } from './hair.ts';
-import { mitten, type Mitten } from './hands.ts';
+import { HAND_KINDS, handHold, handParts, handPlaced, liesUnder, type HandKind, type HandParts } from './glove.ts';
 import type { Ink } from './limb.ts';
 import { between, poseProgress, poseSpec, poseState, type PoseSpec } from './poses.ts';
 import { FLESH_MAX, type Flesh } from './profile.ts';
@@ -32,8 +34,12 @@ export interface FigureIds {
   /** The head: a group on the torso, at the centre of the head, where a face mounts. */
   readonly head: string;
   readonly arm: { readonly l: string; readonly r: string };
+  /** The hand: a glove's drawing over the forearm (a group), a mitten's palm. */
   readonly hand: { readonly l: string; readonly r: string };
+  /** What of the hand lies over what it holds: a glove's parts in front (the group `-over`), a mitten's thumb. */
   readonly thumb: { readonly l: string; readonly r: string };
+  /** Every node of each hand that moves with it: a glove's drawings under and over the forearm and its parts in front. */
+  readonly hands: { readonly l: readonly string[]; readonly r: readonly string[] };
   readonly leg: { readonly l: string; readonly r: string };
   readonly shoe: { readonly l: string; readonly r: string };
   /**
@@ -45,8 +51,9 @@ export interface FigureIds {
   readonly near: { readonly l: string; readonly r: string };
 }
 
-export function figureIds(id: string): FigureIds {
+export function figureIds(id: string, hands: HandKind = 'glove'): FigureIds {
   const pair = (part: string): { l: string; r: string } => ({ l: `${id}-${part}-l`, r: `${id}-${part}-r` });
+  const placed = { l: handPlaced(hands, `${id}-hand-l`), r: handPlaced(hands, `${id}-hand-r`) };
   return {
     figure: id,
     body: `${id}-body`,
@@ -55,7 +62,8 @@ export function figureIds(id: string): FigureIds {
     head: `${id}-head`,
     arm: pair('arm'),
     hand: pair('hand'),
-    thumb: { l: `${id}-hand-l-thumb`, r: `${id}-hand-r-thumb` },
+    thumb: { l: placed.l[placed.l.length - 1]!, r: placed.r[placed.r.length - 1]! },
+    hands: placed,
     leg: pair('leg'),
     shoe: pair('shoe'),
     far: `${id}-far`,
@@ -109,9 +117,11 @@ interface Plan {
   changes: { from: number; to: number; flesh: (t: number) => Flesh }[];
   /** The last rotation given to each turned part, to keep its turns continuous. */
   rotations: Map<string, number>;
-  mittens: { l: Mitten; r: Mitten };
-  /** When each mitten is free to change its pose again: the frame after its last change. */
-  mittenFree: { l: number; r: number };
+  hands: { l: HandParts; r: HandParts };
+  /** When each hand is free to change its pose again: the frame after its last change. */
+  handFree: { l: number; r: number };
+  /** The way to the light, which decides whether a hand lies under the end of its forearm. */
+  light: Vec2;
   /** The hair behind the body: the groups that carry it as the torso and the head are carried, or null. */
   behind: { torso: string; head: string } | null;
   /** The ids of the lines muscle draws on the chest, or none. */
@@ -151,14 +161,17 @@ export const POSE_DUR = 0.6;
  * A figure: a character built from parts, as one group `id` with named parts
  * (FigureIds): a torso on the pelvis with a head on it, arms and legs as limbs
  * (each one outline swept at fixed widths along the curve through its joints,
- * so a bent elbow has no seam and no part swims), mittens and shoes; its build's
+ * so a bent elbow has no seam and no part swims), hands and shoes; its build's
  * `muscle` and `fat` (0 to 1.5) swell them, and buildTo() changes them. `at` is the place
  * on the ground under it. `view`: 'front', or a side view facing 'right' or
  * 'left'. `face`: nodes mounted on the head (its space: the centre of the head,
  * radius build.head). `held`: what the figure holds, drawn over its palms and
  * under its thumbs, in the space of its body (the ground under the pelvis). The
- * colours: `skin` (head, arms, mittens), `shirt`, `pants`, `shoes`; `ink` its
- * outline. `hair`: a head of hair (HairLook: style, color, volume, parting, spring, breeze, seed), mounted on the head
+ * colours: `skin` (head, arms, hands), `shirt`, `pants`, `shoes`; `ink` its
+ * outline; `line` the lines inside it (the creases of its gloves, the lines of
+ * muscle). `hands`: 'glove' (three fingers and a thumb, the default) or
+ * 'mitten'. `light`: where the shot's light comes from, if not 'top-left' (a
+ * hand that points toward it is drawn under the end of its forearm). `hair`: a head of hair (HairLook: style, color, volume, parting, spring, breeze, seed), mounted on the head
  * and behind it as hair() describes, its locks swinging as the head moves. `pose`: where it starts (a name of POSES or a PoseSpec). Animate it
  * with pose(), walk() and grip(), in order of time.
  *
@@ -182,9 +195,19 @@ export function figure(o: {
   hair?: HairLook;
   held?: readonly SceneNode[];
   lit?: boolean;
+  hands?: HandKind;
+  light?: LightFrom | number;
 }): Figure {
   const where = `figure("${o?.id}")`;
-  checkKeys(where, o, ['id', 'at', 'scale', 'depth', 'view', 'build', 'skin', 'shirt', 'pants', 'shoes', 'ink', 'line', 'pose', 'face', 'hair', 'held', 'lit']);
+  checkKeys(where, o, ['id', 'at', 'scale', 'depth', 'view', 'build', 'skin', 'shirt', 'pants', 'shoes', 'ink', 'line', 'pose', 'face', 'hair', 'held', 'lit', 'hands', 'light']);
+  const kind = o.hands ?? 'glove';
+  if (!HAND_KINDS.includes(kind)) fail(where, `hands must be one of ${HAND_KINDS.join(', ')}, got ${JSON.stringify(kind)}`);
+  let light: Vec2;
+  try {
+    light = lightVector({ from: o.light ?? 'top-left' });
+  } catch (e) {
+    fail(where, (e as Error).message);
+  }
   const view = o.view ?? 'front';
   if (!VIEWS.includes(view)) fail(where, `view must be one of ${VIEWS.join(', ')}, got ${JSON.stringify(view)}`);
   if (o.build !== undefined) checkKeys(`${where} build`, o.build, Object.keys(BUILD));
@@ -198,11 +221,12 @@ export function figure(o: {
   const flesh: Flesh = { muscle: build.muscle, fat: build.fat };
   const ink: Ink = o.ink ?? true;
   const lit = o.lit ?? true;
-  const rig = makeRig(build, view);
-  const ids = figureIds(o.id);
+  const meat = figureFlesh(build, view);
+  const wrist0 = meat.wrist(flesh);
+  const rig: Rig = { ...makeRig(build, view), hold: (pose) => handHold(kind, pose, build.hand, wrist0) };
+  const ids = figureIds(o.id, kind);
   const state = poseState(rig, poseSpec(where, rig, o.pose ?? 'stand'), [0, 0], flesh);
   const p = solve(rig, state);
-  const meat = figureFlesh(build, view);
   const face = o.face === undefined ? [] : Array.isArray(o.face) ? (o.face as SceneNode[]) : [o.face as SceneNode];
   // The hair: its front over the head and the face; its back behind the whole body, in groups carried as the torso and
   // the head are, so it hangs behind the shoulders and turns with the head.
@@ -232,14 +256,29 @@ export function figure(o: {
     // From the side the torso is narrower: its depth, not its width.
     children: [region({ id: ids.chest, points: meat.torso(flesh), fill: o.shirt, lit, smooth: 1 }), ...chestLines, head],
   });
-  const mittens = {} as { l: Mitten; r: Mitten };
+  const hands = {} as { l: HandParts; r: HandParts };
   const arms = {} as Record<Side, SceneNode>;
   const legs = {} as Record<Side, SceneNode[]>;
   for (const side of SIDES) {
-    // A thumb in front of the body is outlined by itself, over what the hand holds; the far one is in the silhouette behind.
-    // (Its palm takes the same ink, which in its silhouette is that of the silhouette.)
-    const own = view === 'front' || side === 'r' ? { ink } : {};
-    mittens[side] = mitten({ id: ids.hand[side], size: build.hand, wrist: meat.wrist(flesh), color: o.skin, pose: state.hands[side].mitten, side: rig.thumb[side], at: p.hands[side].at, rotation: p.hands[side].rotation, lit, ...own });
+    // A mitten's thumb in front of the body is outlined by itself, over what the hand holds; the far one is in the
+    // silhouette behind. A glove's parts in front are each outlined by themselves.
+    hands[side] = handParts({
+      kind,
+      id: ids.hand[side],
+      size: build.hand,
+      wrist: wrist0,
+      color: o.skin,
+      ...(lineColor === undefined ? {} : { line: lineColor }),
+      lineWidth,
+      ink,
+      thumbInk: view === 'front' || side === 'r',
+      pose: state.hands[side].mitten,
+      side: rig.thumb[side],
+      at: p.hands[side].at,
+      rotation: p.hands[side].rotation,
+      lit,
+      under: liesUnder(p.hands[side].rotation, light, false),
+    });
     arms[side] = region({ id: ids.arm[side], points: meat.arm(p.arms[side], flesh), fill: o.skin, lit, smooth: 1 });
     const length = view === 'front' ? build.shoe.length * 0.72 : build.shoe.length;
     legs[side] = [
@@ -250,26 +289,19 @@ export function figure(o: {
   const held = o.held ?? [];
   // The figure is drawn as silhouettes, back to front, each outlined as one: from the side the far arm and leg, then
   // the near leg with the torso and the head, then the near arm; from the front the legs with the torso, then each arm.
-  // What the hand holds lies over the palms and under the thumbs.
+  // What the hand holds lies over the palm and under what of the hand lies in front.
   const silhouette = (sid: string, members: SceneNode[]): GroupNode => group({ id: sid, ...(ink === false ? {} : { ink }), children: members });
+  const arm = (s: Side): SceneNode[] => [...hands[s].under, arms[s], ...hands[s].base];
   const children: SceneNode[] =
     view === 'front'
-      ? [
-          ...back,
-          silhouette(ids.trunk, [...legs.l, ...legs.r, torso]),
-          silhouette(ids.near.l, [arms.l, mittens.l.palm]),
-          silhouette(ids.near.r, [arms.r, mittens.r.palm]),
-          ...held,
-          mittens.l.thumb,
-          mittens.r.thumb,
-        ]
+      ? [...back, silhouette(ids.trunk, [...legs.l, ...legs.r, torso]), silhouette(ids.near.l, arm('l')), silhouette(ids.near.r, arm('r')), ...held, ...hands.l.over, ...hands.r.over]
       : [
-          silhouette(ids.far, [arms.l, mittens.l.palm, mittens.l.thumb, ...legs.l]),
+          silhouette(ids.far, [...arm('l'), ...hands.l.over, ...legs.l]),
           ...back,
           silhouette(ids.trunk, [...legs.r, torso]),
-          silhouette(ids.near.r, [arms.r, mittens.r.palm]),
+          silhouette(ids.near.r, arm('r')),
           ...held,
-          mittens.r.thumb,
+          ...hands.r.over,
         ];
   const body = group({ id: ids.body, children });
   const node = group({
@@ -283,9 +315,9 @@ export function figure(o: {
     [ids.torso, p.torso.rotation],
     [ids.head, p.head],
     ...(behind ? ([[behind.torso, p.torso.rotation], [behind.head, p.head]] as [string, number][]) : []),
-    ...SIDES.flatMap((s) => [[ids.hand[s], p.hands[s].rotation], [ids.thumb[s], p.hands[s].rotation], [ids.shoe[s], p.shoes[s].rotation]] as [string, number][]),
+    ...SIDES.flatMap((s) => [...hands[s].placed.map((id) => [id, p.hands[s].rotation]), [ids.shoe[s], p.shoes[s].rotation]] as [string, number][]),
   ]);
-  const plan: Plan = { state, until: -Infinity, flesh, changes: [], rotations, mittens, mittenFree: { l: -Infinity, r: -Infinity }, behind, lines: lineIds };
+  const plan: Plan = { state, until: -Infinity, flesh, changes: [], rotations, hands, handFree: { l: -Infinity, r: -Infinity }, light, behind, lines: lineIds };
   const fig: Figure = {
     id: o.id,
     node,
@@ -304,15 +336,15 @@ export function figure(o: {
     hair,
   };
   plans.set(fig, plan);
-  // What it promises about its geometry: rigid mittens and shoes, limbs and a torso at the widths of its flesh, and
+  // What it promises about its geometry: rigid hands and shoes, limbs and a torso at the widths of its flesh, and
   // joints that hold (the review: checkRig).
   promise(node, {
     id: o.id,
-    rigid: SIDES.flatMap((s) => [ids.hand[s], ids.thumb[s], ids.shoe[s]]),
+    rigid: SIDES.flatMap((s) => [...hands[s].rigid, ids.shoe[s]]),
     swept: meat.swept(ids),
     joints: SIDES.flatMap((s) => [
       { name: `shoulder-${s}`, a: { node: ids.arm[s], station: 0, across: 0.5 }, b: { node: ids.chest, station: meat.shoulders.station, across: meat.shoulders.across[s] } },
-      { name: `wrist-${s}`, a: { node: ids.arm[s], station: meat.stations - 1, across: 0.5 }, b: { node: ids.hand[s] } },
+      ...hands[s].wrists.map((w, i) => ({ name: i === 0 ? `wrist-${s}` : `wrist-${s}-${i + 1}`, a: { node: ids.arm[s], station: meat.stations - 1, across: 0.5 }, b: { node: w } })),
       { name: `hip-${s}`, a: { node: ids.leg[s], station: 0, across: 0.5 }, b: { node: ids.torso, local: rig.hip[s], turn: false } },
       { name: `ankle-${s}`, a: { node: ids.leg[s], station: meat.stations - 1, across: 0.5 }, b: { node: ids.shoe[s] } },
     ]),
@@ -331,6 +363,24 @@ function planOf(where: string, fig: Figure): Plan {
   return plan;
 }
 
+/**
+ * The keys of a hand over the frames of a move from frame f0: it swaps its drawing for the next pose on the frame the
+ * state changes it, and lies under or over the end of its forearm as it turns toward the light or away from it.
+ */
+export function handKeys(hand: HandParts, free: { l: number; r: number }, side: Side, from: HandPose, poses: readonly HandPose[], rotations: readonly number[], f0: number, light: Vec2): Key[] {
+  const keys: Key[] = [];
+  let pose = from;
+  poses.forEach((next, i) => {
+    if (next === pose) return;
+    pose = next;
+    const when = Math.max((f0 + i) / FPS, free[side]);
+    keys.push(...hand.to(next, when));
+    free[side] = when + 1 / FPS;
+  });
+  rotations.forEach((r, i) => keys.push(...hand.lay(liesUnder(r, light, hand.lies === 'under'), (f0 + i) / FPS)));
+  return keys;
+}
+
 /** Brings an angle next to another by whole turns, so that a turn never jumps by 360 degrees. */
 const near = (deg: number, to: number): number => deg - 360 * Math.round((deg - to) / 360);
 
@@ -339,7 +389,7 @@ const same = (a: readonly number[], b: readonly number[]): boolean => a.length =
 /**
  * Plan a move on a figure: the drive keys of its parts, a sample at every frame
  * from the first frame at or after `from` to the first at or after `to`, and
- * the reshape keys of its mittens where their pose changes. Moves of a figure
+ * the swap keys of its hands where their pose changes. Moves of a figure
  * follow each other in time.
  */
 export function addMove(where: string, fig: Figure, move: Move): Key[] {
@@ -398,19 +448,9 @@ export function addMove(where: string, fig: Figure, move: Move): Key[] {
   for (const side of SIDES) {
     put(ids.arm[side], { points: (q, i) => meat.arm(q.arms[side], fleshes[i]!) });
     put(ids.leg[side], { points: (q, i) => meat.leg(q.legs[side], fleshes[i]!) });
-    put(ids.hand[side], { at: (q) => q.hands[side].at, rotation: (q) => q.hands[side].rotation });
-    put(ids.thumb[side], { at: (q) => q.hands[side].at, rotation: (q) => q.hands[side].rotation });
+    for (const id of plan.hands[side].placed) put(id, { at: (q) => q.hands[side].at, rotation: (q) => q.hands[side].rotation });
     put(ids.shoe[side], { at: (q) => q.shoes[side].at, rotation: (q) => q.shoes[side].rotation }, move.planted?.[side]);
-    // A mitten swaps its drawing for the next pose on the frame the state changes it.
-    let pose = plan.state.hands[side].mitten;
-    states.forEach((s, i) => {
-      const next = s.hands[side].mitten;
-      if (next === pose) return;
-      pose = next;
-      const when = Math.max((f0 + i) / FPS, plan.mittenFree[side]);
-      keys.push(...plan.mittens[side].to(next, { at: when }));
-      plan.mittenFree[side] = when + 1 / FPS;
-    });
+    keys.push(...handKeys(plan.hands[side], plan.handFree, side, plan.state.hands[side].mitten, states.map((s) => s.hands[side].mitten), parts.map((q) => q.hands[side].rotation), f0, plan.light));
   }
   put(ids.chest, { points: (_q, i) => meat.torso(fleshes[i]!) });
   if (plan.lines.length > 0 && move.flesh) {
@@ -431,7 +471,7 @@ export function addMove(where: string, fig: Figure, move: Move): Key[] {
  * point, sit, carry) or a PoseSpec, from wherever its last move left it, over
  * `dur` seconds, with an anticipation and an overshoot (shares of the move, as
  * in moveTo) and a settle. The hands swing round the shoulders on arcs, the
- * feet step to their new places, and the mittens change their pose half-way.
+ * feet step to their new places, and the hands change their pose half-way.
  *
  *   pose(hero, 'point', { at: 2 })
  *   pose(hero, { armR: { hand: [0.9, -0.3], mitten: 'open' } }, { at: 3, dur: 0.4 })

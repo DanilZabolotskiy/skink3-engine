@@ -1403,7 +1403,7 @@ eye({ id: 'left', at: [-30, -10], r: 26, white: 'light.snow', pupil: 'deep.abyss
 
 `iris` and `rim` are colours for a cartoon eye: an iris where the pupil would be, with a pupil half its size and two glints in it, and a ring of ink round the white that closes with the lids. A whole face, with brows, a mouth that talks, expressions and the marks of a feeling, is `face`: see [CHARACTERS.md](CHARACTERS.md), "A face".
 
-A simple creature is a blob with two eyes as children, optionally with `capsule` sticks that `sway`; see `examples/demo/scene.ts`. A character with a body (a torso, a head, arms and legs, mittens and shoes) that poses, walks and holds things is a `figure`: see [CHARACTERS.md](CHARACTERS.md).
+A simple creature is a blob with two eyes as children, optionally with `capsule` sticks that `sway`; see `examples/demo/scene.ts`. A character with a body (a torso, a head, arms and legs, gloved hands and shoes) that poses, walks and holds things is a `figure`: see [CHARACTERS.md](CHARACTERS.md).
 
 ### `emitter({ id, colors, size, life, ... })`
 
@@ -1944,7 +1944,7 @@ show('ghost', { at: 3, to: 0.5 }),                                  // to a give
 
 - `swap` takes `fill`, `points` or both. `fill` is a colour of the palette: a shape's fill, a stroke's or a link's colour (what `fillTo` and `colorTo` key). `points` is the new outline of a region or a stroke, as many points as it has, with `smooth` if it changes too (what `reshape` keys). `show` takes `to`, the opacity (1), and `hide` nothing more; they target a shape, a group, an eye, a stroke, a text, a label or a link.
 - **Keys chain** with the keys of their channel: a `fadeTo` after a `hide` starts from 0, a `fillTo` after a `swap` from the swapped colour, a `reshape` after it from the swapped outline.
-- **The motion review takes it as intended.** The step a swap makes on its frame, of the opacity, the fill or the outline it changes, is no `jump`, `abrupt-start` or `abrupt-stop`; `skink3 motion` lists the instant changes ("instant changes (swap, show, hide): 3, taken as intended, not as jumps: mouth outline at frame 83, ..."). The same step made any other way (a `drive`, a short `fadeTo`) is still a `jump`, and so is a step of another channel on the same frame.
+- **The motion review takes it as intended.** The step a swap makes on its frame, of the opacity, the fill or the outline it changes, is no `jump`, `abrupt-start` or `abrupt-stop`; `skink3 motion` lists the instant changes ("instant changes (swap, show, hide): 3, taken as intended, not as jumps: mouth outline at frame 83, ..."). The same step made any other way (a `drive`, a short `fadeTo`) is still a `jump`, and so is a step of another channel on the same frame. A node shown in the middle of its move (one of two drawings shown in turn) is judged with the steps it took unseen, as if it had been seen all along; those steps are never judged themselves.
 - It makes no sound and takes no `sound`: place one with `sfx`. A shot without one is the data and the picture it was.
 
 ### `stagger(ids, { at, each, order? }, make)`

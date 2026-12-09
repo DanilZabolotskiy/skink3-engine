@@ -21,7 +21,7 @@ export { arcPoints, loopPoints, pathLength, pathTable, pathAt, pathHeightAt, typ
 export { matchPoints, reachedAt } from './motion/match.ts';
 export { water, woods, trees, flecks, parcels, houses, logRoad, locator, inside, distTo, scatter, selectByCell, oval, smoothLine, patches } from './scene/map.ts';
 export { fabric, type Fabric, type FabricOptions } from './scene/fabric.ts';
-export { figure, pose, walk, grip, POSES, limb, mitten, shoe, reach, type Figure, type FigureIds, type PoseSpec, type ArmPose, type LegPose, type Build, type View, type Side, type Ink, type Mitten, type MittenPose, type Reach, type Bend } from './character/index.ts';
+export { figure, pose, walk, grip, POSES, limb, mitten, glove, HAND_POSES, HAND_KINDS, shoe, reach, type Figure, type FigureIds, type PoseSpec, type ArmPose, type LegPose, type Build, type View, type Side, type Ink, type Mitten, type MittenPose, type Glove, type HandPose, type HandKind, type Reach, type Bend } from './character/index.ts';
 export { hair, HAIR_STYLES, HAIR_SPRING, hairRamp, type Hair, type HairStyle, type HairLook, type HairOptions } from './character/index.ts';
 export { person, viewTo, idle, crowd, buildTo, TOPS, BOTTOMS, BREATH, BODY_TYPES, JAWS, type Person, type PersonOptions, type PersonIds, type Top, type Bottom, type IdleOptions, type Crowd, type CrowdOptions, type BodyType, type Jaw, type Physique, type PersonFace, type Flesh } from './character/index.ts';
 export { face, type Face, type FaceOptions, type EyeKind, type Mouth, type ToonEyes } from './character/face.ts';

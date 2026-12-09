@@ -78,7 +78,10 @@
 // An instant change (swap, show, hide) is a drawing that changes on a frame,
 // as an animator's does: the step of the node's opacity, fill or outline on
 // that frame is intended, so it is no jump and no abrupt start or stop. The
-// same step made by a drive, a fade or any other key is still one.
+// same step made by a drive, a fade or any other key is still one. A node
+// hidden by a swap goes on moving unseen (one of a hand's two drawings, shown
+// in turn): the steps it takes then are the motion around its first seen
+// steps, as the steps of the drawing it took over from are.
 //
 // A shake trembles the picture of the layers on top of what the camera does:
 // the camera is judged on its own motion, without the shake (series.ts).
@@ -291,11 +294,11 @@ const CHANNEL_WORDS: Readonly<Record<Chan['name'], { readonly moved: string; rea
  * judged. Three shapes count: a spike (one large step among small ones), the
  * same spread over two frames, and a flicker (away and back within two frames).
  */
-function jumps(subject: string, ch: Chan, ok: Uint8Array, frames: number, out: Finding[]): void {
+function jumps(subject: string, ch: Chan, ok: Uint8Array, frames: number, out: Finding[], context: Uint8Array = ok): void {
   const words = CHANNEL_WORDS[ch.name];
   const largest = (steps: readonly number[]): number | null => {
     let m: number | null = null;
-    for (const g of steps) if (g >= 1 && g < frames && ok[g]) m = Math.max(m ?? 0, ch.d[g]!);
+    for (const g of steps) if (g >= 1 && g < frames && context[g]) m = Math.max(m ?? 0, ch.d[g]!);
     return m;
   };
   for (let f = 1; f < frames; f++) {
@@ -381,7 +384,7 @@ const NO_FRAMES: ReadonlySet<number> = new Set<number>();
 function abrupt(
   subject: string,
   ch: Chan,
-  st: Pick<Steps, 'seen' | 'inFrame'>,
+  st: Pick<Steps, 'seen' | 'inFrame'> & { readonly around?: Uint8Array },
   frames: number,
   onsets: ReadonlySet<number>,
   out: Finding[],
@@ -389,6 +392,8 @@ function abrupt(
   landings: ReadonlySet<number> = NO_FRAMES,
 ): void {
   const { seen, inFrame } = st;
+  // The steps a move may run through: those seen, and those taken unseen while hidden by a swap.
+  const around = st.around ?? seen;
   const words = CHANNEL_WORDS[ch.name];
   // Starts: step f is the first of a move; steps f - 1 and f - 2 are rest.
   for (let f = 3; f + 1 < frames; f++) {
@@ -399,7 +404,7 @@ function abrupt(
     if (ch.d[f]! <= rest || ch.d[f - 1]! > rest || ch.d[f - 2]! > rest) continue;
     let end = f;
     let peak = ch.d[f]!;
-    while (end + 1 < frames && seen[end + 1] && ch.d[end + 1]! > rest) {
+    while (end + 1 < frames && around[end + 1] && ch.d[end + 1]! > rest) {
       end++;
       peak = Math.max(peak, ch.d[end]!);
     }
@@ -438,7 +443,7 @@ function abrupt(
     if (ch.d[f]! <= rest || ch.d[f + 1]! > rest || ch.d[f + 2]! > rest) continue;
     let begin = f;
     let peak = ch.d[f]!;
-    while (begin - 1 >= 1 && seen[begin - 1] && ch.d[begin - 1]! > rest) {
+    while (begin - 1 >= 1 && around[begin - 1] && ch.d[begin - 1]! > rest) {
       begin--;
       peak = Math.max(peak, ch.d[begin]!);
     }
@@ -692,6 +697,8 @@ interface Swapped {
   readonly opacity: Set<number>;
   readonly fill: Set<number>;
   readonly outline: Set<number>;
+  /** The opacity each show or hide sets, by its frame. */
+  readonly shows: [frame: number, opacity: number][];
 }
 
 /** The instant changes of a shot, by node index: the frame each falls on, the first at or after its moment. */
@@ -702,13 +709,33 @@ export function swapFrames(c: CompiledShot): Map<number, Swapped> {
     const n = c.byId.get(k.target);
     if (!n) continue;
     let s = out.get(n.index);
-    if (!s) out.set(n.index, (s = { opacity: new Set(), fill: new Set(), outline: new Set() }));
+    if (!s) out.set(n.index, (s = { opacity: new Set(), fill: new Set(), outline: new Set(), shows: [] }));
     const f = cutFrame(k.at);
-    if (k.opacity !== undefined) s.opacity.add(f);
+    if (k.opacity !== undefined) {
+      s.opacity.add(f);
+      s.shows.push([f, k.opacity]);
+    }
     if (k.fill !== undefined) s.fill.add(f);
     if (k.points !== undefined) s.outline.add(f);
   }
+  for (const s of out.values()) s.shows.sort((a, b) => a[0] - b[0]);
   return out;
+}
+
+/**
+ * 1 at each frame at which the node is out of sight by a swap that hid it, or before the swap that first shows it,
+ * written into `out`.
+ */
+function hiddenBySwap(swapped: Swapped | undefined, frames: number, out: Uint8Array): void {
+  out.fill(0);
+  const shows = swapped?.shows ?? [];
+  if (shows.length && shows[0]![1] >= T.visibleAlpha) out.fill(1, 0, Math.max(0, Math.min(frames, shows[0]![0])));
+  for (let i = 0; i < shows.length; i++) {
+    const [from, opacity] = shows[i]!;
+    if (opacity >= T.visibleAlpha) continue;
+    const to = i + 1 < shows.length ? shows[i + 1]![0] : frames;
+    out.fill(1, Math.max(0, from), Math.min(frames, to));
+  }
 }
 
 /** Jumps, abrupt starts and stops, mechanical moves and strobing speed of every node, link, emitter and the camera. */
@@ -721,6 +748,9 @@ export function detectMotion(series: MotionSeries): Finding[] {
   const st = newSteps(F);
   const big = new Uint8Array(F);
   const okSeen = new Uint8Array(F);
+  const okAround = new Uint8Array(F);
+  const seenAround = new Uint8Array(F);
+  const swapHid = new Uint8Array(F);
   const okSize = new Uint8Array(F);
   // Below this no detector has anything to say about a channel.
   const quiet = Math.min(T.jumpPx / 2, T.abruptMinPx, T.mechMinSpeedPx);
@@ -747,12 +777,26 @@ export function detectMotion(series: MotionSeries): Finding[] {
       okSeen[f] = st.seen[f] && st.inFrame[f] && big[f] ? 1 : 0;
       okSize[f] = st.faintless[f] && st.inFrame[f] && big[f] ? 1 : 0;
     }
+    // The steps around a step, and the steps a move runs through, include those the node took while hidden by a swap.
+    let around = okSeen;
+    let runs: Uint8Array | undefined;
+    if (swapped?.shows.length) {
+      hiddenBySwap(swapped, F, swapHid);
+      const there = (f: number): boolean => visibleAt(s, f) || swapHid[f] === 1;
+      for (let f = 1; f < F; f++) {
+        const both = there(f - 1) && there(f) && !atSeam(series, f);
+        okAround[f] = okSeen[f] || (both && st.inFrame[f] && big[f]) ? 1 : 0;
+        seenAround[f] = st.seen[f] || both ? 1 : 0;
+      }
+      around = okAround;
+      runs = seenAround;
+    }
     // The place and the turn of a rigid body come from the solver, where a
     // contact changes them within a frame; its size and opacity are animated
     // like those of any node.
     if (!s.solver) {
-      if (st.largest[0] >= quiet) jumps(s.id, pos, okSeen, F, mine);
-      if (st.largest[1] >= quiet) jumps(s.id, rot, okSeen, F, mine);
+      if (st.largest[0] >= quiet) jumps(s.id, pos, okSeen, F, mine, around);
+      if (st.largest[1] >= quiet) jumps(s.id, rot, okSeen, F, mine, around);
     }
     if (st.largest[2] >= quiet) jumps(s.id, scl, okSize, F, mine);
     // Opacity: a third of full opacity in one frame is a pop.
@@ -795,8 +839,9 @@ export function detectMotion(series: MotionSeries): Finding[] {
       const flat: Finding[] = [];
       st.channels.forEach((ch, i) => {
         if ((s.solver && ch !== scl) || st.largest[i]! < quiet) return;
-        if (ch === pos) abrupt(s.id, ch, st, F, onsets, eased, hops.launches, hops.landings);
-        else abrupt(s.id, ch, st, F, onsets, eased);
+        const steps = { seen: st.seen, inFrame: st.inFrame, around: runs };
+        if (ch === pos) abrupt(s.id, ch, steps, F, onsets, eased, hops.launches, hops.landings);
+        else abrupt(s.id, ch, steps, F, onsets, eased);
         mechanical(s.id, ch, st, s, F, flat);
       });
       // A content with a level: the travel of its surface is judged like a move.

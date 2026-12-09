@@ -1,4 +1,4 @@
-// The body of a character: two-bone reach, limbs, mittens, shoes, the figure
+// The body of a character: two-bone reach, limbs, gloves and mittens, shoes, the figure
 // that assembles them, and its moves (pose, walk, grip). What each does, what
 // it refuses, and the numbers the acceptance asks for: a hand on its target
 // within half a pixel, a planted foot that drifts at most a pixel.
@@ -13,7 +13,9 @@ import {
   computeWorld,
   drive,
   figure,
+  glove,
   grip,
+  HAND_POSES,
   layer,
   limb,
   mitten,
@@ -35,6 +37,7 @@ import {
   type View,
 } from '../src/index.ts';
 import { mittenHold, mittenOutline, MITTEN_POSES } from '../src/character/hands.ts';
+import { gloveHold, liesUnder } from '../src/character/glove.ts';
 import { shoeOutline } from '../src/character/feet.ts';
 import { FPS } from '../src/core/time.ts';
 import type { CompiledShot } from '../src/scene/compile.ts';
@@ -146,6 +149,62 @@ test('mitten: every pose has the same number of points, so that one changes into
   assert.throws(() => m.to('claw' as never, { at: 2 }), SceneError);
 });
 
+test('glove: every pose a fixed drawing in slots of fixed sizes; to() shows, hides and swaps outlines whole; lay() puts it under or over the forearm', () => {
+  const g = glove({ id: 'hand', size: 60, wrist: 34, color: 'light.cream', line: 'deep.night', ink: true });
+  assert.deepEqual([g.node.id, g.under.id, g.over.id], ['hand', 'hand-under', 'hand-over']);
+  assert.deepEqual(g.groups, ['hand', 'hand-under', 'hand-over'], 'three groups placed and turned alike');
+  assert.equal(g.lies, 'over');
+  // Two copies of the drawing in the arm's outline, one shown at a time; the parts in front each outlined.
+  assert.equal(g.under.opacity, 0, 'the copy under the forearm is hidden while it lies over it');
+  assert.ok(g.over.children.every((c) => c.type === 'group' && c.ink !== undefined), 'the parts in front are outlined each by itself');
+  const count = (n: SceneNode): number => (n.type === 'shape' && n.shape.kind === 'polygon' ? n.shape.points.length : n.type === 'stroke' ? n.path.points.length : 0);
+  const slots = (n: GroupNode): number[] => n.children.map(count);
+  const before = slots(g.node);
+  // Every pose changes outlines in place: a swap gives a node as many points as it has.
+  const nodes = new Map<string, SceneNode>();
+  const walkTree = (n: SceneNode): void => {
+    nodes.set(n.id, n);
+    ((n as GroupNode).children ?? []).forEach(walkTree);
+  };
+  [g.node, g.under, g.over].forEach(walkTree);
+  let t = 1;
+  for (const p of [...HAND_POSES.slice(1), 'relaxed' as const]) {
+    const keys = g.to(p, { at: t });
+    assert.ok(keys.length > 0, `relaxed and ${p} differ`);
+    for (const k of keys) {
+      assert.equal(k.kind, 'swap', `${p}: a pose changes at once`);
+      const target = nodes.get((k as { target: string }).target);
+      assert.ok(target, `${p}: a key of a part of the glove`);
+      const pts = (k as { points?: Vec2[] }).points;
+      if (pts) assert.equal(pts.length, count(target!), `${p}: "${target!.id}" keeps its count of points`);
+    }
+    t += 1;
+  }
+  assert.deepEqual(slots(g.node), before);
+  assert.deepEqual(g.to('relaxed', { at: t }), [], 'no change, no keys');
+  // Under and over: the copies swap whether they are seen.
+  const down = g.lay(true, { at: 9 });
+  assert.deepEqual(down.map((k) => [(k as { target: string }).target, (k as { opacity?: number }).opacity]), [['hand-under', 1], ['hand', 0]]);
+  assert.equal(g.lies, 'under');
+  assert.deepEqual(g.lay(true, { at: 10 }), []);
+  // A hand pointing toward the light (up and to the left) lies under the forearm; one pointing away, over it.
+  const light: Vec2 = [-Math.SQRT1_2, -Math.SQRT1_2];
+  assert.equal(liesUnder(-135, light, false), true);
+  assert.equal(liesUnder(45, light, true), false);
+  assert.equal(liesUnder(-45 - 70, light, false), liesUnder(-45 - 70, light, true), 'well toward the light: under either way');
+  // It holds things in its palm, beyond the wrist; a wider wrist makes a wider hand.
+  assert.ok(gloveHold('grip', 60, 34) > 20 && gloveHold('grip', 60, 34) < 60);
+  const spread = (n: GroupNode): number => {
+    const ys = n.children.flatMap((c) => (c.type === 'shape' && c.shape.kind === 'polygon' ? c.shape.points.map((q) => q[1]) : []));
+    return Math.max(...ys) - Math.min(...ys);
+  };
+  assert.ok(spread(glove({ id: 'w', size: 60, wrist: 40, color: 'light.cream' }).node) > 1.1 * spread(glove({ id: 'n', size: 60, wrist: 28, color: 'light.cream' }).node));
+  assert.equal(glove({ id: 'bare', size: 60, color: 'light.cream' }).node.children.filter((c) => c.type === 'stroke').length, 0, 'no creases without a line colour');
+  assert.throws(() => glove({ id: 'hand', size: 60, color: 'light.cream', pose: 'claw' as never }), SceneError);
+  assert.throws(() => glove({ id: 'hand', size: 60, color: 'light.cream', wrist: 2 }), SceneError);
+  assert.throws(() => g.to('claw' as never, { at: 20 }), SceneError);
+});
+
 test('shoe: a sole flat on the ground under its ankle, pointing its way; it refuses a flat shoe or a third way to point', () => {
   const o = shoeOutline(80, 36, 24, 1);
   const bottom = Math.max(...o.map((p) => p[1]));
@@ -175,13 +234,19 @@ test('figure: one group with named parts; from the side the far arm is behind th
   const front = make({ view: 'front' });
   const o2 = idsOf(front.node);
   assert.ok(o2.indexOf('f-torso') < o2.indexOf('f-arm-l') && o2.indexOf('f-torso') < o2.indexOf('f-arm-r'), 'front: both arms over the torso');
-  // What it holds lies between its palms and its thumbs.
+  // What it holds lies between its palms and what of its hands lies in front: a glove's fingers, a mitten's thumb.
   const held = make({ held: [{ ...side.node, id: 'prop', children: [] } as SceneNode] });
   const o3 = idsOf(held.node);
-  assert.ok(o3.indexOf('f-hand-r') < o3.indexOf('prop') && o3.indexOf('prop') < o3.indexOf('f-hand-r-thumb'));
+  assert.ok(o3.indexOf('f-hand-r') < o3.indexOf('prop') && o3.indexOf('prop') < o3.indexOf('f-hand-r-over'));
+  assert.ok(o3.indexOf('f-hand-r-under') < o3.indexOf('f-arm-r') && o3.indexOf('f-arm-r') < o3.indexOf('f-hand-r'), 'a glove: drawn under the end of the forearm and over it');
+  assert.deepEqual(held.ids.hands.r, ['f-hand-r', 'f-hand-r-under', 'f-hand-r-over']);
+  const mittened = figure({ id: 'f', ...LOOK, hands: 'mitten', held: [{ ...side.node, id: 'prop', children: [] } as SceneNode] });
+  const o4 = idsOf(mittened.node);
+  assert.ok(o4.indexOf('f-hand-r') < o4.indexOf('prop') && o4.indexOf('prop') < o4.indexOf('f-hand-r-thumb'), 'a mitten: its palm, what it holds, its thumb');
+  assert.throws(() => figure({ id: 'f', ...LOOK, hands: 'claw' as never }), SceneError);
   // Silhouettes, each outlined as one: from the side the far limbs, the trunk, the near arm; none without ink.
   const groups = (side.node.children[0] as GroupNode).children.filter((n) => n.type === 'group') as GroupNode[];
-  assert.deepEqual(groups.map((g) => [g.id, g.ink !== undefined && g.ink !== false]), [['f-far', true], ['f-trunk', true], ['f-near-r', true]]);
+  assert.deepEqual(groups.map((g) => [g.id, g.ink !== undefined && g.ink !== false]), [['f-far', true], ['f-trunk', true], ['f-near-r', true], ['f-hand-r-over', false]], 'and the near hand\'s parts in front, each outlined by itself');
   const bare = figure({ id: 'f', ...LOOK, view: 'right', ink: false });
   assert.ok(((bare.node.children[0] as GroupNode).children.filter((n) => n.type === 'group') as GroupNode[]).every((g) => g.ink === undefined));
   // The head sits on the torso, where a face mounts.
@@ -267,11 +332,12 @@ test('pose: from its turnaround the travel eases in at any overshoot, so a leg s
   }
 });
 
-test('grip: the middle of the mitten stays on a moving point within half a pixel, the arm worked out at every frame', async () => {
+test('grip: the middle of the hand stays on a moving point within half a pixel, the arm worked out at every frame', async () => {
   const f = make({ view: 'right', at: [120, 200], scale: 1 });
   const on = (s: number): Vec2 => [70 + 40 * Math.sin(2 * s), -300 + 30 * s];
   const keys = grip(f, { at: 0.5, dur: 2.5, hand: 'r', on });
-  const hold = mittenHold('grip', f.rig.build.hand);
+  const hold = f.rig.hold!('grip');
+  assert.ok(hold > mittenHold('grip', f.rig.build.hand), 'a glove holds further out than a mitten of its size');
   const { at } = await worlds([f.node], keys, ['f-hand-r', 'f-arm-r'], 3.5);
   let worst = 0;
   // From the end of the reach to the end of the grip.
@@ -282,7 +348,7 @@ test('grip: the middle of the mitten stays on a moving point within half a pixel
     worst = Math.max(worst, dist(mid, [120 + p[0], 200 + p[1]]));
   }
   assert.ok(worst < 0.5, `the hand is on its point within ${worst.toFixed(3)} px`);
-  assert.equal(f.state.hands.r.mitten, 'grip', 'the mitten closed');
+  assert.equal(f.state.hands.r.mitten, 'grip', 'the hand closed');
   // Both hands, and the refusals.
   const g = make({ view: 'front' });
   const both = grip(g, { at: 0, dur: 1, hand: 'both', on: { l: [-60, -420], r: [60, -420] } });

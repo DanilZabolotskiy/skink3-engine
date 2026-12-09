@@ -1,8 +1,8 @@
 # Characters
 
-A character built from parts: a torso with a head on it, two arms and two legs as limbs, mittens for hands and shoes for feet. A `figure` assembles them as one group with named parts; `pose`, `walk` and `grip` animate it. A `person` is a drawn human on the same moves: six bodies, clothes, a head with a jaw, a nose and ears; a `crowd` is many of them waiting. Everything here is made of the engine's own nodes (groups, regions, strokes) and keys (`drive`, `swap`), so a figure renders, bakes and is reviewed as any other content. The short form is in [QUICK-REFERENCE.md](QUICK-REFERENCE.md).
+A character built from parts: a torso with a head on it, two arms and two legs as limbs, gloves for hands and shoes for feet. A `figure` assembles them as one group with named parts; `pose`, `walk` and `grip` animate it. A `person` is a drawn human on the same moves: six bodies, clothes, a head with a jaw, a nose and ears; a `crowd` is many of them waiting. Everything here is made of the engine's own nodes (groups, regions, strokes) and keys (`drive`, `swap`), so a figure renders, bakes and is reviewed as any other content. The short form is in [QUICK-REFERENCE.md](QUICK-REFERENCE.md).
 
-Hands have no fingers: a mitten is a palm and a thumb. Feet are shoes.
+Hands are gloves of three fingers and a thumb, each pose a fixed drawing swapped whole; a mitten (a palm and a thumb) is the other kind of hand. Feet are shoes.
 
 ## A figure
 
@@ -17,23 +17,25 @@ layer({ id: 'stage', depth: 0, nodes: [hero.node] });
 | `at` | `[0, 0]` | the point on the ground under the figure, in its parent's space |
 | `scale`, `depth` | `1`, none | as on any group |
 | `view` | `'front'` | `'front'`, or a side view: `'right'` or `'left'`, the way it faces |
-| `skin`, `shirt`, `pants`, `shoes` | required | palette colours: head, arms and mittens; torso; legs; shoes |
+| `skin`, `shirt`, `pants`, `shoes` | required | palette colours: head, arms and hands; torso; legs; shoes |
 | `ink` | `true` | the outline of its silhouettes, as on a group: `true`, `{ width?, color? }`, or `false` for none |
 | `pose` | `'stand'` | where it starts: a name of `POSES` or a pose (see Poses) |
 | `face` | none | nodes mounted on the head, in its space: the centre of the head, radius `build.head` |
 | `hair` | none | a head of hair, over the face and behind the body: `{ style, color, volume?, parting?, spring?, breeze?, seed? }` (see Hair) |
 | `held` | none | what it holds, drawn over its palms and under its thumbs, in the space of its body |
 | `build` | `BUILD` | the sizes of its parts, any of them: `head` 86 (radius), `torso` `{ w: 150, h: 180, radius: 56 }`, `arm` `{ upper: 100, lower: 92, width: 32 }`, `leg` `{ upper: 104, lower: 100, width: 38 }`, `hand` 58, `shoe` `{ length: 84, height: 36, ankle: 24 }`; and its flesh, `muscle` 0 and `fat` 0 (0 to 1.5, see Muscle and fat). About 550 units tall |
-| `line` | none | the colour of the lines of muscle on its chest (the pecs, the abs); none without it |
+| `line` | none | the colour of the lines of muscle on its chest (the pecs, the abs) and of the creases between the fingers; none without it |
+| `hands` | `'glove'` | the kind of hand: `'glove'` (three fingers and a thumb) or `'mitten'` (see The parts alone) |
+| `light` | `'top-left'` | where the shot's light comes from (as a lit shape takes it, or degrees): a hand pointing toward it lies under its forearm |
 | `lit` | `true` | the light of its shapes |
 
 - **The space of the body** (`held`, `grip`'s points): its origin is on the ground under the pelvis of the figure as it stood when it was made, x and y as on screen. A `walk` moves the body, and what it holds goes with it.
 - **The figure's group is the scene's**: place it, scale it, `popIn`, `moveTo`, `fadeTo` it. Its parts are the figure's: their keys come from its moves.
-- **A figure is drawn as silhouettes, back to front,** each a group with `ink`, outlined as one with no line inside it: from the side, `hero-far` (the far arm with its mitten, the far leg with its shoe), `hero-trunk` (the near leg, the torso and the head) and `hero-near-r` (the near arm and its palm); from the front, `hero-trunk` (both legs, the torso, the head), then `hero-near-l` and `hero-near-r`. So an arm across the body shows its outline. What the figure holds comes next, then the thumbs in front of the body, each outlined by itself over it.
+- **A figure is drawn as silhouettes, back to front,** each a group with `ink`, outlined as one with no line inside it: from the side, `hero-far` (the far arm with its hand, the far leg with its shoe), `hero-trunk` (the near leg, the torso and the head) and `hero-near-r` (the near arm and its hand); from the front, `hero-trunk` (both legs, the torso, the head), then `hero-near-l` and `hero-near-r`. So an arm across the body shows its outline. What the figure holds comes next, then the parts of the hands in front of it (a fist's knuckles, the fingers round a grip; a mitten's thumb), each outlined by itself over it.
 
 ## Parts and their ids
 
-`hero.ids` names them: `figure`, `body` (`hero-body`, what a walk moves), the silhouettes `far`, `trunk` and `near`, `torso` (`hero-torso`, its pivot at the pelvis), `chest` (the shape of the torso), `head` (`hero-head`, a group at the centre of the head that a face mounts on), and per side `arm`, `hand`, `thumb`, `leg`, `shoe`: `hero-arm-l`, `hero-hand-r`, `hero-hand-r-thumb`, `hero-leg-l`, `hero-shoe-r`.
+`hero.ids` names them: `figure`, `body` (`hero-body`, what a walk moves), the silhouettes `far`, `trunk` and `near`, `torso` (`hero-torso`, its pivot at the pelvis), `chest` (the shape of the torso), `head` (`hero-head`, a group at the centre of the head that a face mounts on), and per side `arm`, `hand`, `thumb`, `leg`, `shoe`: `hero-arm-l`, `hero-hand-r`, `hero-leg-l`, `hero-shoe-r`. `hands.l` and `hands.r` list the nodes placed at each wrist: for a glove `hero-hand-r` (over the end of the forearm), `hero-hand-r-under` (under it) and `hero-hand-r-over` (the parts in front), and `thumb` is the last of them; for a mitten `hero-hand-r` and `hero-hand-r-thumb`.
 
 - **`l` and `r`**: from the front, `l` is the limb on the left of the screen. From the side, `r` is the near limb and `l` the far one, whichever way the figure faces.
 - **A limb is one smooth outline** swept along a curve through its root, its joint and its end (shoulder, elbow, wrist; hip, knee, ankle), its width at each point along it fixed by a profile of its flesh: a bent elbow has no seam, and nothing swims as it moves. Its joint is worked out by two-bone inverse kinematics from where its end reaches for. The curve of a bend is at least one and a half times as wide as the limb is thick on its inside, and takes up to 60 % of each bone for it, so the inside of a bend never folds over itself; a fold sharper than about 125 degrees on a very muscular arm still cannot be drawn as one outline, and is refused. The torso is swept the same way along its spine.
@@ -52,7 +54,7 @@ pose(hero, { hips: [0, 0.1], lean: 8, armR: { hand: [0.9, -0.3], mitten: 'open',
 |---|---|
 | `hips` | `[forward, down]` in leg lengths: how far the pelvis moves from where straight legs hold it. A stand is `[0, 0.012]`, a sit about `[0, 0.42]` |
 | `lean`, `head` | degrees forward: the torso about the pelvis, the head on the torso |
-| `arms`, `armL`, `armR` | both arms, or one over both: `hand` `[forward, down]` in arm lengths from the shoulder (`[0, 1]` hangs straight down), `bend` (1 or -1: which side the elbow bends to), `turn` (degrees the mitten turns from the forearm), `mitten` (its pose) |
+| `arms`, `armL`, `armR` | both arms, or one over both: `hand` `[forward, down]` in arm lengths from the shoulder (`[0, 1]` hangs straight down), `bend` (1 or -1: which side the elbow bends to), `turn` (degrees the hand turns from the forearm), `mitten` (the hand's pose, of `HAND_POSES`, for either kind of hand) |
 | `legs`, `legL`, `legR` | `foot` `[forward, up]` in leg lengths, from under the hip; `bend`, the side of the knee; `toe`, degrees the shoe turns, its toe down |
 
 What a pose leaves out is the standing pose's: at ease, never at attention. The weight is on one leg, the pelvis over it and the other foot loose; the torso tilts a little against it and the head against the torso; the elbows are a little bent and the hands hang relaxed a little off the hips. From the front a muscular body's hands hang further out (`STAND_SPREAD`, 0.08 arm lengths for each unit of muscle). A hand or a foot out of reach is reached for: the limb lies straight toward it.
@@ -61,11 +63,11 @@ What a pose leaves out is the standing pose's: at ease, never at attention. The 
 
 ## Moves
 
-A figure's moves are planned in order of time: each starts where the last ended, and one that starts before the last ends is refused. Each returns keys for the timeline: a `drive` of every part that moves, with a sample at every frame, and the `reshape` keys of the mittens. `hero.until` is when its last move ends, `hero.state` where it left the rig, `hero.parts()` where its parts are then.
+A figure's moves are planned in order of time: each starts where the last ended, and one that starts before the last ends is refused. Each returns keys for the timeline: a `drive` of every part that moves, with a sample at every frame, and the `swap` keys of the hands. `hero.until` is when its last move ends, `hero.state` where it left the rig, `hero.parts()` where its parts are then.
 
 ### `pose(fig, to, { at, dur?, anticipation?, overshoot? })`
 
-Into a pose, over `dur` (0.6 s), with an anticipation (0.05) and an overshoot (0.08), shares of the move, and a settle. The body backs away over the first quarter of the time, turns round at rest and eases into its travel, runs past and settles back: from rest to rest at any overshoot, so the review sees no jolt. The elbows and knees open or close evenly, not the reach of the hand or the height of the pelvis, so that a joint near straight does not kick out at the start. The hands swing round the shoulders on arcs; the feet stand while the body backs away, then step to their places with a lift; the mittens change their pose half-way.
+Into a pose, over `dur` (0.6 s), with an anticipation (0.05) and an overshoot (0.08), shares of the move, and a settle. The body backs away over the first quarter of the time, turns round at rest and eases into its travel, runs past and settles back: from rest to rest at any overshoot, so the review sees no jolt. The elbows and knees open or close evenly, not the reach of the hand or the height of the pelvis, so that a joint near straight does not kick out at the start. The hands swing round the shoulders on arcs; the feet stand while the body backs away, then step to their places with a lift; the hands change their pose half-way, on a frame.
 
 ### `walk(fig, { at, to, pace?, stride?, lift?, bob?, swing?, lean? })`
 
@@ -75,7 +77,7 @@ The keys of the shoes carry the windows in which each stands on the ground (`pla
 
 ### `grip(fig, { at, dur, hand, on, reach?, mitten?, turn?, bend? })`
 
-A hand takes hold of a point and follows it for `dur` seconds: `hand` `'l'` or `'r'` with `on` a point, or `'both'` with `on: { l, r }`. A point is `[x, y]` in the space of the body, or a function of the seconds since `at` that gives it: the same function that moves the prop, so the hand moves with it. Each hand reaches its point over `reach` (0.35 s) along an arc round its shoulder, its mitten closes into `mitten` (`'grip'`) half-way, and from then on the middle of the mitten is on the point at every frame. The rest of the figure holds still; the next move lets go.
+A hand takes hold of a point and follows it for `dur` seconds: `hand` `'l'` or `'r'` with `on` a point, or `'both'` with `on: { l, r }`. A point is `[x, y]` in the space of the body, or a function of the seconds since `at` that gives it: the same function that moves the prop, so the hand moves with it. Each hand reaches its point over `reach` (0.35 s) along an arc round its shoulder, its hand closes into `mitten` (`'grip'`) half-way, and from then on where the hand holds (`fig.rig.hold(pose)`) is on the point at every frame. The rest of the figure holds still; the next move lets go.
 
 ```ts
 const bar = rect({ id: 'bar', at: [0, -555], w: 440, h: 22, radius: 8, fill: 'light.snow' });
@@ -91,7 +93,8 @@ The figure is made of these; a scene may use them by themselves.
 
 - **`reach(root, target, upper, lower, bend?)`**: two-bone inverse kinematics by the law of cosines. It returns the `joint`, the `end` (the target itself, or the nearest point the limb reaches) and `clamped`. `bend` 1 puts the joint clockwise of the line from root to target as seen on screen (for a line straight down, to the left); -1 the other side.
 - **`limb({ id, points, width, color, ink?, smooth? })`**: a stroke through the joints, with round ends and `ink` as any stroke takes it. Drive or reshape its points.
-- **`mitten({ id, size, color, ink?, pose?, side?, at?, rotation?, lit? })`**: a palm (the region `id`) and a thumb (the stroke `id-thumb`) at one place, `size` long from the wrist along +x: list the palm, what it holds, then the thumb, and move both alike. `MITTEN_POSES`: `relaxed` (the default: a little cupped, the thumb apart), `open` (an open palm), `fist` (the thumb across it), `grip`, `point` (a mitten that narrows to a point), `flat`, all outlines of the same points. `wrist` (`0.56 × size`, 0.2 to 1.2 of it) is how wide its cuff is, so that a hand fits its forearm: a figure and a person give the width of the arm at the wrist. `m.to(pose, { at })` returns the `swap` keys that change it on a frame; with `dur` (at least 0.1 s), `reshape` keys that turn it over that time. `side` -1 mirrors it (the thumb on the other side).
+- **`glove({ id, size, wrist?, color, line?, lineWidth?, ink?, pose?, side?, at?, rotation?, lit?, under? })`**: a hand of three fingers and a thumb, about 1.2 × `size` long from the wrist (its place) along +x, `wrist` (`0.56 × size`) wide where it meets the forearm, `line` the colour of the creases between fingers that touch. It is three groups, placed and turned alike: `under` (`id-under`) and `node` (`id`), two copies of its drawing, one shown at a time, listed before and after the forearm in one silhouette with it; and `over` (`id-over`), the parts in front (a fist's knuckles and thumb, the fingers round a grip, the curled fingers of a point), each outlined by itself, listed after what the hand holds. `HAND_POSES`: `relaxed` (the default: the fingers together, curling a little), `open`, `wave`, `flat`, `fist`, `thumbsup`, `grip`, `point`. Each pose is a fixed drawing: every slot (four fingers, a palm, two creases, four parts in front) keeps its number of points in every pose, so `g.to(pose, { at })` changes it whole with `swap`, `show` and `hide` keys on a frame, and the rig check holds. `g.lay(under, { at })` lays it under the end of the forearm or over it: a figure and a person lay a hand under it while it points toward the light (`liesUnder(rotation, light, was)`, with a margin so that it does not flicker), so the shade of the forearm meets the lit glove without a seam. `gloveHold(pose, size, wrist)` is where it holds, in units from the wrist.
+- **`mitten({ id, size, color, ink?, pose?, side?, at?, rotation?, lit? })`**: a palm (the region `id`) and a thumb (the stroke `id-thumb`) at one place, `size` long from the wrist along +x: list the palm, what it holds, then the thumb, and move both alike. `MITTEN_POSES` (the same as `HAND_POSES`): `relaxed` (the default: a little cupped, the thumb apart), `open` (an open palm), `wave`, `fist` (the thumb across it), `thumbsup`, `grip`, `point` (a mitten that narrows to a point), `flat`, all outlines of the same points. `wrist` (`0.56 × size`, 0.2 to 1.2 of it) is how wide its cuff is, so that a hand fits its forearm: a figure and a person give the width of the arm at the wrist. `m.to(pose, { at })` returns the `swap` keys that change it on a frame; with `dur` (at least 0.1 s), `reshape` keys that turn it over that time. `side` -1 mirrors it (the thumb on the other side).
 - **`shoe({ id, length, height, ankle, color, ink?, toe?, at?, rotation?, lit? })`**: a region whose place is the ankle, its sole `ankle` units below it, flat, its toe toward +x (`toe` 1) or -x.
 
 ## The head
@@ -235,12 +238,13 @@ A person is a drawn human, as the secondary people of a scene: runners, judges, 
 | `bottom` | required | `{ kind, color }`, `kind` one of `BOTTOMS`: `'shorts'`, `'trousers'`, `'skirt'` |
 | `hair`, `beard` | none | `hair()`'s look `{ style, color, ... }`, mounted as on a figure; a beard's colour |
 | `face` | required | `face()`'s options without `id`, `r` and `at` (the head gives them), or `null`. Toon eyes (`'oval'`) suit people |
-| `line` | the face's ink | the lines inside the body: the nose, the ears, the lines of muscle |
+| `line` | the face's ink | the lines inside the body: the nose, the ears, the lines of muscle, the creases between the fingers |
+| `hands`, `light` | `'glove'` (`'mitten'` when `far`), `'top-left'` | as on a figure |
 | `pose`, `held`, `ink`, `lit` | as on a figure | |
 | `far` | `false` | seen far away: fewer points, dots for eyes, no nose, no lines in the ears or of muscle |
 
 - **Its head** is an oval with the jaw of its type, a nose and ears, the face on it and the hair over it. From the side the face is drawn toward the front, with the near eye and brow; the far ones are left out.
-- **Its body** is drawn as a figure's: each limb and the torso one swept outline, the mittens, the shoes and the head rigid. Clothes are swept with the part they cover, so a sleeve, a trouser leg or the hem of a jacket bends and moves with it, never apart. A shirt hugs the shoulders, and a sleeve follows the round of the deltoid close over it and flares a little toward its hem on the upper arm. Lines of muscle fade in from a muscle of about 0.4.
+- **Its body** is drawn as a figure's: each limb and the torso one swept outline, the hands, the shoes and the head rigid. Clothes are swept with the part they cover, so a sleeve, a trouser leg or the hem of a jacket bends and moves with it, never apart. A shirt hugs the shoulders, and a sleeve follows the round of the deltoid close over it and flares a little toward its hem on the upper arm. Lines of muscle fade in from a muscle of about 0.4.
 - **It breathes**: its spine lengthens by `BREATH` (a share of its height) and back, slowly, in every move.
 - **`viewTo(p, view, { at, pose? })`** turns it to another of its `views` at once, as an animator swaps a drawing: one body is hidden and the other shown on that frame, standing where it stood, in `pose` (`'stand'`). A walk is for a side view, as on a figure.
 - **`idle(p, { from, to, seed?, claps?, waves?, sway?, blink? })`** makes it wait: it breathes, shifts its weight from foot to foot (`sway`, 0.5), tilts its head now and then, and blinks (toon eyes; `blink`, `true`). `claps` and `waves` are how many of each it makes in the span, on average (0). It is a move like any other: the next starts after `to`.
@@ -277,7 +281,7 @@ At a muscle of 1 the body reads as muscular at a glance, a V from broad shoulder
 
 `skink3 rig <scene.ts>` (and `checkRig(compiled, bake)` with `formatRig`) checks every character that promises its geometry, as figures and persons do, at every frame:
 
-- **rigid parts** (mittens, thumbs, shoes, the head and its parts) are bit for bit one of their own outlines, at one size: they change only by a swap;
+- **rigid parts** (the parts of the hands, shoes, the head and its parts) are bit for bit one of their own outlines, at one size: they change only by a swap;
 - **swept parts** (limbs, the torso, clothes) are as wide at each station as their flesh says, within `RIG_BOUNDS.width` (0.1 px), and keep their widths outside a change of flesh;
 - **joints** (the neck and the head, shoulders, wrists, hips, ankles, where a sleeve or a trouser leg meets its limb) close within `RIG_BOUNDS.joint` (0.5 px);
 - **order**: no part of a character appears or vanishes at once but by a swap, and no depth of one is driven.
@@ -288,7 +292,7 @@ It prints a line for each character and fails (exit 1) on any finding, with the 
 
 - Hair that meets anything: its locks swing through the shoulders, a hand or a hat.
 - A figure turning from a side view to the front, or around (a person swaps views with `viewTo`, at once); a run, a jump, stairs or a slope; feet that follow uneven ground.
-- A three-quarter view of a person, folds of cloth, fingers.
+- A three-quarter view of a person, folds of cloth, fingers that bend one by one (a hand changes pose by a swap).
 - A grip of a point in another figure or another layer: it is given in the space of the body.
 - Moves of two parts at once (a walk with a grip): one move at a time.
 - Lip shapes read from the sounds of words (visemes): the forms of a talk follow its loudness alone.

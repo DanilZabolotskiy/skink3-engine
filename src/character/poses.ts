@@ -18,8 +18,9 @@ export interface ArmPose {
   readonly hand?: Vec2;
   /** The side the elbow bends to (see reach()), as for a figure facing right. */
   readonly bend?: Bend;
-  /** Degrees the mitten turns from the line of the forearm. */
+  /** Degrees the hand turns from the line of the forearm. */
   readonly turn?: number;
+  /** The pose of the hand, a glove's or a mitten's (HAND_POSES). */
   readonly mitten?: MittenPose;
 }
 
