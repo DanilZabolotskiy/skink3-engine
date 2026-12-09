@@ -499,6 +499,12 @@ export function computeWorld(c: CompiledShot, frame: number, poses: PoseSource, 
       // The stick keeps its first end and its length; the spring only turns it.
       const lever = (node.shape.length - 2 * node.shape.r) * Math.max(xf.scale, 0.05);
       xf = { ...xf, rot: poses.sway(n.springSlot, frame, [xf.x, xf.y], xf.rot, lever, xf.scale > HIDDEN) };
+    } else if (n.springKind === 'sway' && node.type === 'group' && node.sway) {
+      // A group swings as a stick from its place to its tip would: it keeps its place, and the spring turns it.
+      const [tx, ty] = node.sway.tip;
+      const toward = Math.atan2(ty, tx);
+      const lever = Math.hypot(tx, ty) * Math.max(xf.scale, 0.05);
+      xf = { ...xf, rot: poses.sway(n.springSlot, frame, [xf.x, xf.y], xf.rot + toward, lever, xf.scale > HIDDEN) - toward };
     }
     // On a plane with a ground: how high the ground stands the node, and the camera's height over that.
     let base = 0;

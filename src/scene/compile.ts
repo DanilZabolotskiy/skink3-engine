@@ -942,7 +942,10 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       case 'group':
         if (node.cast) colors['cast'] = col(node, 'cast.color', node.cast.color);
         if (node.fog) colors['fog'] = col(node, 'fog.color', node.fog.color);
-        if (node.follow) {
+        if (node.sway) {
+          springKind = 'sway';
+          springSpec = node.sway.spring;
+        } else if (node.follow) {
           springKind = 'follow';
           springSpec = node.follow;
         }

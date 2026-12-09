@@ -465,6 +465,12 @@ export interface GroupNode extends NodeBase {
   readonly screen?: { readonly size: number; readonly least?: number; readonly most?: number; readonly keep?: number };
   readonly children: readonly SceneNode[];
   readonly follow: SpringSpec | null;
+  /**
+   * The group swings on a spring about its place, as a stick from there to `tip` (a point in its own space) would: it
+   * leans against the sideways travel of its tip, swings back past its rest and settles (see sway on a capsule).
+   * `breeze` (units a second) is a gentle wind that its tip leans against too. Left out: it turns as it is told.
+   */
+  readonly sway?: { readonly spring: SpringSpec; readonly tip: Vec2; readonly breeze: number };
   readonly idle: IdleSpec | null;
   /** Id of a shape of the same layer: the group is drawn only inside that shape's outline. */
   readonly clipTo?: string | null;

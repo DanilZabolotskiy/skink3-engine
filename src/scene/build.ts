@@ -1165,6 +1165,12 @@ export function group(o: {
   upright?: boolean;
   children?: readonly SceneNode[];
   follow?: SpringSpec;
+  /**
+   * The group swings on a spring about its place, as a stick from there to `tip` (a point in its own space, required)
+   * would: hair, a tail, a flag on its pole. `spring` is a preset or { f, z, r } (default 'light'); `breeze`, units a
+   * second (default 0, up to 2000), a gentle wind its tip leans against.
+   */
+  sway?: { tip: Vec2; spring?: SpringSpec; breeze?: number };
   idle?: IdleSpec;
   /** Id of a shape of the same layer: the group is drawn only inside that shape's outline. */
   clipTo?: string | readonly string[];
@@ -1245,7 +1251,7 @@ export function group(o: {
   sound?: string;
 }): GroupNode {
   const where = `group("${o?.id}")`;
-  checkKeys(where, o, ['id', 'at', 'rotation', 'scale', 'opacity', 'upright', 'children', 'follow', 'idle', 'clipTo', 'sound', 'depth', 'plane', 'back', 'tall', 'ground', 'fog', 'soft', 'sort', 'cast', 'detail', 'screen', 'ink', 'look']);
+  checkKeys(where, o, ['id', 'at', 'rotation', 'scale', 'opacity', 'upright', 'children', 'follow', 'sway', 'idle', 'clipTo', 'sound', 'depth', 'plane', 'back', 'tall', 'ground', 'fog', 'soft', 'sort', 'cast', 'detail', 'screen', 'ink', 'look']);
   if (o.look !== undefined && o.look !== 'xray') fail(where, `look must be "xray", got ${JSON.stringify(o.look)}; leave it out to draw the group as it is`);
   if (o.look !== undefined && o.plane !== undefined) fail(where, 'look is for a flat group: a group that lies in a plane is drawn through its perspective');
   if (o.sort !== undefined && o.sort !== 'depth') fail(where, `sort must be "depth" (the children are drawn far to near), got ${JSON.stringify(o.sort)}; leave it out to draw them as listed`);
@@ -1269,6 +1275,7 @@ export function group(o: {
     ...screenOf(where, o.screen, o.plane !== undefined),
     ...inkOf(where, o.ink),
     ...voice(where, o.sound),
+    ...groupSway(where, o.sway, o.follow !== undefined, o.plane !== undefined),
     type: 'group',
     id: idOf(where, o.id),
     ...place(where, o.at),
@@ -1281,6 +1288,25 @@ export function group(o: {
     children: children(where, o.children),
     follow: spring(where, 'follow', o.follow),
     idle: idle(where, o.idle),
+  };
+}
+
+/** The sway of a group, checked; nothing when it is not given, so a group without one is the data it always was. */
+function groupSway(where: string, value: unknown, follows: boolean, plane: boolean): { sway?: GroupNode['sway'] } {
+  if (value === undefined) return {};
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) fail(where, `sway must be { tip, spring?, breeze? }, got ${JSON.stringify(value)}`);
+  checkKeys(`${where} sway`, value, ['tip', 'spring', 'breeze']);
+  if (follows) fail(where, 'use either sway or follow, not both');
+  if (plane) fail(where, 'sway is for a flat group: a group that lies in a plane is a ground or a wall');
+  const v = value as { tip?: unknown; spring?: unknown; breeze?: unknown };
+  const tip = vec(where, 'sway.tip', v.tip);
+  if (Math.hypot(tip[0], tip[1]) < 0.5) fail(where, `sway.tip must lie at least half a unit from the group's place, got ${JSON.stringify(v.tip)}: it is the free end the spring swings`);
+  return {
+    sway: {
+      spring: spring(where, 'sway.spring', (v.spring ?? 'light') as SpringSpec)!,
+      tip,
+      breeze: v.breeze === undefined ? 0 : num(where, 'sway.breeze', v.breeze, 0, 2000),
+    },
   };
 }
 

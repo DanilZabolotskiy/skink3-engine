@@ -96,7 +96,8 @@ emote(mug, 'sweat', { at: 1 }); // MARKS; + dur
 ## Springs and rigid bodies
 
 ```ts
-capsule({ id: 'tail', fill: 'mid.mist', length: 46, r: 8, origin: 'start', sway: 'springy' }); // swings about its first end; or 'heavy', 'light', 'viscous'
+capsule({ id: 'tail', fill: 'mid.mist', length: 46, r: 8, origin: 'start', sway: 'springy' }); // swings about its first end; or 'heavy', 'light', 'viscous'; a shake jolts it
+group({ id: 'lock', sway: { tip: [0, 60], spring: 'light', breeze: 0 }, children: [] }); // swings as a stick to its tip; breeze: units/s of seeded gusts
 circle({ id: 'moon', fill: 'light.cream', r: 9, follow: { f: 2.4, z: 0.26, r: 0 } }); // Hz, damping, response: its place lags; groups, labels too
 rect({ id: 'floor', fill: 'mid.mist', at: [0, 400], w: 600, h: 36, body: { kind: 'fixed' } }); // or 'kinematic': keyed, pushes bodies
 circle({ id: 'ball', fill: 'mid.mist', r: 30, body: { kind: 'dynamic', release: 2, velocity: [0, 0], spin: 0, density: 1, appear: 'always' } }); // waits till release (s); units/s, deg/s; 'release': undrawn till then
@@ -144,14 +145,16 @@ stagger(['a', 'b'], { at: 1, each: 0.1 }, (id, at) => popIn(id, { at })); // + o
 ## Characters
 
 ```ts
-const hero = figure({ id: 'hero', at: [0, 300], view: 'right', skin: 'light.cream', shirt: 'accent.amber', pants: 'dark.indigo', shoes: 'mid.mist' }); // hero.node; or 'front', 'left'; + scale, ink (true), pose, face, held, build
+const hero = figure({ id: 'hero', at: [0, 300], view: 'right', skin: 'light.cream', shirt: 'accent.amber', pants: 'dark.indigo', shoes: 'mid.mist' }); // hero.node; or 'front', 'left'; + scale, ink (true), pose, face, hair, held, build
 pose(hero, 'point', { at: 1 }); // POSES; or { hips, lean, head, arms, armR: { hand: [0.9, -0.3], mitten: 'open' }, legs }; + dur, anticipation, overshoot
 walk(hero, { at: 2, to: 400 }); // side views; + pace, stride, lift, bob, swing, lean
 grip(hero, { at: 5, dur: 2, hand: 'r', on: (t) => [120, -300 + 20 * t] }); // or hand: 'both', on: { l, r }; body space
 reach([0, 0], [120, 80], 100, 90, 1); limb({ id: 'arm', points: [[0, 0], [20, 60], [0, 120]], width: 30, color: 'mid.mist' }); mitten({ id: 'm', size: 58, color: 'mid.mist' }).to('fist', { at: 1 }); shoe({ id: 's', length: 84, height: 36, ankle: 24, color: 'mid.mist' });
+hair({ id: 'h', r: 86, style: 'bob', color: 'dark.plum' }); // HAIR_STYLES; .back before the ball, .front after the face; + view, volume (0.6-1.6), parting (-1-1), spring (HAIR_SPRING), breeze (0-1), seed. figure({ hair: { style, color } })
 ```
 
 - A figure's moves follow each other in time and return keys: a `drive` of each part, every frame; mittens `swap`. Ids: `hero.ids`. docs/CHARACTERS.md.
+- Hair: a mass over the face and one behind the body, each one silhouette; its locks sway by themselves: they trail, swing past and settle, and jolt on a shake.
 
 ## Effects
 
@@ -223,7 +226,7 @@ shot({ ...scene, intended: [intended('dot', 'abrupt-start', 'it is kicked')] });
 
 SCENES.md: **The model in one page**; **Minimal example**; **Space, time, units**; **Colours: the palette**; **Text: string tables**; **`shot`**; **`layer`**; **Nodes**; **Timeline: intents**; **A perspective layer**; **A globe**; **A world map**; **Springs: secondary motion**; **Rigid bodies**, **Kinematic bodies**; **Generating content in a scene**; **Checks**; **Motion review**, **Physics review**, **Contrast review**; **Sound**; **Command line**; **From another repository**; **Programmatic use**; **What is not there yet**.
 
-CHARACTERS.md: **A figure**; **Parts and their ids**; **Poses**; **Moves**; **The parts alone**; **The head**; **A face**.
+CHARACTERS.md: **A figure**; **Parts and their ids**; **Poses**; **Moves**; **The parts alone**; **The head**; **A face**; **Hair**.
 
 MOTION-REVIEW.md, PHYSICS-REVIEW.md: findings, pictures, thresholds.
 

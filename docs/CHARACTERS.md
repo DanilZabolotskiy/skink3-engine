@@ -21,6 +21,7 @@ layer({ id: 'stage', depth: 0, nodes: [hero.node] });
 | `ink` | `true` | the outline of its silhouettes, as on a group: `true`, `{ width?, color? }`, or `false` for none |
 | `pose` | `'stand'` | where it starts: a name of `POSES` or a pose (see Poses) |
 | `face` | none | nodes mounted on the head, in its space: the centre of the head, radius `build.head` |
+| `hair` | none | a head of hair, over the face and behind the body: `{ style, color, volume?, parting?, spring?, breeze?, seed? }` (see Hair) |
 | `held` | none | what it holds, drawn over its palms and under its thumbs, in the space of its body |
 | `build` | `BUILD` | the sizes of its parts, any of them: `head` 86 (radius), `torso` `{ w: 150, h: 180, radius: 56 }`, `arm` `{ upper: 100, lower: 92, width: 32 }`, `leg` `{ upper: 104, lower: 100, width: 38 }`, `hand` 58, `shoe` `{ length: 84, height: 36, ankle: 24 }`. About 550 units tall |
 | `lit` | `true` | the light of its shapes |
@@ -179,8 +180,35 @@ Two showings of one mark may not overlap.
 
 `eye` takes two colours for faces: `iris` (a big eye: an iris where the pupil would be, a pupil half its size in it, a large glint toward the light and a small one across) and `rim` (an ink ring round the white, about a quarter of its radius wide, closed with the lids).
 
+## Hair
+
+```ts
+const ann = figure({ id: 'ann', view: 'right', skin: 'light.cream', shirt: 'mid.jade', pants: 'mid.ocean', shoes: 'accent.coral', hair: { style: 'ponytail', color: 'mid.rose' } });
+const fuzz = hair({ id: 'fuzz', r: 120, style: 'tufts', color: 'dark.plum' }); // on any ball head: fuzz.back behind it, fuzz.front over its face
+```
+
+A head of hair is one or two masses, each outlined as one silhouette: a cap that hugs the head and locks rooted in it, lit as every shape is. The front mass lies over the head and the face (the cap, the fringe, what stands up); the back mass hangs behind the head (from the front, the sides of a bob, a tail, a bun). So it wraps the ball. Nothing in a mass has an outline of its own, so no line shows between its locks: the light on each tells them apart.
+
+`figure({ hair })` mounts it. The front is the last child of `ann-head`, over the face. The back hangs in `ann-head-behind`, in `ann-torso-behind`, groups drawn before the whole body that every move of the figure drives exactly as the head and the torso, so it turns, bobs and nods with the head; nothing of it depends on the limbs. Its ids: `ann-hair-front` and `ann-hair-back`, their caps (`ann-hair-front-cap`), their locks (`ann-hair-front-1`, `-2`, ...) and the second part of a tail (`ann-hair-back-1-end`). `ann.hair.locks` lists the locks.
+
+`hair({ id, r, style, color, ... })` makes one for any ball head of radius `r`: put `back` among the head's children before its ball and `front` after its face, at its centre. `back` is `null` when a style has nothing behind the head. It also takes `view` (`'front'`; a side view faces `'right'` or `'left'`), `ink` (`true`) and `lit` (`true`); on a figure they are the figure's.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `style` | required | one of `HAIR_STYLES`: `'tufts'` (short and messy), `'swept'` (a fringe swept from the parting over the forehead), `'spiky'`, `'bob'` (to the jaw, a blunt fringe), `'ponytail'` (a high tail), `'bun'`, `'cowlick'` (short, one tuft at the crown that will not lie down) |
+| `color` | required | a palette colour |
+| `volume` | `1` | 0.6 (close to the head, short locks) to 1.6 (full, long locks) |
+| `parting` | `0`; `'swept'`: `0.4` | -1 to 1. From the front, from the left of the screen to the right: the parting, the side a ponytail falls to, the fringe of a bob, the tuft of a cowlick. From the side, toward the face: the roots of a swept fringe |
+| `spring` | `HAIR_SPRING` | the spring of a lock of middle length: a preset or `{ f, z, r }`. `HAIR_SPRING`, `{ f: 2.4, z: 0.24, r: 1 }`, lags, swings past and settles within about a second |
+| `breeze` | `0` | a wind the locks sway in, 0 to 1 (brisk) |
+| `seed` | `1` | the scatter of messy locks and each lock's own spring |
+
+- **It moves by itself.** Each lock is a group that sways (SCENES.md, Springs: secondary motion). It trails the head as it moves and turns, swings on past its rest when the head stops and settles: it bounces on a walk, swings on a turn or a jump, jolts when the picture shakes, and sways in a `breeze`. Each lock has its own spring about `spring`: a longer one swings slower, a spike faster, each a little apart, so they never move as one. It is baked as every spring, the same in every render; nothing is keyed.
+- **It stays on.** A lock turns about its root, and its end there is round about it, so at any lean it covers the same disc, which lies inside its cap (or the head, or the lock it hangs on). No lock comes off, however far it swings: at most 57°, as any sway.
+
 ## What is not there yet
 
+- Hair that meets anything: its locks swing through the shoulders, a hand or a hat.
 - A figure turning from a side view to the front, or around; a run, a jump, stairs or a slope; feet that follow uneven ground.
 - A grip of a point in another figure or another layer: it is given in the space of the body.
 - Moves of two parts at once (a walk with a grip): one move at a time.

@@ -441,7 +441,7 @@ shake({ at: 6, amp: 12, layers: { ground: 1.5, far: 0.25 } }),   // the ground j
 - **Layers.** Every layer that moves with the camera shakes by `amp`, near or far; a layer fixed to the frame (`parallax: 0`: titles) stays still. `layers` gives chosen layers a weight of their own, 0 to 4: `{ sky: 0.3 }` barely moves the sky, `{ titles: 1 }` shakes even a layer fixed to the frame. A weight names a layer that exists, or the shot is refused.
 - **Deterministic.** The tremor is two sines on each axis with frequencies that never meet, drawn from its `seed` (an integer, 1): the same key gives the same pixels, and another `seed` another tremor of the same size.
 - **The reviews.** A shake is laid over whatever the camera does, and the camera is judged without it: its drift, its travel, the drift of the layers and its findings are what they are without the shake. Nodes are judged where they are in the stage, so a shake makes no finding of theirs; whether a node is in frame is judged on the picture as shaken. `skink3 motion` says where the shakes are ("shakes: frames 127-161, 18 px at 8 Hz").
-- A shake moves the picture, nothing in the world: bodies, springs and the bake are as without it. It makes no sound: place one with `sfx`. A shot without a shake is the data and the picture it was.
+- A shake moves the picture, nothing in the world: bodies, `follow` and every place in the bake are as without it. Only a `sway` feels it: a stick or a group that sways takes it as a jolt of what holds it, and swings (see Springs: secondary motion). It makes no sound: place one with `sfx`. A shot without a shake is the data and the picture it was.
 
 ### Physics style
 
@@ -962,7 +962,7 @@ It also takes `at`, `rotation`, `scale`, `opacity`, `depth` and `sound`, and it 
 - The motion review judges the lens as a shape, and the picture in it as it slides: when the node it looks at moves over its layer, what is round it slides through the lens `zoom` times as fast, and half the width of the lens or more in a frame is `too-fast`, on the channel `lens` (see Motion review).
 - **Its cost** is that of drawing again what it shows, and of a second evaluation of the frame where the frame holds or samples a part of it: on a map of a sea that draws in 17 to 20 ms a frame at 1080p, a lens of 300 px at zoom 3 adds 7 to 10 ms; it does not grow with the size of the map, only with what is in the lens.
 
-### `group({ id, at?, rotation?, scale?, opacity?, upright?, children?, follow?, idle?, clipTo?, sound?, depth?, plane?, back?, tall?, ground?, fog?, soft?, sort?, cast?, detail?, screen?, look?, ink? })`
+### `group({ id, at?, rotation?, scale?, opacity?, upright?, children?, follow?, sway?, idle?, clipTo?, sound?, depth?, plane?, back?, tall?, ground?, fog?, soft?, sort?, cast?, detail?, screen?, look?, ink? })`
 
 An invisible parent. Its children move, turn and scale with it. Like every node it takes `sound`, the key of its voice (see Sound). A group with no children is useful as an anchor: something for a label to point at or for eyes to look at, which the timeline can move.
 
@@ -983,6 +983,12 @@ Its `scale` may be 0.002 to 500, where every other node takes 0.01 to 100: a gro
 ```ts
 rect({ id: 'inset', at: [610, -330], w: 420, h: 330, radius: 16, lit: false, fill: radial([[0, 'dark.navy'], [1, 'deep.abyss']]) }),
 group({ id: 'clock', at: [610, -330], look: 'xray', clipTo: 'inset', children: [/* its case, face, gears, hand */] }),
+```
+
+`sway: { tip, spring?, breeze? }` hangs the group on a spring at its place: it swings as a stick from there to `tip` would (a point of its own space at least half a unit away, its free end), and everything in it turns with it: a lock of hair, a tail, a flag, a lamp on a cord. `spring` is a preset or `{ f, z, r }` (`'light'`); `breeze` (0 to 2000 units a second, 0) is air that blows past it in seeded gusts. It is a sway as a capsule's is (see Springs: secondary motion). A group takes either `sway` or `follow`, and a group that lies in a plane takes no `sway`.
+
+```ts
+group({ id: 'lamp', at: [0, -400], sway: { tip: [0, 300], spring: 'springy' }, children: [/* its cord down to [0, 300], and its shade */] }),
 ```
 
 `upright: true` makes the group keep its own rotation in the layer's space instead of turning with its parent. It still follows the parent's position and size. Use it for a face on something that rolls or tumbles, such as a rigid body: the eyes stay level while the body turns under them.
@@ -2176,7 +2182,7 @@ stagger(PICKED.map((id) => `deep-${id}`), { at: 4.4, each: 0.22 }, (id, at) => f
 
 ## Springs: secondary motion
 
-`follow` (any shape, group or label) and `sway` (a capsule with `origin: 'start'`) take a preset name or `{ f, z, r }`:
+`follow` (any shape, group or label) and `sway` (a capsule with `origin: 'start'`; a group's `sway: { tip, spring }`) take a preset name or `{ f, z, r }`:
 
 | Preset | f (Hz) | z (damping) | r (response) | Feel |
 |---|---|---|---|---|
@@ -2188,12 +2194,14 @@ stagger(PICKED.map((id) => `deep-${id}`), { at: 4.4, each: 0.22 }, (id, at) => f
 `f` is how fast it reacts, `z` below 1 overshoots, `r` above 0 reacts at once and below 0 anticipates.
 
 - `follow`: the node's position chases the place it would have without the spring. Give it to a child of a moving node (a satellite, an ornament) or to a label.
-- `sway`: the stick keeps its first end and its length, and the spring turns it.
+- `sway`: the stick keeps its first end and its length, and the spring turns it. A group that sways turns about its place, as a stick from there to its `tip` would.
   - It leans against the sideways travel of its free end: back when its parent moves, behind the turn when its parent turns. The free end trails by the distance it travels in `1 / (2π f)` seconds, so a softer spring (a lower `f`) leans more.
   - When the parent stops, the stick swings back, passes its rest direction and settles, the way `f`, `z` and `r` say.
   - It never turns more than 57° away from its rest direction, whatever the parent does and whatever the numbers are: a jump of the parent, a pop or a bump cannot make it snap or whip round. At a sustained high speed it leans about 44°.
   - The lean it follows changes no faster than 6 radians a second, so a parent that jumps or reverses within a frame swings the stick over in a few frames instead of flicking it.
   - It is at rest when it appears: what the parent does while the stick has no size leaves no swing behind.
+  - A shake of its layer jolts it: the shake moves the picture of the layer, the stick takes that as a jolt of what holds it, swings and settles. A layer the shake leaves still leaves it still.
+  - A group's `breeze` (units a second) is air blowing past it, in gusts drawn from the shot's seed. Every swaying group of a shot feels the same gusts, each a moment apart, so a row of them sways as one wind goes through.
 
 Springs are simulated in the bake; nothing about them is left to the renderer.
 

@@ -12,6 +12,7 @@ import { checkKeys, circle, fail, group, num, rect, vec } from '../scene/build.t
 import type { GroupNode, SceneNode } from '../scene/types.ts';
 import { BUILD, makeRig, solve, SIDES, VIEWS, type Build, type Parts, type Rig, type RigState, type Side, type View } from './body.ts';
 import { shoe } from './feet.ts';
+import { hairOf, HAIR_LOOK_KEYS, type Hair, type HairLook } from './hair.ts';
 import { mitten, type Mitten } from './hands.ts';
 import { limb, type Ink } from './limb.ts';
 import { between, poseProgress, poseSpec, poseState, type PoseSpec } from './poses.ts';
@@ -72,6 +73,8 @@ export interface Figure {
   readonly until: number;
   /** The places of the parts at the end of the moves planned so far. */
   parts(): Parts;
+  /** Its hair, when it has one: the ids of its masses and its locks. */
+  readonly hair: Hair | null;
 }
 
 /** A move of a figure: from one moment to another, a state of the rig at every moment between. */
@@ -97,6 +100,8 @@ interface Plan {
   mittens: { l: Mitten; r: Mitten };
   /** When each mitten is free to change its pose again: the frame after its last change. */
   mittenFree: { l: number; r: number };
+  /** The hair behind the body: the groups that carry it as the torso and the head are carried, or null. */
+  behind: { torso: string; head: string } | null;
 }
 
 const plans = new WeakMap<Figure, Plan>();
@@ -113,7 +118,8 @@ export const POSE_DUR = 0.6;
  * radius build.head). `held`: what the figure holds, drawn over its palms and
  * under its thumbs, in the space of its body (the ground under the pelvis). The
  * colours: `skin` (head, arms, mittens), `shirt`, `pants`, `shoes`; `ink` its
- * outline. `pose`: where it starts (a name of POSES or a PoseSpec). Animate it
+ * outline. `hair`: a head of hair (HairLook: style, color, volume, parting, spring, breeze, seed), mounted on the head
+ * and behind it as hair() describes, its locks swinging as the head moves. `pose`: where it starts (a name of POSES or a PoseSpec). Animate it
  * with pose(), walk() and grip(), in order of time.
  *
  *   const hero = figure({ id: 'hero', at: [0, 300], view: 'right', skin: 'light.cream', shirt: 'accent.amber', pants: 'dark.indigo', shoes: 'light.cream' });
@@ -132,11 +138,12 @@ export function figure(o: {
   ink?: Ink;
   pose?: string | PoseSpec;
   face?: SceneNode | readonly SceneNode[];
+  hair?: HairLook;
   held?: readonly SceneNode[];
   lit?: boolean;
 }): Figure {
   const where = `figure("${o?.id}")`;
-  checkKeys(where, o, ['id', 'at', 'scale', 'depth', 'view', 'build', 'skin', 'shirt', 'pants', 'shoes', 'ink', 'pose', 'face', 'held', 'lit']);
+  checkKeys(where, o, ['id', 'at', 'scale', 'depth', 'view', 'build', 'skin', 'shirt', 'pants', 'shoes', 'ink', 'pose', 'face', 'hair', 'held', 'lit']);
   const view = o.view ?? 'front';
   if (!VIEWS.includes(view)) fail(where, `view must be one of ${VIEWS.join(', ')}, got ${JSON.stringify(view)}`);
   if (o.build !== undefined) checkKeys(`${where} build`, o.build, Object.keys(BUILD));
@@ -157,12 +164,21 @@ export function figure(o: {
   const { h, radius } = build.torso;
   const w = view === 'front' ? build.torso.w : 0.8 * build.torso.w;
   const face = o.face === undefined ? [] : Array.isArray(o.face) ? (o.face as SceneNode[]) : [o.face as SceneNode];
+  // The hair: its front over the head and the face; its back behind the whole body, in groups carried as the torso and
+  // the head are, so it hangs behind the shoulders and turns with the head.
+  if (o.hair !== undefined && o.hair !== null && typeof o.hair === 'object') checkKeys(`${where} hair`, o.hair, HAIR_LOOK_KEYS);
+  const hair = o.hair === undefined ? null : hairOf(where, `${o.id}-hair`, build.head, view, ink, lit, o.hair);
   const head = group({
     id: ids.head,
     at: rig.neck,
     rotation: p.head,
-    children: [circle({ id: `${ids.head}-ball`, r: build.head, fill: o.skin, lit }), ...face],
+    children: [circle({ id: `${ids.head}-ball`, r: build.head, fill: o.skin, lit }), ...face, ...(hair?.front ? [hair.front] : [])],
   });
+  const behind = hair?.back ? { torso: `${ids.torso}-behind`, head: `${ids.head}-behind` } : null;
+  const back: SceneNode[] =
+    hair?.back && behind
+      ? [group({ id: behind.torso, at: p.torso.at, rotation: p.torso.rotation, children: [group({ id: behind.head, at: rig.neck, rotation: p.head, children: [hair.back] })] })]
+      : [];
   const torso = group({
     id: ids.torso,
     at: p.torso.at,
@@ -192,6 +208,7 @@ export function figure(o: {
   const children: SceneNode[] =
     view === 'front'
       ? [
+          ...back,
           silhouette(ids.trunk, [...legs.l, ...legs.r, torso]),
           silhouette(ids.near.l, [arms.l, mittens.l.palm]),
           silhouette(ids.near.r, [arms.r, mittens.r.palm]),
@@ -201,6 +218,7 @@ export function figure(o: {
         ]
       : [
           silhouette(ids.far, [arms.l, mittens.l.palm, mittens.l.thumb, ...legs.l]),
+          ...back,
           silhouette(ids.trunk, [...legs.r, torso]),
           silhouette(ids.near.r, [arms.r, mittens.r.palm]),
           ...held,
@@ -217,9 +235,10 @@ export function figure(o: {
   const rotations = new Map<string, number>([
     [ids.torso, p.torso.rotation],
     [ids.head, p.head],
+    ...(behind ? ([[behind.torso, p.torso.rotation], [behind.head, p.head]] as [string, number][]) : []),
     ...SIDES.flatMap((s) => [[ids.hand[s], p.hands[s].rotation], [ids.thumb[s], p.hands[s].rotation], [ids.shoe[s], p.shoes[s].rotation]] as [string, number][]),
   ]);
-  const plan: Plan = { state, until: -Infinity, rotations, mittens, mittenFree: { l: -Infinity, r: -Infinity } };
+  const plan: Plan = { state, until: -Infinity, rotations, mittens, mittenFree: { l: -Infinity, r: -Infinity }, behind };
   const fig: Figure = {
     id: o.id,
     node,
@@ -232,6 +251,7 @@ export function figure(o: {
       return plan.until;
     },
     parts: () => solve(rig, plan.state),
+    hair,
   };
   plans.set(fig, plan);
   return fig;
@@ -300,6 +320,10 @@ export function addMove(where: string, fig: Figure, move: Move): Key[] {
   put(ids.body, { at: (q) => q.body });
   put(ids.torso, { at: (q) => q.torso.at, rotation: (q) => q.torso.rotation });
   put(ids.head, { rotation: (q) => q.head });
+  if (plan.behind) {
+    put(plan.behind.torso, { at: (q) => q.torso.at, rotation: (q) => q.torso.rotation });
+    put(plan.behind.head, { rotation: (q) => q.head });
+  }
   for (const side of SIDES) {
     put(ids.arm[side], { points: (q) => q.arms[side] });
     put(ids.leg[side], { points: (q) => q.legs[side] });

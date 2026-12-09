@@ -8,7 +8,9 @@
 // The result is keyed by engine version, physics version, scene hash and seed.
 
 import { existsSync } from 'node:fs';
+import { cameraAt, layerView, type CameraState } from '../camera/camera.ts';
 import { SecondOrder, SWAY_MAX_RATE, swayLean, swayTurn } from '../core/dynamics.ts';
+import { Noise } from '../core/noise.ts';
 import { DEG, type Vec2 } from '../core/math.ts';
 import { FPS, SIM_DT, SUBSTEPS } from '../core/time.ts';
 import type { CompiledShot } from '../scene/compile.ts';
@@ -93,6 +95,32 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
   const swayTarget = new Float64Array(nSprings);
   // A hard cut starts every spring again at rest: the picture after it is a shot of its own.
   const cuts = new Set(c.cuts ?? []);
+  // What a swaying node feels besides its parent: a shake of its layer jolts what it hangs on (in units of the layer),
+  // and a breeze blows past it, in gusts that every swaying node of the shot shares, each a little after another.
+  const shaken = c.cameraTrack?.shakes ? new Map<number, { readonly camera: CameraState; readonly at: readonly Vec2[] }>() : null;
+  const joltAt = (layer: number, frame: number): Vec2 => {
+    if (!shaken) return [0, 0];
+    let seen = shaken.get(frame);
+    if (!seen) {
+      shaken.clear();
+      const camera = cameraAt(c.spec.camera, c.cameraNoise, frame, frames, c.cameraTrack);
+      seen = { camera, at: camera.shake ?? [] };
+      shaken.set(frame, seen);
+    }
+    const offset = seen.at[layer];
+    if (!offset) return [0, 0];
+    const zoom = layerView(seen.camera, c.layers[layer]!.parallax).zoom;
+    return [offset[0] / zoom, offset[1] / zoom];
+  };
+  const air = new Noise(c.spec.seed, 'breeze');
+  const breezeAt = (node: CompiledShot['nodes'][number], frame: number): Vec2 => {
+    const b = node.node.type === 'group' ? node.node.sway?.breeze ?? 0 : 0;
+    if (b === 0) return [0, 0];
+    let lag = 0;
+    for (let i = 0; i < node.id.length; i++) lag = (lag * 31 + node.id.charCodeAt(i)) % 997;
+    const t = frame / FPS - (0.25 * lag) / 997;
+    return [b * air.fbm1(t * 0.45), 0.35 * b * air.fbm1(t * 0.6 + 17.3)];
+  };
   const stepping: PoseSource = {
     body: bodyPose,
     spring: (slot, frame, rest) => {
@@ -127,8 +155,10 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
     // not flicked, whatever the parent does. What is stored is the place of
     // the free end, at the lever's length from the pivot.
     sway: (slot, frame, pivot, rest, lever, shown) => {
-      const params = c.nodes[c.springs[slot]!]!.springParams!;
-      const tip: Vec2 = [pivot[0] + Math.cos(rest) * lever, pivot[1] + Math.sin(rest) * lever];
+      const node = c.nodes[c.springs[slot]!]!;
+      const params = node.springParams!;
+      const jolt = joltAt(node.layer, frame);
+      const tip: Vec2 = [pivot[0] + Math.cos(rest) * lever + jolt[0], pivot[1] + Math.sin(rest) * lever + jolt[1]];
       let sys = systems[slot];
       let lean = 0;
       if (!sys || !shown || cuts.has(frame)) {
@@ -138,7 +168,9 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
         swayTarget[slot] = 0;
       } else {
         const prev = lastRest[slot]!;
-        const lateral = (-(tip[0] - prev[0]) * Math.sin(rest) + (tip[1] - prev[1]) * Math.cos(rest)) * FPS;
+        // How fast its tip goes sideways through the air (a breeze is air that goes past it).
+        const wind = breezeAt(node, frame);
+        const lateral = (-(tip[0] - prev[0]) * Math.sin(rest) + (tip[1] - prev[1]) * Math.cos(rest)) * FPS - (-wind[0] * Math.sin(rest) + wind[1] * Math.cos(rest));
         const from = swayTarget[slot]!;
         // The wanted lean changes no faster than SWAY_MAX_RATE: a jump of the parent is taken over a few frames.
         const most = SWAY_MAX_RATE / FPS;
@@ -150,6 +182,7 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
       }
       lastRest[slot] = tip;
       const o = (frame * nSprings + slot) * SPRING_STRIDE;
+      // What is stored is in the layer, without the jolt: the shake moves the picture of the layer when it is drawn.
       springs[o] = pivot[0] + Math.cos(rest + lean) * lever;
       springs[o + 1] = pivot[1] + Math.sin(rest + lean) * lever;
       return swayDirection(springs[o]!, springs[o + 1]!, pivot, rest);

@@ -3,6 +3,7 @@
 
 export { figure, pose, figureIds, type Figure, type FigureIds } from './figure.ts';
 export { walk } from './walk.ts';
+export { hair, HAIR_STYLES, HAIR_SPRING, type Hair, type HairStyle, type HairLook, type HairOptions } from './hair.ts';
 export { grip } from './grip.ts';
 export { POSES, type PoseSpec, type ArmPose, type LegPose } from './poses.ts';
 export { BUILD, type Build, type View, type Side } from './body.ts';
