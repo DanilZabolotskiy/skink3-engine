@@ -1,7 +1,8 @@
 // Hair: a head of hair as one or two masses, each outlined as one silhouette. A mass is a cap that hugs the head and a
 // few clumps (locks) rooted in it, each a group that swings on a spring about its root (a group's sway), so the hair
 // lags as the head moves, swings past its rest when the head stops, jolts on a shake and settles. The back mass lies
-// behind the head, the front mass over it and over the face, so the hair wraps the ball of the head.
+// behind the head, the front mass over it and over the face, so the hair wraps the ball of the head. Line hair (style
+// 'lines') is a few strokes of ink instead, in strands.ts.
 
 import { springParams, type SpringParams, type SpringSpec } from '../core/dynamics.ts';
 import type { Vec2 } from '../core/math.ts';
@@ -11,12 +12,14 @@ import { HIGHLIGHT_HUE, lightTone, SHADOW_HUE, SHINE } from '../look/color.ts';
 import type { ColorRef } from '../look/palette.ts';
 import { checkKeys, fail, group, num, region } from '../scene/build.ts';
 import type { GroupNode, SceneNode } from '../scene/types.ts';
+import { INK_DEFAULTS } from '../look/ink.ts';
 import { VIEWS, type View } from './body.ts';
 import type { Ink } from './limb.ts';
+import { HAIR_STRANDS, lineHair, STRAND_WEIGHT } from './strands.ts';
 
-export type HairStyle = 'tufts' | 'swept' | 'spiky' | 'shaggy' | 'bob' | 'ponytail' | 'bun' | 'cowlick';
+export type HairStyle = 'tufts' | 'swept' | 'spiky' | 'shaggy' | 'bob' | 'ponytail' | 'bun' | 'cowlick' | 'lines';
 
-export const HAIR_STYLES: readonly HairStyle[] = ['tufts', 'swept', 'spiky', 'shaggy', 'bob', 'ponytail', 'bun', 'cowlick'];
+export const HAIR_STYLES: readonly HairStyle[] = ['tufts', 'swept', 'spiky', 'shaggy', 'bob', 'ponytail', 'bun', 'cowlick', 'lines'];
 
 /**
  * The spring of a lock of the middle length (0.6 of the head's radius): it lags, swings once or twice past its rest
@@ -45,10 +48,11 @@ export function hairRamp(hex: string, hues: { shadowHue?: number | null; highlig
 /** How a head of hair looks and moves: everything but where it is mounted. */
 export interface HairLook {
   style: HairStyle;
+  /** The colour of the hair; of line hair, the colour of its lines: give the ink's. */
   color: ColorRef;
   /** 0.6 (close to the head, short locks) to 1.6 (full); default 1. */
   volume?: number;
-  /** Where the hair parts, -1 to 1: from the front, the left of the screen to the right; from the side, toward the face. Default 0, and 0.4 for 'swept'. */
+  /** Where the hair parts, -1 to 1: from the front, the left of the screen to the right; from the side, toward the face. Default 0, 0.4 for 'swept' and -0.5 for 'lines'. */
   parting?: number;
   /** The spring of a lock of the middle length (a preset or { f, z, r }); default HAIR_SPRING. */
   spring?: SpringSpec;
@@ -56,6 +60,8 @@ export interface HairLook {
   breeze?: number;
   /** The seed of the scatter of messy locks and of each lock's own spring; default 1. */
   seed?: number;
+  /** Line hair only: how many strands, 3 to 6; default 4. */
+  strands?: number;
 }
 
 export interface HairOptions extends HairLook {
@@ -68,6 +74,8 @@ export interface HairOptions extends HairLook {
   ink?: Ink;
   /** Cel light, as the figure's parts (default true). */
   lit?: boolean;
+  /** Line hair only: the width of a strand at its root, in the head's units; default the outline's (ink) width, 1.1 times. */
+  weight?: number;
 }
 
 export interface Hair {
@@ -136,13 +144,19 @@ const angleTo = (a: Vec2, b: Vec2): number => Math.atan2(b[1] - a[1], b[0] - a[0
 const TOP = -0.72;
 
 /**
- * The lowest the hair over the face may reach, in radii of the head: above the brows, at their highest when raised
- * (0.43 above the middle) with their width. From the front over the brows (`BROW_SPAN` either side of the middle), from
- * the side in front of `FACE_FROM`.
+ * Where the hair keeps off the face, in radii of the head (up is -). From the front, over the eyes and the ends of the
+ * brows (`BROW_SPAN` either side of the middle), it reaches no lower than `BROW_CLEAR`; over the arch of the brows
+ * (`ARCH_SPAN` either side), no lower than `ARCH_CLEAR`, above them raised in surprise (0.55 above the middle) with their
+ * ink. From a side (facing +x), in front of `SIDE_FACE_FROM` it reaches no lower than `SIDE_BROW_CLEAR`: the face of a
+ * side view (a face of radius 0.74 put 0.37 toward the front) shows whole, its eye, its brow raised and the temple
+ * behind them; only behind it does the hair come down, in front of the ear and behind it.
  */
 export const BROW_CLEAR = -0.5;
 export const BROW_SPAN = 0.62;
-export const FACE_FROM = 0.4;
+export const ARCH_CLEAR = -0.58;
+export const ARCH_SPAN = 0.48;
+export const SIDE_FACE_FROM = 0;
+export const SIDE_BROW_CLEAR = -0.4;
 
 /** The height of the hairline seen from the front, `top` at the middle, across the forehead to the temples. */
 const hairline = (top: number, x: number): number => top * (1 - 0.62 * x * x);
@@ -175,7 +189,7 @@ function frontCap(m: number, top: number, notch: number | null, from = 192, to =
  * The cap of a head seen from the side, facing +x: from the forehead over the top and down the back `m` beyond the
  * head, to the nape at angle `nape`, and back along the hairline round the ear to the forehead.
  */
-function sideCap(m: number, nape = 140, line: readonly Vec2[] = [[-0.56, 0.5], [-0.36, 0.26], [-0.2, 0.02], [-0.02, -0.06], [0.14, -0.04], [0.22, -0.2], [0.3, -0.42], [0.42, -0.62], [0.56, -0.76]]): Vec2[] {
+function sideCap(m: number, nape = 140, line: readonly Vec2[] = [[-0.56, 0.5], [-0.38, 0.3], [-0.27, 0.1], [-0.16, 0.02], [-0.1, -0.06], [-0.08, -0.32], [-0.03, -0.46], [0.1, -0.52], [0.26, -0.59], [0.42, -0.68], [0.56, -0.79]]): Vec2[] {
   const out = arc([0, 0], 1 + m, 304, nape, 16);
   out.push(toward([0, 0], nape, 0.9), ...line);
   return out;
@@ -237,7 +251,7 @@ interface CapShine {
 /** A streak of shine along an arc of the cap, round the middle of the head. */
 const arcShine = (rr: number, from: number, to: number, width: number): CapShine => ({ spine: arc([0, 0], rr, from, to, 6), width });
 
-function styleShape(style: HairStyle, side: boolean, v: number, p: number, rng: Rng): StyleShape {
+function styleShape(style: Exclude<HairStyle, 'lines'>, side: boolean, v: number, p: number, rng: Rng): StyleShape {
   // How far the hair stands off the head, and how much longer its locks are, for its volume.
   const m = 0.04 + 0.08 * v;
   const sleek = 0.03 + 0.05 * v;
@@ -245,10 +259,12 @@ function styleShape(style: HairStyle, side: boolean, v: number, p: number, rng: 
   const px = 0.45 * p;
   const j = (): number => jitter(rng);
   const inCap = (q: Vec2, width: number): Vec2 => rooted(q, TOP, width);
+  /** From the side, a root whose round end would reach in front of the hairline is set high enough that it stays above the temple. */
+  const temple = (q: Vec2, width: number): Vec2 => (q[0] + width / 2 > SIDE_FACE_FROM ? [q[0], Math.min(q[1], SIDE_BROW_CLEAR - 0.1 - width / 2)] : q);
   /** From the side, points under the cap that break its hairline: in front of the ear, behind it and at the nape. */
   const edges = (k = 1): Lock[] => [
-    { at: [0.16, -0.28], angle: 96, length: 0.38 * k, width: 0.24, bend: 0.1, under: true },
-    { at: [-0.28, -0.04], angle: 116, length: 0.36 * k, width: 0.26, bend: 0.12, under: true },
+    { at: [-0.2, -0.3], angle: 100, length: 0.3 * k, width: 0.22, bend: 0.1, under: true },
+    { at: [-0.36, -0.04], angle: 116, length: 0.34 * k, width: 0.26, bend: 0.12, under: true },
     { at: [-0.58, 0.34], angle: 110, length: 0.34 * k, width: 0.28, bend: 0.12, under: true },
   ];
   switch (style) {
@@ -257,11 +273,11 @@ function styleShape(style: HairStyle, side: boolean, v: number, p: number, rng: 
         // Short messy tufts all round the crown and out over the ears, and a fringe of points.
         const crown = around([196, 216, 238, 260, 282, 304, 326, 346], 0.84, (_, i) => ({ tilt: 18 * j(), length: (0.36 + 0.08 * j()) * g, width: 0.3, bend: 0.22 * j(), shine: i === 1 || i === 2 }), inCap);
         const ears = ([-1, 1] as const).map((s): Lock => ({ at: [s * 0.84, -0.5], angle: 90 - s * 42 + 8 * j(), length: 0.3 * g, width: 0.26, bend: -s * 0.18 }));
-        return { back: null, front: { caps: [frontCap(m, TOP, null)], locks: [...crown, ...ears, ...fringe([-0.44, -0.16, 0.12, 0.4], -0.8, -0.55, 0.24, 0.1, rng)] } };
+        return { back: null, front: { caps: [frontCap(m, TOP, null)], locks: [...crown, ...ears, ...fringe([-0.44, -0.16, 0.12, 0.4], -0.8, -0.6, 0.24, 0.1, rng)] } };
       }
       // From the side: tufts that lie back over the head and stick out past it, one over the top with its shine, and points
       // at the forehead, round the ear and at the nape.
-      const crown = layered([284, 256, 228, 200, 172], 0.62, (a) => ({ tilt: -40 + (a < 200 ? 14 : 0) + 8 * j(), to: 1 + m + (0.26 + 0.05 * j()) * g, width: 0.42, bend: 0.14 * j() }));
+      const crown = layered([284, 256, 228, 200, 172], 0.62, (a) => ({ tilt: -40 + (a < 200 ? 14 : 0) + 8 * j(), to: 1 + m + (0.26 + 0.05 * j()) * g, width: 0.42, bend: 0.14 * j() }), temple);
       const over: Lock = { at: [0.3, -0.82], angle: 206, length: 0.46 * g, width: 0.3, bend: 0.14, shine: true };
       const front = [strand([0.38, -0.8], [0.62, -0.56], 0.26, { bend: -0.15 }), strand([0.2, -0.88], [0.46, -0.6], 0.26, { bend: -0.15 })];
       return { back: null, front: { caps: [sideCap(m)], locks: [...crown, ...edges(g), over, ...front] } };
@@ -275,13 +291,13 @@ function styleShape(style: HairStyle, side: boolean, v: number, p: number, rng: 
         // in the cap at any parting and volume.
         const root = (x: number): Vec2 => [x, Math.min(-0.62, (hairline(-0.84, x) - Math.sqrt(Math.max(0, 1 - x * x))) / 2)];
         const tips: [number, Vec2, number][] = [
-          [px - s * 0.11, [-s * 0.86, -0.5], 0.36],
-          [px - s * 0.15, [-s * 0.58, -0.56], 0.44],
-          [px - s * 0.19, [-s * 0.28, -0.6], 0.38],
-          [px - s * 0.23, [px - s * 0.47, -0.62], 0.3],
+          [px - s * 0.11, [-s * 0.86, -0.54], 0.36],
+          [px - s * 0.15, [-s * 0.6, -0.67], 0.44],
+          [px - s * 0.19, [-s * 0.3, -0.7], 0.38],
+          [px - s * 0.23, [px - s * 0.47, -0.7], 0.3],
         ];
-        const sweep = tips.map(([x, tip, w], i) => strand(root(x), tip, w, { bend: s * 0.12, shine: i === 1 }));
-        const other = [strand(root(px + s * 0.16), [s * 0.42, -0.58], 0.3, { bend: -s * 0.1 }), strand([s * 0.66, -0.7], [s * 0.92, -0.36], 0.24)];
+        const sweep = tips.map(([x, tip, w], i) => strand(root(x), tip, w, { bend: s * 0.12, stiff: 1.3, shine: i === 1 }));
+        const other = [strand(root(px + s * 0.16), [s * 0.42, -0.64], 0.3, { bend: -s * 0.1 }), strand([s * 0.66, -0.7], [s * 0.92, -0.36], 0.24)];
         const crown = layered(s > 0 ? [292, 322] : [218, 248], 0.74, (a) => ({ tilt: (a < 270 ? -1 : 1) * 34, to: 1 + m + 0.14 * g, width: 0.3 }), (q, w) => rooted(q, -0.84, w));
         const temples = ([-1, 1] as const).map((t): Lock => ({ at: [t * 0.8, -0.62], angle: 90 - t * 14, length: 0.38 * g, width: 0.26, bend: -t * 0.1, under: true }));
         return { back: null, front: { caps: [frontCap(m, -0.84, px, 196, 344)], locks: [...temples, ...crown, ...other, ...sweep] } };
@@ -294,10 +310,10 @@ function styleShape(style: HairStyle, side: boolean, v: number, p: number, rng: 
     case 'spiky': {
       if (!side) {
         const top = around([194, 214, 236, 258, 282, 304, 326, 346], 0.74, (_, i) => ({ tilt: 8 * j(), length: (0.6 + 0.1 * j()) * g, width: 0.38, bend: 0.08 * j(), stiff: 1.25, shine: i === 1 || i === 2 }), inCap);
-        const front = fringe([-0.34, -0.06, 0.24], -0.8, -0.56, 0.28, 0.3, rng).map((l): Lock => ({ ...l, bend: 0, stiff: 1.25 }));
+        const front = fringe([-0.34, -0.06, 0.24], -0.8, -0.6, 0.28, 0.3, rng).map((l): Lock => ({ ...l, bend: 0, stiff: 1.25 }));
         return { back: null, front: { caps: [frontCap(m, TOP, null)], locks: [...top, ...front] } };
       }
-      const top = layered([282, 258, 234, 210, 186, 164, 146], 0.6, () => ({ tilt: -34 + 8 * j(), to: 1 + m + (0.4 + 0.06 * j()) * g, width: 0.42, bend: 0.06 * j(), stiff: 1.25 }));
+      const top = layered([282, 258, 234, 210, 186, 164, 146], 0.6, () => ({ tilt: -34 + 8 * j(), to: 1 + m + (0.4 + 0.06 * j()) * g, width: 0.42, bend: 0.06 * j(), stiff: 1.25 }), temple);
       const over: Lock = { at: [0.3, -0.8], angle: 234, length: 0.64 * g, width: 0.36, stiff: 1.25, shine: true };
       return { back: null, front: { caps: [sideCap(m)], locks: [...top, ...edges(g), over, strand([0.36, -0.78], [0.64, -0.56], 0.3, { stiff: 1.25 })] } };
     }
@@ -316,11 +332,11 @@ function styleShape(style: HairStyle, side: boolean, v: number, p: number, rng: 
         const ears = ([-1, 1] as const).map((s): Lock => ({ at: [s * 0.84, -0.5], angle: 90 - s * 22, length: 0.5 * g, width: 0.3, bend: -s * 0.2 }));
         return {
           back: { caps: [behind], locks: [...clumps, ...bumps] },
-          front: { caps: [frontCap(m, TOP, null)], locks: [...crown, ...ears, ...fringe([-0.48, -0.24, 0, 0.24, 0.48], -0.8, -0.54, 0.26, 0.16, rng)] },
+          front: { caps: [frontCap(m, TOP, null)], locks: [...crown, ...ears, ...fringe([-0.48, -0.24, 0, 0.24, 0.48], -0.8, -0.6, 0.26, 0.16, rng)] },
         };
       }
       // From the side: points round the crown and down the back to the nape, a fringe of points and a lock over the ear.
-      const crown = layered([280, 254, 228, 202, 176, 150], 0.6, () => ({ tilt: -50 + 8 * j(), to: 1 + m + (0.3 + 0.05 * j()) * g, width: 0.44, bend: 0.16 }));
+      const crown = layered([280, 254, 228, 202, 176, 150], 0.6, () => ({ tilt: -50 + 8 * j(), to: 1 + m + (0.3 + 0.05 * j()) * g, width: 0.44, bend: 0.16 }), temple);
       const over: Lock[] = [{ at: [0.24, -0.86], angle: 206, length: 0.5 * g, width: 0.32, bend: 0.16, shine: true }, { at: [-0.46, -0.64], angle: 138, length: 0.46 * g, width: 0.3, bend: 0.12 }];
       const front = [strand([0.08, -0.94], [0.34, -0.66], 0.26, { bend: -0.12 }), strand([0.22, -0.9], [0.52, -0.6], 0.26, { bend: -0.14 }), strand([0.4, -0.8], [0.68, -0.56], 0.24, { bend: -0.14 })];
       return { back: null, front: { caps: [sideCap(m, 136)], locks: [...crown, ...edges(1.1 * g), ...over, ...front] } };
@@ -339,17 +355,17 @@ function styleShape(style: HairStyle, side: boolean, v: number, p: number, rng: 
         const flyaway: Lock = { at: toward([0, 0], 262, 0.88), angle: 248, length: 0.24 * g, width: 0.2, bend: 0.3 };
         return {
           back: { caps: [behind], locks: [...clumps, ...bumps] },
-          front: { caps: [frontCap(m, TOP, null, 186, 354)], locks: [flyaway, ...temples, ...fringe([-0.5, -0.25, 0, 0.25, 0.5].map((x) => x + 0.1 * p), -0.8, -0.55, 0.26, 0.06, rng)], shines: [arcShine(1 + m - 0.1, 222, 258, 0.1)] },
+          front: { caps: [frontCap(m, TOP, null, 186, 354)], locks: [flyaway, ...temples, ...fringe([-0.5, -0.25, 0, 0.25, 0.5].map((x) => x + 0.1 * p), -0.8, -0.6, 0.26, 0.06, rng)], shines: [arcShine(1 + m - 0.1, 222, 258, 0.1)] },
         };
       }
       // From the side: a cap over the top and the back, clumps that hang from it to the jaw at different lengths, a
       // lock in front of the ear, a bump at the crown, and a fringe of points.
-      const cap = [...arc([0, 0], 1 + m, 304, 170, 14), [-0.84, 0.12] as Vec2, [-0.3, 0.2] as Vec2, [0.06, 0.2] as Vec2, [0.16, -0.06] as Vec2, [0.26, -0.36] as Vec2, [0.42, -0.62] as Vec2, [0.56, -0.78] as Vec2];
+      const cap = [...arc([0, 0], 1 + m, 304, 170, 14), [-0.84, 0.12] as Vec2, [-0.42, 0.2] as Vec2, [-0.16, 0.18] as Vec2, [-0.1, -0.08] as Vec2, [-0.06, -0.38] as Vec2, [0.06, -0.5] as Vec2, [0.26, -0.59] as Vec2, [0.42, -0.68] as Vec2, [0.56, -0.79] as Vec2];
       const clumps: Lock[] = [
         { at: [-0.78, -0.3], angle: 100, length: 0.78 * g, width: 0.5, end: 'round', shine: true },
-        { at: [-0.5, -0.1], angle: 96, length: 0.66 * g, width: 0.48, end: 'round' },
-        { at: [-0.18, 0], angle: 92, length: 0.56 * g, width: 0.42, end: 'round' },
-        { at: [0.04, -0.12], angle: 86, length: 0.6 * g, width: 0.3 },
+        { at: [-0.54, -0.1], angle: 96, length: 0.66 * g, width: 0.48, end: 'round' },
+        { at: [-0.3, -0.02], angle: 93, length: 0.56 * g, width: 0.36, end: 'round' },
+        { at: [-0.16, -0.24], angle: 96, length: 0.6 * g, width: 0.22 },
       ];
       const crown = [...layered([236, 200], 0.74, () => ({ tilt: -40, to: 1 + m + 0.1 * g, width: 0.4, end: 'round' as const })), { at: toward([0, 0], 250, 0.9), angle: 226, length: 0.22 * g, width: 0.18, bend: 0.3 }];
       return { back: null, front: { caps: [cap], locks: [...crown, ...clumps, strand([0.3, -0.88], [0.6, -0.58], 0.26), strand([0.46, -0.8], [0.74, -0.56], 0.22)], shines: [arcShine(1 + m - 0.1, 222, 262, 0.1)] } };
@@ -359,7 +375,7 @@ function styleShape(style: HairStyle, side: boolean, v: number, p: number, rng: 
       if (!side) {
         // Hair drawn back from the face: a sleek cap with its parting and a streak of shine, a short fringe of points
         // beside the parting, a wisp at each temple and a flyaway at the crown.
-        const wisps = ([-1, 1] as const).map((s): Lock => ({ at: [s * 0.84, -0.5], angle: 90 + s * 4, length: 0.46 * g, width: 0.17, bend: -s * 0.12 }));
+        const wisps = ([-1, 1] as const).map((s): Lock => ({ at: [s * 0.86, -0.48], angle: 90 + s * 6, length: 0.46 * g, width: 0.17, bend: -s * 0.12, stiff: 1.3 }));
         const points = fringe([-0.42, -0.16, 0.14, 0.4].filter((x) => Math.abs(x - px) >= 0.16), -0.84, -0.6, 0.2, 0.1, rng);
         const flyaway: Lock = { at: toward([0, 0], 250, 0.88), angle: 236, length: 0.22 * g, width: 0.16, bend: 0.3 };
         const front: Mass = { caps: [frontCap(sleek, TOP, px)], locks: [flyaway, ...wisps, ...points], shines: [arcShine(1 + sleek - 0.09, px >= 0 ? 214 : 284, px >= 0 ? 252 : 322, 0.09)] };
@@ -402,7 +418,7 @@ function styleShape(style: HairStyle, side: boolean, v: number, p: number, rng: 
       if (!side) {
         const tuft: Lock = { at: [0.18 + 0.2 * p, -0.86], angle: -76, length: 0.56 * g, width: 0.27, bend: 0.3, shine: true };
         const crown = around([214, 326], 0.86, (a) => ({ tilt: a < 270 ? -20 : 20, length: 0.22 * g, width: 0.22 }), inCap);
-        return { back: null, front: { caps: [frontCap(cm, TOP, null)], locks: [...crown, ...fringe([-0.5, -0.25, 0, 0.25, 0.5], -0.8, -0.58, 0.22, 0.1, rng), tuft] } };
+        return { back: null, front: { caps: [frontCap(cm, TOP, null)], locks: [...crown, ...fringe([-0.5, -0.25, 0, 0.25, 0.5], -0.8, -0.6, 0.22, 0.1, rng), tuft] } };
       }
       const front = [strand([0.38, -0.8], [0.6, -0.6], 0.22, { bend: -0.15 }), strand([0.22, -0.88], [0.46, -0.64], 0.22, { bend: -0.15 })];
       const tuft: Lock = { at: [-0.12, -0.88], angle: -112, length: 0.56 * g, width: 0.27, bend: 0.3, shine: true };
@@ -558,32 +574,39 @@ const mirrorMass = (m: Mass | null): Mass | null =>
  * does that itself. Styles: 'tufts' (short and messy), 'swept' (a fringe swept from the parting over the forehead),
  * 'spiky', 'shaggy' (a mop of layered points), 'bob' (to the jaw, with a fringe of points), 'ponytail', 'bun', 'cowlick'
  * (short, with one tuft standing up). Locks under the cap break its outline, the fringe keeps above the brows, and
- * streaks of shine run along the lit side.
+ * streaks of shine run along the lit side. 'lines': a few strokes of ink from the crown (`strands`, 3 to 6), in the
+ * colour of the ink and as wide as the outline, that take the face's state (strandsTo()); it has no back.
  *
  *   const h = hair({ id: 'hero-hair', r: 120, style: 'bob', color: 'dark.plum' });
  *   group({ id: 'hero-head', children: [h.back!, circle({ id: 'hero-ball', r: 120, fill: 'light.cream' }), ...faceNodes, h.front!] })
  */
 export function hair(o: HairOptions): Hair {
   const where = `hair("${o?.id}")`;
-  checkKeys(where, o, ['id', 'r', 'view', 'ink', 'lit', 'style', 'color', 'volume', 'parting', 'spring', 'breeze', 'seed']);
+  checkKeys(where, o, ['id', 'r', 'view', 'ink', 'lit', 'style', 'color', 'volume', 'parting', 'spring', 'breeze', 'seed', 'strands', 'weight']);
   if (typeof o.id !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]*$/.test(o.id)) fail(where, `id must be a string of letters, digits, "_", "." or "-", starting with a letter; got ${JSON.stringify(o.id)}`);
   const r = num(where, 'r', o.r, 4, 4000);
   const view = o.view ?? 'front';
   if (!VIEWS.includes(view)) fail(where, `view must be one of ${VIEWS.join(', ')}, got ${JSON.stringify(view)}`);
   if (o.lit !== undefined && typeof o.lit !== 'boolean') fail(where, `lit must be true or false, got ${JSON.stringify(o.lit)}`);
-  return hairOf(where, o.id, r, view, o.ink ?? true, o.lit ?? true, o);
+  if (o.weight !== undefined && o.style !== 'lines') fail(where, `weight is the width of the strands of line hair (style 'lines'), not of '${o.style}'`);
+  const weight = o.weight === undefined ? undefined : num(where, 'weight', o.weight, 0.5, 0.16 * r);
+  return hairOf(where, o.id, r, view, o.ink ?? true, o.lit ?? true, o, { ...(weight === undefined ? {} : { weight }) });
 }
 
 /** The keys of a HairLook: what figure({ hair }) takes. */
-export const HAIR_LOOK_KEYS = ['style', 'color', 'volume', 'parting', 'spring', 'breeze', 'seed'] as const;
+export const HAIR_LOOK_KEYS = ['style', 'color', 'volume', 'parting', 'spring', 'breeze', 'seed', 'strands'] as const;
 
-/** A head of hair for a head of radius r, checked; what hair() and figure({ hair }) both build. */
-export function hairOf(where: string, id: string, r: number, view: View, ink: Ink, lit: boolean, look: HairLook): Hair {
+/**
+ * A head of hair for a head of radius r, checked; what hair() and figure({ hair }) both build. `mount`: the size the
+ * figure is drawn at (line hair keeps the outline's width on screen), the strands' width given, and the nodes of the
+ * face mounted beside it, which its expressions and marks move.
+ */
+export function hairOf(where: string, id: string, r: number, view: View, ink: Ink, lit: boolean, look: HairLook, mount: { scale?: number; weight?: number; face?: readonly SceneNode[] } = {}): Hair {
   if (look === null || typeof look !== 'object') fail(where, `hair must be { style, color, ... }, got ${JSON.stringify(look)}`);
   if (!HAIR_STYLES.includes(look.style)) fail(where, `hair style must be one of ${HAIR_STYLES.join(', ')}, got ${JSON.stringify(look.style)}`);
   if (typeof look.color !== 'string' || look.color.length === 0) fail(where, `hair color must be a colour of the palette, got ${JSON.stringify(look.color)}`);
   const volume = look.volume === undefined ? 1 : num(where, 'hair volume', look.volume, HAIR_VOLUME.least, HAIR_VOLUME.most);
-  const parting = look.parting === undefined ? (look.style === 'swept' ? 0.4 : 0) : num(where, 'hair parting', look.parting, -1, 1);
+  const parting = look.parting === undefined ? (look.style === 'swept' ? 0.4 : look.style === 'lines' ? -0.5 : 0) : num(where, 'hair parting', look.parting, -1, 1);
   const breeze = look.breeze === undefined ? 0 : num(where, 'hair breeze', look.breeze, 0, 1);
   const seed = look.seed === undefined ? 1 : num(where, 'hair seed', look.seed, -1e9, 1e9);
   let base: SpringParams;
@@ -593,6 +616,20 @@ export function hairOf(where: string, id: string, r: number, view: View, ink: In
     fail(where, `hair spring: ${(e as Error).message}`);
   }
   if (look.spring !== undefined && typeof look.spring === 'object' && look.spring !== null) checkKeys(`${where} hair spring`, look.spring, ['f', 'z', 'r']);
+
+  if (look.strands !== undefined && look.style !== 'lines') fail(where, `hair strands is the count of line hair's strands (style 'lines'), not of '${look.style}'`);
+  if (look.style === 'lines') {
+    const n = look.strands ?? HAIR_STRANDS.default;
+    if (!Number.isInteger(n) || n < HAIR_STRANDS.least || n > HAIR_STRANDS.most) {
+      fail(where, `hair strands must be a whole number from ${HAIR_STRANDS.least} to ${HAIR_STRANDS.most}: a few lines, never a single curl; got ${JSON.stringify(look.strands)}`);
+    }
+    const inkWidth = typeof ink === 'object' && ink.width !== undefined ? ink.width : INK_DEFAULTS.width;
+    const scale = typeof mount.scale === 'number' && mount.scale > 0 ? mount.scale : 1;
+    const lines = lineHair({ id, r, view, color: look.color, strands: n, volume, parting, weight: mount.weight ?? (STRAND_WEIGHT * inkWidth) / scale, spring: base, wind: breeze * BREEZE * r, seed });
+    const made: Hair = { id, style: look.style, view, back: null, front: lines.front, locks: lines.locks };
+    lines.bind(made, mount.face ?? []);
+    return made;
+  }
 
   const rng = new Rng(seed, `hair:${look.style}`);
   const side = view !== 'front';

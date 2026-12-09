@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SWAY_MAX_LEAN } from '../src/core/dynamics.ts';
 import { bakeShot, compileShot, computeWorld, figure, hair, HAIR_STYLES, hairRamp, posesFromBake, reviewMotion, type GroupNode, type SceneNode, type Vec2, type View } from '../src/index.ts';
-import { BROW_CLEAR, BROW_SPAN, FACE_FROM } from '../src/character/hair.ts';
+import { BUILD } from '../src/character/body.ts';
+import { ARCH_CLEAR, ARCH_SPAN, BROW_CLEAR, BROW_SPAN, SIDE_BROW_CLEAR, SIDE_FACE_FROM } from '../src/character/hair.ts';
 import { hexToHsv, hexToLab, hsv, lightness } from '../src/look/color.ts';
 import { regionSegments, type RegionSpec } from '../src/shape/geometry.ts';
 import sheet, { figures } from './fixtures/figure-hair.ts';
@@ -16,6 +17,8 @@ import walkShot, { SHAKE_AT, walker, walkKeys } from './fixtures/figure-hair-wal
 // head. Its orange colours stay orange in shadow and in shine.
 
 const VIEWS: View[] = ['front', 'right', 'left'];
+/** The styles drawn as masses; line hair ('lines') is tested in character-strands.test.ts. */
+const MASSES = HAIR_STYLES.filter((s) => s !== 'lines');
 const R = 100;
 
 const isGroup = (n: SceneNode): n is GroupNode => n.type === 'group';
@@ -80,7 +83,7 @@ function loose(mass: GroupNode, behind: boolean): string[] {
 }
 
 test('hair: every style in every view is one or two masses, each one inked silhouette, of locks that sway', () => {
-  for (const style of HAIR_STYLES) {
+  for (const style of MASSES) {
     for (const view of VIEWS) {
       const h = hair({ id: 'h', r: R, view, style, color: 'dark.plum' });
       const masses = [h.back, h.front].filter((m): m is GroupNode => m !== null);
@@ -127,7 +130,7 @@ test('hair: every style in every view is one or two masses, each one inked silho
 
 test('hair: no lock ever comes off: its root turns inside what holds it, at any volume and parting', () => {
   const fails: string[] = [];
-  for (const style of HAIR_STYLES) {
+  for (const style of MASSES) {
     for (const view of VIEWS) {
       for (const volume of [0.6, 1, 1.6]) {
         for (const parting of [-1, -0.4, 0, 0.5, 1]) {
@@ -174,18 +177,25 @@ function outline(mass: GroupNode): Vec2[] {
   return out;
 }
 
-test('hair: what lies over the face keeps above the brows, at their highest when raised, at any volume and parting', () => {
+/**
+ * Whether a point of the head's space (radius r) lies on the face: from the front over the eyes and the ends of the
+ * brows, or under the arch of the brows raised; from a side, in front of the face's edge and below its brow raised.
+ */
+const onFace = (view: View, p: Vec2, r: number): boolean =>
+  view === 'front'
+    ? (Math.abs(p[0]) <= BROW_SPAN * r && p[1] > BROW_CLEAR * r) || (Math.abs(p[0]) <= ARCH_SPAN * r && p[1] > ARCH_CLEAR * r)
+    : (view === 'right' ? p[0] : -p[0]) >= SIDE_FACE_FROM * r && p[1] > SIDE_BROW_CLEAR * r;
+
+test('hair: it keeps off the eyes and the brows, raised, from the front and from either side, at any volume, parting and seed', () => {
   const fails: string[] = [];
-  for (const style of HAIR_STYLES) {
+  for (const style of MASSES) {
     for (const view of VIEWS) {
       for (const volume of [0.6, 1, 1.6]) {
         for (const parting of [-1, 0, 0.4, 1]) {
           for (const seed of [1, 7]) {
             const h = hair({ id: 'h', r: R, view, style, color: 'dark.plum', volume, parting, seed });
-            // From the front, over the brows; from a side, in front of the face's edge (+x seen from the right).
-            const over = (p: Vec2): boolean => (view === 'front' ? Math.abs(p[0]) <= BROW_SPAN * R : (view === 'right' ? p[0] : -p[0]) >= FACE_FROM * R);
-            const low = outline(h.front!).filter((p) => over(p) && p[1] > BROW_CLEAR * R);
-            if (low.length) fails.push(`${style} ${view} volume ${volume} parting ${parting} seed ${seed}: down to ${(Math.max(...low.map((p) => p[1])) / R).toFixed(2)}`);
+            const low = outline(h.front!).filter((p) => onFace(view, p, R));
+            if (low.length) fails.push(`${style} ${view} volume ${volume} parting ${parting} seed ${seed}: at ${low[0]!.map((v) => (v / R).toFixed(2)).join(', ')}`);
           }
         }
       }
@@ -195,7 +205,7 @@ test('hair: what lies over the face keeps above the brows, at their highest when
 });
 
 test('hair: its locks break the outline of its caps, from the front and from the side', () => {
-  for (const style of HAIR_STYLES) {
+  for (const style of MASSES) {
     for (const view of VIEWS) {
       const h = hair({ id: 'h', r: R, view, style, color: 'dark.plum' });
       const capR = Math.max(...h.front!.children.filter((n) => !isGroup(n) && n.id.includes('-cap')).flatMap(ring).map((p) => Math.hypot(p[0], p[1])));
@@ -335,6 +345,47 @@ test('hair on a figure: it trails a walk, swings on past the stop, settles, and 
   const jolt = Math.max(...lean.slice(at(SHAKE_AT), at(SHAKE_AT + 0.6)).map(Math.abs));
   assert.ok(jolt > 0.5, `the shake jolts it, ${jolt.toFixed(2)} degrees`);
   assert.ok(Math.abs(lean[c.frames - 1]!) < 0.2, 'and it settles again');
+});
+
+/**
+ * Whether a point of the head's space (radius r) lies on the eyes and the brows themselves: what a lock that hangs beside
+ * the face may swing toward but never over. From the front, the eyes and the brows reach 0.54 either side of the middle;
+ * from a side, the brow starts 0.48 forward.
+ */
+const onEyes = (view: View, p: Vec2, r: number): boolean =>
+  view === 'front'
+    ? (Math.abs(p[0]) <= 0.56 * r && p[1] > BROW_CLEAR * r) || (Math.abs(p[0]) <= ARCH_SPAN * r && p[1] > ARCH_CLEAR * r)
+    : (view === 'right' ? p[0] : -p[0]) >= 0.4 * r && p[1] > SIDE_BROW_CLEAR * r;
+
+test('hair: as it swings, in a walk, a stop, a shake and a bow, it keeps off the eyes and the brows', async () => {
+  const fails: string[] = [];
+  for (const [s, figs] of [[walkShot, [walker]], [sheet, figures]] as const) {
+    const c = compileShot(s);
+    const poses = posesFromBake(await bakeShot(c));
+    const index = new Map(c.nodes.map((n, i) => [n.id, i]));
+    for (let f = 0; f < c.frames; f += 2) {
+      const w = computeWorld(c, f, poses);
+      for (const fig of figs) {
+        const front = fig.hair!.front;
+        if (!front) continue;
+        const m = w[index.get(front.id)!]!;
+        // A point of a node's own space in the head's: through the world and back into the mass, which sits on the head.
+        const toHead = (i: number, p: Vec2): Vec2 => {
+          const t = w[i]!;
+          const x = t.x + t.scale * (p[0] * Math.cos(t.rot) - p[1] * Math.sin(t.rot)) - m.x;
+          const y = t.y + t.scale * (p[0] * Math.sin(t.rot) + p[1] * Math.cos(t.rot)) - m.y;
+          return [(x * Math.cos(-m.rot) - y * Math.sin(-m.rot)) / m.scale, (x * Math.sin(-m.rot) + y * Math.cos(-m.rot)) / m.scale];
+        };
+        for (const id of fig.hair!.locks) {
+          if (!id.startsWith(front.id)) continue;
+          const shape = index.get(`${id}-shape`) ?? index.get(`${id}-line`)!;
+          const bad = ring(c.nodes[shape]!.node as SceneNode).map((p) => toHead(shape, p)).find((p) => onEyes(fig.hair!.view, p, BUILD.head));
+          if (bad) fails.push(`${s.id} frame ${f}: ${id} at ${bad.map((v) => (v / BUILD.head).toFixed(2)).join(', ')}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(fails.slice(0, 12), []);
 });
 
 test('hair: the motion review finds nothing in a walk with a stop and a shake, or in a pose change of every style', async () => {

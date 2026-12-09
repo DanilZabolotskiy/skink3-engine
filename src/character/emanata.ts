@@ -11,6 +11,7 @@ import { hide, show } from '../motion/swap.ts';
 import { group, region, stroke } from '../scene/build.ts';
 import type { SceneNode } from '../scene/types.ts';
 import type { Face } from './face.ts';
+import { markStrands } from './strands.ts';
 
 /** The marks a face can show. */
 export const MARKS = ['blush', 'sweat', 'tears', 'anger', 'shock'] as const;
@@ -192,7 +193,9 @@ const pop = (u: number): number => {
  * Show a mark of a feeling on a face for `dur` seconds from `at`: 'blush' (the cheeks colour), 'sweat' (a drop comes
  * up at the temple and slides down), 'tears' (they run from both eyes), 'anger' (the cross pops up and throbs),
  * 'shock' (lines shoot out round the head). It comes and goes by itself; the face must have been given the mark's
- * colour. Two showings of one mark may not overlap.
+ * colour. Two showings of one mark may not overlap. On a figure with line hair, 'shock' springs its strands up in
+ * place of the lines (no colour needed), and 'anger' bristles them too; after the mark they go back to the state the
+ * expressions given before it left them in.
  *
  *   ...emote(f, 'sweat', { at: 1.2 }),
  */
@@ -246,9 +249,12 @@ export function emote(f: Face, mark: Mark, opts: { at: number; dur?: number }): 
     }
     case 'anger': {
       const m = f.marks.anger;
+      const strands = markStrands(f.node, 'anger', at, dur);
+      if (!m && strands) return strands;
       if (!m) throw new IntentError(`${w}: the face has no anger; give face() an anger colour`);
       // It is there at once, as a comic draws it: it pops up, throbs twice a second, and shrinks away at the end.
       return [
+        ...(strands ?? []),
         show(m.id, { at }),
         drive(
           m.id,
@@ -262,6 +268,9 @@ export function emote(f: Face, mark: Mark, opts: { at: number; dur?: number }): 
       ];
     }
     case 'shock': {
+      // Line hair stands on end in place of the lines.
+      const strands = markStrands(f.node, 'shock', at, dur);
+      if (strands) return strands;
       const m = f.marks.shock;
       if (!m) throw new IntentError(`${w}: the face has no shock; give face() a shock colour`);
       // The lines are there at once: each shoots out from its inner end, holds, and at the end runs off outward.

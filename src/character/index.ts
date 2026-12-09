@@ -10,6 +10,7 @@ export { BODY_TYPES, JAWS, type BodyType, type Jaw, type Physique } from './phys
 export type { PersonFace } from './person-head.ts';
 export type { Flesh } from './profile.ts';
 export { hair, HAIR_STYLES, HAIR_SPRING, hairRamp, type Hair, type HairStyle, type HairLook, type HairOptions } from './hair.ts';
+export { strandsTo, STRAND_STATES, HAIR_STRANDS, EXPRESSION_STRANDS, type StrandState } from './strands.ts';
 export { grip } from './grip.ts';
 export { POSES, type PoseSpec, type ArmPose, type LegPose } from './poses.ts';
 export { BUILD, type Build, type View, type Side } from './body.ts';

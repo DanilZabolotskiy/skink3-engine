@@ -8,7 +8,7 @@ import { palette } from '../../examples/demo/palette.ts';
 import { figure, HAIR_STYLES, layer, pose, shot, stroke, type ColorRef, type Figure, type HairStyle, type Key, type PoseSpec, type SceneNode, type View } from '../../src/index.ts';
 
 const SCALE = 0.5;
-const COLS = HAIR_STYLES.map((_, i) => -826 + i * 236);
+const COLS = HAIR_STYLES.map((_, i) => -824 + i * 206);
 const ROWS = [-70, 430];
 const COLORS: Record<HairStyle, ColorRef> = {
   tufts: 'dark.plum',
@@ -19,6 +19,7 @@ const COLORS: Record<HairStyle, ColorRef> = {
   ponytail: 'mid.rose',
   bun: 'mid.ocean',
   cowlick: 'accent.pink',
+  lines: 'deep.abyss',
 };
 
 /** The look every figure of the sheet shares. */

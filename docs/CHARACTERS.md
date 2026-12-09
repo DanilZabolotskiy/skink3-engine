@@ -21,7 +21,7 @@ layer({ id: 'stage', depth: 0, nodes: [hero.node] });
 | `ink` | `true` | the outline of its silhouettes, as on a group: `true`, `{ width?, color? }`, or `false` for none |
 | `pose` | `'stand'` | where it starts: a name of `POSES` or a pose (see Poses) |
 | `face` | none | nodes mounted on the head, in its space: the centre of the head, radius `build.head` |
-| `hair` | none | a head of hair, over the face and behind the body: `{ style, color, volume?, parting?, spring?, breeze?, seed? }` (see Hair) |
+| `hair` | none | a head of hair, over the face and behind the body: `{ style, color, volume?, parting?, spring?, breeze?, seed?, strands? }` (see Hair) |
 | `held` | none | what it holds, drawn over its palms and under its thumbs, in the space of its body |
 | `build` | `BUILD` | the sizes of its parts, any of them: `head` 86 (radius), `torso` `{ w: 150, h: 180, radius: 56 }`, `arm` `{ upper: 100, lower: 92, width: 32 }`, `leg` `{ upper: 104, lower: 100, width: 38 }`, `hand` 58, `shoe` `{ length: 84, height: 36, ankle: 24 }`; and its flesh, `muscle` 0 and `fat` 0 (0 to 1.5, see Muscle and fat). About 550 units tall |
 | `line` | none | the colour of the lines of muscle on its chest (the pecs, the abs) and of the creases between the fingers; none without it |
@@ -154,6 +154,7 @@ A toon eye is drawn as a cartoon draws one: the opening (the white), a large iri
 - **A set of its own**: `{ brows, eyes?, wide?, mouth, lids?, squint?, pupils?, creases? }`. `brows` is `{ lift, tilt, arch }`, or `[left, right]`, in units of a head of radius 100: `tilt` in degrees, above 0 a frown, below 0 a worry. `eyes` is how far the lids are open (0.1 to 1, or `[left, right]`). `wide` is the size of the eyes (1). `mouth` is a name of `MOUTH_SHAPES` or a form `{ w, lift, up, down, full, teeth?, lower?, tongue? }`. For toon eyes: `lids`, the tilt of the upper lids in degrees (-40 to 40, or `[left, right]`; above 0 the inner ends come down); `squint`, how far the lower lids rise (0 to 1, or `[left, right]`); `pupils`, the size of the irises (0.25 to 1.5); other eyes leave them out. `creases: true` shows the creases of strain.
 - **`MOUTH_SHAPES`**: `closed`, `small`, `wide`, `O`, `smile`, `frown`, `grimace` (teeth together), `shout`. The mouth is small at rest and opens into shapes clear at a glance. Every one is the same 24 points round, so any form turns into any other point for point.
 - **`mouth: false`** leaves the mouth out of the switch: it keeps the form it has.
+- **Line hair** beside the face takes the state of each expression (see Line hair).
 
 ### Talk
 
@@ -176,8 +177,8 @@ A toon eye is drawn as a cartoon draws one: the opening (the white), a large iri
 | `blush` | 2 | an oval on each cheek fades in and out |
 | `sweat` | 1.4 | a drop swells at the temple, waits, slides down faster and faster, and fades |
 | `tears` | 2.4 | a stream runs down from each eye |
-| `anger` | 1.5 | the cross of a throbbing vein pops up over the brow, throbs twice a second, and shrinks away |
-| `shock` | 0.8 | lines shoot out round the top of the head, hold, and run off |
+| `anger` | 1.5 | the cross of a throbbing vein pops up over the brow, throbs twice a second, and shrinks away; line hair beside the face bristles with it |
+| `shock` | 0.8 | lines shoot out round the top of the head, hold, and run off; on a head with line hair its strands spring up instead, and no lines are drawn |
 
 Two showings of one mark may not overlap.
 
@@ -200,18 +201,49 @@ A head of hair is one or two masses, each outlined as one silhouette: a cap that
 
 | Option | Default | Meaning |
 |---|---|---|
-| `style` | required | one of `HAIR_STYLES`: `'tufts'` (short and messy), `'swept'` (a fringe swept from the parting over the forehead), `'spiky'`, `'shaggy'` (a mop of layered points, out over the ears), `'bob'` (to the jaw, a fringe of points), `'ponytail'` (a high tail), `'bun'`, `'cowlick'` (short, one tuft at the crown that will not lie down) |
+| `style` | required | one of `HAIR_STYLES`: `'tufts'` (short and messy), `'swept'` (a fringe swept from the parting over the forehead), `'spiky'`, `'shaggy'` (a mop of layered points, out over the ears), `'bob'` (to the jaw, a fringe of points), `'ponytail'` (a high tail), `'bun'`, `'cowlick'` (short, one tuft at the crown that will not lie down), `'lines'` (a few strokes of ink, see Line hair) |
 | `color` | required | a palette colour (see Orange hair) |
 | `volume` | `1` | 0.6 (close to the head, short locks) to 1.6 (full, long locks) |
-| `parting` | `0`; `'swept'`: `0.4` | -1 to 1. From the front, from the left of the screen to the right: the parting, the side a ponytail falls to, the fringe of a bob, the tuft of a cowlick. From the side, toward the face: the roots of a swept fringe |
+| `parting` | `0`; `'swept'`: `0.4`; `'lines'`: `-0.5` | -1 to 1. From the front, from the left of the screen to the right: the parting, the side a ponytail falls to, the fringe of a bob, the tuft of a cowlick. From the side, toward the face: the roots of a swept fringe |
 | `spring` | `HAIR_SPRING` | the spring of a lock of middle length: a preset or `{ f, z, r }`. `HAIR_SPRING`, `{ f: 2.4, z: 0.24, r: 1 }`, lags, swings past and settles within about a second |
 | `breeze` | `0` | a wind the locks sway in, 0 to 1 (brisk) |
 | `seed` | `1` | the scatter of messy locks and each lock's own spring |
+| `strands` | `4` | `'lines'` only: how many, 3 to 6 (`HAIR_STRANDS`) |
+| `weight` | the outline's | `'lines'` only, and `hair()` only: the strands' width at the root, in the head's units; on a figure, 1.1 times its outline's width on screen |
 
 - **It moves by itself.** Each lock is a group that sways (SCENES.md, Springs: secondary motion). It trails the head as it moves and turns, swings on past its rest when the head stops and settles: it bounces on a walk, swings on a turn or a jump, jolts when the picture shakes, and sways in a `breeze`. Each lock has its own spring about `spring`: a longer one swings slower, a spike faster, each a little apart, so they never move as one. It is baked as every spring, the same in every render; nothing is keyed.
 - **It stays on.** A lock turns about its root, and its end there is round about it, so at any lean it covers the same disc, which lies inside its cap (or the head, or the lock it hangs on). No lock comes off, however far it swings: at most 57°, as any sway.
-- **It keeps off the brows.** What lies over the face reaches no lower than half the head's radius above its middle, above the brows even when they are raised, at any volume and parting.
+- **It keeps off the eyes and the brows**, at rest and as it swings, at any volume, parting and seed. From the front, what lies over the face reaches no lower than half the head's radius above its middle, and over the middle of the face, where raised brows arch, no lower than 0.58 of it. From the side, nothing in front of the crown reaches lower than 0.4 of the radius above the middle.
 - **Orange hair.** These oranges, put in a palette, stay orange in their cel shadow, which leans red, and in their shine, which leans gold, and stand out against a light skin, a blue sky and green grass: ginger `hsv(29, 0.8, 0.98)` (light, yellowish), carrot `hsv(24, 0.9, 1)` (the brightest), copper `hsv(21, 0.8, 0.84)` (deeper) and a warm orange-brown `hsv(26, 0.84, 0.72)`. `hairRamp(hex, tones?)` gives the three tones a colour of hair is drawn in, `{ shadow, base, shine }`, with a palette's `shadowHue` and `highlightHue` (the engine's by default).
+
+### Line hair
+
+```ts
+const mug = face({ id: 'mug', r: 86, ink: 'deep.ink', white: 'light.snow', anger: 'accent.coral' });
+const bo = figure({ id: 'bo', view: 'front', skin: 'light.cream', shirt: 'accent.coral', pants: 'dark.indigo', shoes: 'mid.mist', face: [mug.node], hair: { style: 'lines', color: 'deep.ink' } });
+expression(mug, 'surprised', { at: 1 }); // the strands spring up
+strandsTo(bo, 'tired', { at: 3 });
+```
+
+Style `'lines'` draws hair as a few strokes of ink instead of a mass: `strands` short lines (3 to 6, 4 by default; never one, which would read as a single curl) that grow from the crown, in `color` (give the ink's), each as wide at its root as the outline and tapering to a point. They have no cap, no back, no shine and no outline, and stay out of the figure's silhouette. `volume` makes them longer, `parting` sets which of them lean left and which right from the front, `seed` varies their lengths. From the side they grow just behind the crown and lean back, clear of the brow. Each sways on its spring about its root, as a lock does: it trails a walk, swings past a stop, jolts on a shake, sways in a `breeze`.
+
+They take a state, one of `STRAND_STATES`:
+
+| State | The strands |
+|---|---|
+| `rest` | lean back in a soft curve with a slight wave (the start) |
+| `shock` | spring straight up and fan out, past where they stand and back, in about 0.45 s |
+| `strain` | bristle into a zigzag and tremble |
+| `anger` | a sharper zigzag, trembling faster |
+| `happy` | perk up and curl, with a bounce |
+| `sad` | droop flat along the head, inside its outline |
+| `tired` | droop flatter, more slowly |
+
+- **The face moves them.** On a figure whose `face` holds a face's node, each `expression()` brings them to its state, by `EXPRESSION_STRANDS`: `neutral` and `doubtful` rest, `surprised` and `scared` shock, `angry` and `shouting` anger, and `happy`, `sad` and `strain` their own. `emote(f, 'shock')` springs them up for its `dur` in place of its lines, so the face needs no `shock` colour; `emote(f, 'anger')` bristles them beside its cross, or alone on a face without the `anger` colour. After a mark they go back to the state the expressions given before it left them in, so give a face's expressions before its marks. A mark changes nothing when they are in its state already.
+- **`strandsTo(of, state, { at, dur? })`** moves them by itself: `of` is the figure or what `hair()` made. `dur` is how long strain and anger tremble, 0.3 to 600 s (1.2 by default and for an expression); another state takes none. One tremble or bounce runs at a time: one given while another runs waits for its end, and one given earlier stops where a later one starts. For a long tremble with an expression, give `strandsTo` first.
+- **They keep off the eyes and the brows** in every state, as they tremble and as they swing, from the front and from either side, at any count, volume and parting.
+- **At any size.** Their width is the outline's on screen, so on a small figure they are wide for their length; there a zigzag has fewer corners, down to two, and its outline never crosses itself.
+- **Ids.** `bo-hair-front`, the strands `bo-hair-front-1`, `-2`, ... (each sways), in each its `-quiver` (it trembles and bounces) and its `-line` (reshaped from state to state). `bo.hair.locks` lists the strands.
 
 ## A person
 

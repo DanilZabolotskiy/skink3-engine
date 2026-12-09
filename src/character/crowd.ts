@@ -148,7 +148,7 @@ export function crowd(o: CrowdOptions): Crowd {
       const bottom: Bottom = type === 'woman' && next() < 0.5 ? 'skirt' : pick(BOTTOMS.filter((b) => b !== 'skirt'));
       const topKind: Top = type === 'athletic' && next() < 0.4 ? 'tank' : pick(TOP_KINDS.filter((t) => TOPS.includes(t)));
       const bald = (type === 'elderly' || type === 'heavy' || type === 'athletic') && next() < 0.25;
-      const style: HairStyle = type === 'woman' ? pick<HairStyle>(['bob', 'ponytail', 'bun', 'swept']) : type === 'elderly' && next() < 0.5 ? 'bun' : pick<HairStyle>(HAIR_STYLES.filter((s) => s !== 'bun' && s !== 'ponytail'));
+      const style: HairStyle = type === 'woman' ? pick<HairStyle>(['bob', 'ponytail', 'bun', 'swept']) : type === 'elderly' && next() < 0.5 ? 'bun' : pick<HairStyle>(HAIR_STYLES.filter((s) => s !== 'bun' && s !== 'ponytail' && s !== 'lines'));
       const hairColor = type === 'elderly' ? o.hairs[o.hairs.length - 1]! : pick(o.hairs);
       const beard = (type === 'athletic' || type === 'heavy' || type === 'elderly') && next() < 0.25;
       const p = person({

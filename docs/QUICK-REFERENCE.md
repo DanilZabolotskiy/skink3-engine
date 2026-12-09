@@ -151,7 +151,8 @@ pose(hero, 'point', { at: 1 }); // POSES; or { hips, lean, head, arms, armR: { h
 walk(hero, { at: 2, to: 400 }); // side views; + pace, stride, lift, bob, swing, lean
 grip(hero, { at: 5, dur: 2, hand: 'r', on: (t) => [120, -300 + 20 * t] }); // or hand: 'both', on: { l, r }; body space
 reach([0, 0], [120, 80], 100, 90, 1); limb({ id: 'arm', points: [[0, 0], [20, 60], [0, 120]], width: 30, color: 'mid.mist' }); glove({ id: 'g', size: 58, color: 'mid.mist' }).to('fist', { at: 1 }); // relaxed open wave flat fist thumbsup grip point; .under, .node, .over; .lay; + wrist, line; mitten() alike shoe({ id: 's', length: 84, height: 36, ankle: 24, color: 'mid.mist' });
-hair({ id: 'h', r: 86, style: 'bob', color: 'dark.plum' }); // HAIR_STYLES; .back before the ball, .front after the face; + view, volume (0.6-1.6), parting (-1-1), spring (HAIR_SPRING), breeze (0-1), seed. figure({ hair: { style, color } }). hairRamp(hex): { shadow, base, shine }
+const mop = hair({ id: 'h', r: 86, style: 'lines', color: 'deep.ink' }); // HAIR_STYLES: masses whose locks sway by themselves (trail, swing past, settle, jolt), or 'lines'; .back behind the ball, .front over the face; + view, volume (0.6-1.6), parting, spring (HAIR_SPRING), breeze (0-1), seed; lines: strands (HAIR_STRANDS), weight. figure({ hair }). hairRamp(hex)
+strandsTo(mop, 'shock', { at: 2 }); // STRAND_STATES; + dur; expression() (EXPRESSION_STRANDS) and emote() move it
 const ann = person({ id: 'ann', type: 'woman', views: ['front', 'right'], skin: 'light.cream', top: { kind: 'jacket', color: 'mid.ocean' }, bottom: { kind: 'skirt', color: 'dark.indigo' }, shoes: 'mid.mist', face: { ink: 'deep.ink', white: 'light.cream', eyes: 'oval' } }); // BODY_TYPES TOPS BOTTOMS JAWS; + height, muscle, fat, jaw, hair, beard, line, far; a figure's moves
 idle(ann, { from: 0, to: 2, claps: 1 }); viewTo(ann, 'right', { at: 2.5 }); // breath (BREATH), sway, blinks, waves; a view swapped at once
 const fans = crowd({ id: 'fans', count: 12, width: 1600, rows: 2, skins: ['light.cream'], clothes: ['mid.jade'], hairs: ['deep.ink'], face: { ink: 'deep.ink', white: 'light.cream', eyes: 'oval' } }); fans.idle({ from: 0, to: 4 }); // + seed, at, scale, shrink, far
@@ -159,7 +160,6 @@ buildTo(hero, { at: 8, dur: 2, to: { muscle: 1 } }); // muscle, fat 0-1.5; figur
 ```
 
 - A figure's moves follow each other in time and return keys: a `drive` of each part, every frame; hands `swap`. Ids: `hero.ids`. docs/CHARACTERS.md.
-- Hair: a mass over the face and one behind the body, each one silhouette; its locks sway by themselves: they trail, swing past and settle, and jolt on a shake.
 - Limbs and torso: one swept outline each, widths fixed by their flesh; head, hands, shoes rigid. `rig` proves no part changed shape.
 - The stand is at ease (weight on one leg); a crowd varies it by seed. Muscle moves the shoulders out; figure `line` draws pecs and abs from muscle 0.4.
 

@@ -231,7 +231,7 @@ export function figure(o: {
   // The hair: its front over the head and the face; its back behind the whole body, in groups carried as the torso and
   // the head are, so it hangs behind the shoulders and turns with the head.
   if (o.hair !== undefined && o.hair !== null && typeof o.hair === 'object') checkKeys(`${where} hair`, o.hair, HAIR_LOOK_KEYS);
-  const hair = o.hair === undefined ? null : hairOf(where, `${o.id}-hair`, build.head, view, ink, lit, o.hair);
+  const hair = o.hair === undefined ? null : hairOf(where, `${o.id}-hair`, build.head, view, ink, lit, o.hair, { ...(o.scale === undefined ? {} : { scale: o.scale }), face });
   const head = group({
     id: ids.head,
     at: rig.neck,

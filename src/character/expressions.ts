@@ -11,6 +11,7 @@ import { checkKeys, fail, num } from '../scene/build.ts';
 import type { EyeKind, Face } from './face.ts';
 import { eyePlan, eyeSwaps, frameOf } from './lids.ts';
 import { MOUTH_FORMS, MOUTH_SHAPES, mouthParts, mouthPlan, outlineArea, type MouthForm, type MouthPlace, type MouthShape } from './mouth.ts';
+import { faceStrands } from './strands.ts';
 import type { EyeState } from './toon.ts';
 
 /** A form of a brow, in units of a head of radius 100. */
@@ -245,7 +246,8 @@ export function mouthSwaps(m: MouthPlace & { id: string; teeth: string | null; l
 /**
  * Switch a face to a named expression at a moment, at once: its brows, its eyes and its mouth. The face keeps it
  * until the next switch. `mouth: false` leaves the mouth to what else sets it (a talk that runs over the moment).
- * Give a face's expressions before its blinks and its talks, which follow them.
+ * Give a face's expressions before its blinks and its talks, which follow them. On a figure with line hair the
+ * strands take the expression's state (EXPRESSION_STRANDS: surprised springs them up, sad droops them).
  *
  *   ...expression(f, 'surprised', { at: 2.4 }),
  */
@@ -294,5 +296,6 @@ export function expression(f: Face, name: string, opts: { at: number; mouth?: bo
     }
     keys.push(...mouthSwaps(f.mouth, form, at));
   }
+  keys.push(...faceStrands(f.node, name, at));
   return keys;
 }
