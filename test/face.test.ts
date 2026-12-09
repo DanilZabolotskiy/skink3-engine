@@ -67,7 +67,10 @@ const refuses = (f: () => unknown, re: RegExp): void => assert.throws(f, (e: unk
 test('face: brows, eyes and a mouth in one group, placed and sized by the radius of the head', () => {
   const f = face({ id: 'hero', r: 100, ...COLOURS, tongue: 'mid.rose' });
   assert.equal(f.node.type, 'group');
-  assert.deepEqual(ids(f.node).sort(), ['hero', 'hero-brow-l', 'hero-brow-r', 'hero-crease-l', 'hero-crease-r', 'hero-eye-l', 'hero-eye-r', 'hero-mouth', 'hero-teeth', 'hero-teeth-low', 'hero-tongue'].sort());
+  // Oval eyes by default: each a group of its parts.
+  const eye = (side: string): string[] => ['', '-rim', '-white', '-iris', '-glint', '-spark', '-lid', '-lash'].map((p) => `hero-eye-${side}${p}`);
+  assert.equal(f.eyes, 'oval');
+  assert.deepEqual(ids(f.node).sort(), ['hero', 'hero-brow-l', 'hero-brow-r', 'hero-crease-l', 'hero-crease-r', ...eye('l'), ...eye('r'), 'hero-mouth', 'hero-teeth', 'hero-teeth-low', 'hero-tongue'].sort());
   assert.deepEqual(f.brows, ['hero-brow-l', 'hero-brow-r']);
   assert.deepEqual(f.eyeIds, ['hero-eye-l', 'hero-eye-r']);
   assert.equal(f.mouth.id, 'hero-mouth');
@@ -94,7 +97,7 @@ test('face: brows, eyes and a mouth in one group, placed and sized by the radius
 
 test('face: three kinds of eyes: the engine eye, an ink dot, a big eye with an iris; a ring of ink round the white', () => {
   const kind = (o: Partial<FaceOptions>) => face({ id: 'k', r: 100, ...COLOURS, ...o }).node.children!.filter((n) => n.type === 'eye') as unknown as { white: string; pupil: string; iris?: string; rim?: string; r: number }[];
-  const [round] = kind({});
+  const [round] = kind({ eyes: 'round' });
   assert.equal(round!.white, 'light.snow');
   assert.ok(!('iris' in round!) && !('rim' in round!));
   const [dot] = kind({ eyes: 'dot' });
@@ -110,9 +113,9 @@ test('face: what it refuses', () => {
   refuses(() => face({ id: '1x', r: 100, ...COLOURS }), /id must be a string of letters/);
   refuses(() => face({ id: 'f', r: 2, ...COLOURS }), /r must be a number in 4\.\.4000/);
   refuses(() => face({ id: 'f', r: 100, ...COLOURS, eyes: 'square' as never }), /eyes must be one of oval, almond, egg, round, dot, big/);
-  refuses(() => face({ id: 'f', r: 100, ink: 'deep.ink' }), /round eyes need white/);
+  refuses(() => face({ id: 'f', r: 100, ink: 'deep.ink' }), /oval eyes need white/);
   refuses(() => face({ id: 'f', r: 100, ...COLOURS, eyes: 'big' }), /big eyes need iris/);
-  refuses(() => face({ id: 'f', r: 100, ...COLOURS, iris: 'mid.ocean' }), /iris is the colour of an almond, oval or big eye/);
+  refuses(() => face({ id: 'f', r: 100, ...COLOURS, eyes: 'round', iris: 'mid.ocean' }), /iris is the colour of an almond, oval or big eye/);
   refuses(() => face({ id: 'f', r: 100, ink: 'deep.ink', eyes: 'dot', rim: true }), /a dot eye is all ink already/);
   refuses(() => face({ id: 'f', r: 100, ...COLOURS, at: [70, 0] }), /at most 0\.6 r/);
   refuses(() => face({ id: 'f', r: 100, ...COLOURS, expression: 'bored' }), /expression "bored" is not one it knows/);
@@ -176,7 +179,7 @@ function outline(c: ReturnType<typeof compileShot>, bake: Awaited<ReturnType<typ
 }
 
 test('expression: the brows and the mouth change at once, on the first frame at or after the moment, and the review takes it as intended', async () => {
-  const f = face({ id: 'f', r: 150, ...COLOURS, tongue: 'mid.rose', blink: false });
+  const f = face({ id: 'f', r: 150, ...COLOURS, eyes: 'round', tongue: 'mid.rose', blink: false });
   const timeline = [...expression(f, 'surprised', { at: 1.003 }), ...expression(f, 'angry', { at: 2 })];
   const c = compileShot(make([head(f)], timeline));
   const bake = await bakeShot(c);
@@ -186,7 +189,7 @@ test('expression: the brows and the mouth change at once, on the first frame at 
     assert.equal(outline(c, bake, 61, id), outline(c, bake, 119, id), `${id} keeps it to the next switch`);
   }
   // The outline it has is the expression's own.
-  const want = face({ id: 'f', r: 150, ...COLOURS, tongue: 'mid.rose', expression: 'surprised' });
+  const want = face({ id: 'f', r: 150, ...COLOURS, eyes: 'round', tongue: 'mid.rose', expression: 'surprised' });
   const node = (g: Face, id: string): string => JSON.stringify((g.node.children!.find((n) => (n as { id: string }).id === id) as unknown as { shape: { points: Vec2[] } }).shape.points);
   assert.equal(outline(c, bake, 61, 'f-mouth'), node(want, 'f-mouth'));
   assert.equal(outline(c, bake, 61, 'f-brow-r'), node(want, 'f-brow-r'));
@@ -200,7 +203,7 @@ test('expression: the brows and the mouth change at once, on the first frame at 
 });
 
 test('expression: a face may leave its mouth out of a switch, add expressions and change its own; what it refuses', () => {
-  const f = face({ id: 'f', r: 100, ...COLOURS, expressions: { smug: { brows: [{ lift: 0, tilt: 8, arch: 2 }, { lift: 6, tilt: -4, arch: 6 }], eyes: 0.6, mouth: 'smile' } } });
+  const f = face({ id: 'f', r: 100, ...COLOURS, eyes: 'round', expressions: { smug: { brows: [{ lift: 0, tilt: 8, arch: 2 }, { lift: 6, tilt: -4, arch: 6 }], eyes: 0.6, mouth: 'smile' } } });
   const keys = expression(f, 'smug', { at: 1 });
   const targets = (k: Key[]): string[] => [...new Set(k.map((x) => (x as { target: string }).target))].sort();
   assert.deepEqual(targets(keys), ['f-brow-l', 'f-brow-r', 'f-crease-l', 'f-crease-r', 'f-eye-l', 'f-eye-r', 'f-mouth', 'f-teeth', 'f-teeth-low']);
@@ -217,7 +220,7 @@ test('expression: a face may leave its mouth out of a switch, add expressions an
 });
 
 test('emote: each mark shows for a while and goes, in the review without a jump; what it refuses', async () => {
-  const f = face({ id: 'f', r: 150, ...COLOURS, ...MARK_COLOURS, blink: false });
+  const f = face({ id: 'f', r: 150, ...COLOURS, ...MARK_COLOURS });
   const timeline = MARKS.flatMap((m) => emote(f, m, { at: 0.5, dur: 1.5 }));
   const c = compileShot(make([head(f)], timeline));
   const bake = await bakeShot(c);

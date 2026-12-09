@@ -190,7 +190,7 @@ test('toon eyes: what face(), blink() and look() refuse', () => {
   refuses(() => blink(f, { at: 5, to: 9 } as never), /unknown option "at"/);
   refuses(() => look(f, { at: 1, to: [1, 1] }), /1\.41 long; at most 1/);
   refuses(() => look(f, { at: 1, to: [1] as never }), /to must be \[x, y\]/);
-  const round = face({ id: 'r', r: 100, ink: 'deep.ink', white: 'light.snow' });
+  const round = face({ id: 'r', r: 100, ink: 'deep.ink', white: 'light.snow', eyes: 'round' });
   refuses(() => look(round, { at: 1, to: [0, 0] }), /lookAt; look\(\) turns toon eyes/);
   refuses(() => blink(round, { from: 0, to: 4 }), /blinks by itself now and then/);
   // Of an engine eye's id, or of a face of engine eyes: the engine's blink.

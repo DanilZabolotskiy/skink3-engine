@@ -91,7 +91,7 @@ test('envelopeOf: the loudness of a sound, 0 in its silence and 1 at its loudest
 
 /** A shot with a talking face, and its mouth's area and the envelope at every frame of the talk. */
 async function talking(env: Envelope, at: number, dur: number, extra: Key[] = []) {
-  const f = face({ id: 'f', r: 200, ink: 'deep.ink', white: 'light.snow', tongue: 'mid.rose', blink: false });
+  const f = face({ id: 'f', r: 200, ink: 'deep.ink', white: 'light.snow', tongue: 'mid.rose' });
   const c = compileShot(
     shot({
       id: 'talk',
@@ -217,7 +217,7 @@ const same = (a: readonly Vec2[], b: readonly Vec2[]): boolean => a.length === b
 
 test('talk: an expression that falls in a talk switches the brows at once and the mouth at its next shut frame, and the review finds nothing', async () => {
   const env = voice(2.2, 5);
-  const g = face({ id: 'f', r: 200, ink: 'deep.ink', white: 'light.snow', tongue: 'mid.rose', blink: false });
+  const g = face({ id: 'f', r: 200, ink: 'deep.ink', white: 'light.snow', tongue: 'mid.rose' });
   // Given before the talk, in the order of time: a frown in the middle of a phrase, a smile at its end.
   const moods = [...expression(g, 'angry', { at: 0.5 }), ...expression(g, 'happy', { at: 2.0 })];
   const keys = talk(g, { at: 0.1, envelope: env, dur: 2.2 });

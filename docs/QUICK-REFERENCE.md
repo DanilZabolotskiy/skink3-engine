@@ -82,11 +82,10 @@ fabric({ id: 'town', blocks: [[[0, 0], [9, 0], [9, 9]]], fills: 'mid.mist' }).no
 ## Faces
 
 ```ts
-const mug = face({ id: 'mug', r: 120, ink: 'deep.night', white: 'light.cream', sweat: 'light.cream' }); // mug.node on a head of radius r; + eyes: 'round' ('dot', 'big' + iris), rim, mouth, tongue, expression, expressions, at, lookAt, blink; a mark's colour: blush, sweat, tears, anger, shock
-const toon = face({ id: 'toon', r: 120, ink: 'deep.night', white: 'light.cream', eyes: 'oval' }); // TOON_EYES: 'oval' (+ iris: its shine), 'almond' (+ iris), 'egg'
+const mug = face({ id: 'mug', r: 120, ink: 'deep.night', white: 'light.cream', sweat: 'light.cream' }); // mug.node on a head of radius r; + eyes: 'oval' (TOON_EYES: 'oval' + iris: its shine, 'almond' + iris, 'egg'; engine eyes: 'round', 'dot', 'big' + iris, with rim, lookAt, blink), mouth, tongue, expression, expressions, at; a mark's colour: blush, sweat, tears, anger, shock
 expression(mug, 'surprised', { at: 2 }); // at once; EXPRESSIONS (strain too); mouth: false leaves the mouth out; toon eyes: + lids, squint, pupils; creases
-blink(toon, { at: 1 }); // toon eyes blink when told, after the face's expressions; { from, to, every: [3, 6] }: now and then
-look(toon, { at: 3, to: [1, 0], /**/ dur: 0.12 }); // the irises; to at most 1 long
+blink(mug, { at: 1 }); // toon eyes blink when told, after the face's expressions; { from, to, every: [3, 6] }: now and then
+look(mug, { at: 3, to: [1, 0], /**/ dur: 0.12 }); // the irises; to at most 1 long
 talk(mug.mouth, { at: 0.5, envelope: { rate: 60, samples: [0, 0.4, 0.9, 0.3, 0, 0.7, 0] } }); // + from, dur, rest (MOUTH_SHAPES), floor, edges: 'inside'; envelopeOf(readWav(bytes)) makes one
 emote(mug, 'sweat', { at: 1 }); // MARKS; + dur
 ```

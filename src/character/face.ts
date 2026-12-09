@@ -50,7 +50,7 @@ export interface FaceOptions {
   ink: ColorRef;
   /** The colour of the whites, the teeth and the glints. Needed by all eyes but dot; without it the mouth has no teeth. */
   white?: ColorRef;
-  /** The kind of eyes (round). */
+  /** The kind of eyes (oval). */
   eyes?: EyeKind;
   /** The colour of the iris of almond and big eyes (which need it), and of the shine low in an oval eye (none without it). */
   iris?: ColorRef;
@@ -137,7 +137,7 @@ export function face(o: FaceOptions): Face {
   checkKeys(where, o, ['id', 'r', 'ink', 'white', 'eyes', 'iris', 'rim', 'mouth', 'tongue', 'expression', 'expressions', 'at', 'lookAt', 'blink', 'blush', 'sweat', 'tears', 'anger', 'shock']);
   if (typeof o.id !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]*$/.test(o.id)) fail(where, `id must be a string of letters, digits, "_", "." or "-", starting with a letter; got ${JSON.stringify(o.id)}`);
   const r = num(where, 'r', o.r, 4, 4000);
-  const kind = o.eyes ?? 'round';
+  const kind = o.eyes ?? 'oval';
   if (!EYE_KINDS.includes(kind)) fail(where, `eyes must be one of ${EYE_KINDS.join(', ')}; got ${JSON.stringify(kind)}`);
   const toon = (TOON_EYES as readonly string[]).includes(kind) ? TOON_DESIGNS[kind as ToonEye] : null;
   if (kind !== 'dot' && o.white === undefined) fail(where, `${kind} eyes need white: the colour of the whites, a palette key`);

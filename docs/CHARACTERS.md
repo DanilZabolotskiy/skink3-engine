@@ -101,7 +101,7 @@ The head is a ball on the torso: `hero-head-ball` in the group `hero-head`. What
 `face` makes brows, eyes and a mouth (with teeth and a tongue) as one group, for a head of radius `r`: a circle, a blob, a figure's head. Everything is placed and sized by `r`, so one face fits any head. Put `f.node` among the head's children, at its middle; a figure takes it as `face: [f.node]` with `r: build.head` (86).
 
 ```ts
-const f = face({ id: 'hero-face', r: 86, ink: 'deep.ink', white: 'light.snow', eyes: 'oval', iris: 'mid.ocean', tongue: 'mid.rose', blush: 'mid.rose', sweat: 'light.mint' });
+const f = face({ id: 'hero-face', r: 86, ink: 'deep.ink', white: 'light.snow', iris: 'mid.ocean', tongue: 'mid.rose', blush: 'mid.rose', sweat: 'light.mint' });
 const hero = figure({ ...looks, face: [f.node] });
 ```
 
@@ -110,7 +110,7 @@ const hero = figure({ ...looks, face: [f.node] });
 | `id`, `r` | required | the face's group, and the radius of the head it sits on |
 | `ink` | required | brows, pupils, rims and the inside of the mouth |
 | `white` | required by all eyes but `dot` | the whites, the teeth and the glints; without it the mouth has no teeth |
-| `eyes` | `'round'` | toon eyes (see Toon eyes): `'oval'`, `'almond'` (needs `iris`), `'egg'`; or the engine's `eye`: `'round'`, `'dot'` (an ink dot that blinks), `'big'` (an iris, a smaller pupil and two glints; needs `iris`) |
+| `eyes` | `'oval'` | toon eyes (see Toon eyes): `'oval'`, `'almond'` (needs `iris`), `'egg'`; or the engine's `eye`: `'round'`, `'dot'` (an ink dot that blinks), `'big'` (an iris, a smaller pupil and two glints; needs `iris`) |
 | `iris` | none | the iris of `almond` and `big` eyes, and the shine low in an `oval` eye (none without it) |
 | `rim` | `false` | a ring of ink round each white of `round` and `big` eyes; toon eyes have the rim of their design |
 | `mouth`, `tongue` | the ink, none | the colour of the inside of the mouth, and of a tongue |
@@ -130,7 +130,7 @@ A toon eye is drawn as a cartoon draws one: the opening (the white), a large iri
 
 | Design | What it is |
 |---|---|
-| `oval` | a tall dark oval under a heavy lid, a shine low in it (in `iris`), two glints: it reads at any size, down to a head a tenth of the frame high |
+| `oval` | the default: a tall dark oval under a heavy lid, a shine low in it (in `iris`), two glints: it reads at any size, down to a head a tenth of the frame high |
 | `almond` | a white almond with a big iris in `iris`, a pupil and two glints, a long flick and a thin lower lid |
 | `egg` | a white egg with a round dark pupil and a ring: where it looks reads from afar |
 
