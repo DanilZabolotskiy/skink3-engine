@@ -1,4 +1,4 @@
-// Command-line entry point: bake, still, strip, sheet, render, check, the
+// Command-line entry point: bake, still, guide, strip, sheet, render, check, the
 // motion review (motion, trail, graph), the physics review (physics), the
 // sound of a shot (events, sfx), and the render queue of the machine (queue).
 // Output goes to ./out and the bake cache to ./cache of the caller's working
@@ -18,6 +18,7 @@ import { ensureBake } from '../physics/bake.ts';
 import { bakeHash, readBake } from '../physics/cache.ts';
 import { ffmpegAvailable, type Encoder } from '../render/encode.ts';
 import { frameRaw, heightFor, rendererInfo } from '../render/frame.ts';
+import { plateGuide } from '../render/guide.ts';
 import { renderGroup } from '../render/group.ts';
 import { GIB, renderMemory } from '../render/memory.ts';
 import { chunkFrames, planOf, renderChunk, renderParallel } from '../render/parallel.ts';
@@ -43,6 +44,7 @@ Commands
   check   the palette's own rules, string tables, glyphs and text fit in every language; the reviews in short
   bake    simulate physics, springs and particles; write the cache
   still   one or more frames as PNG
+  guide   the layout guide of a plate: a frame, flat, framed as plateFit lays the plate, as PNG
   strip   a motion strip: consecutive frames side by side
   sheet   a contact sheet of the whole shot (or of chosen frames, per language)
   render  the shot as an mp4 (parallel chunk workers, joined by ffmpeg)
@@ -63,6 +65,7 @@ Common options
   --cache <dir>       bake cache directory (default ./cache)
 
 still   --frame <n[,n...]> | --time <s[,s...]>   [--hash] [--alone]
+guide   --time <s> [--margin 0.04] [--layers <id[,id...]>]   the picture a plate is painted on
 strip   --from <frame> [--count 12] [--step 2] [--cols 6] [--tile 480] [--crop x,y,w,h] [--alone]
 sheet   [--cols 6] [--rows 5] [--frames n,n,...] [--lang a,b] [--tile 480] [--crop x,y,w,h] [--alone]
 render  [--workers <n>] [--chunk <frames>] [--from <frame>] [--to <frame>] [--encoder x264|nvenc] [--hashes] [--reuse-scene] [--force]
@@ -193,6 +196,8 @@ async function run(argv: readonly string[], keep: (lease: RenderLease | null) =>
       cache: { type: 'string' },
       frame: { type: 'string' },
       time: { type: 'string' },
+      margin: { type: 'string' },
+      layers: { type: 'string' },
       hash: { type: 'boolean', default: false },
       from: { type: 'string' },
       to: { type: 'string' },
@@ -254,6 +259,7 @@ async function run(argv: readonly string[], keep: (lease: RenderLease | null) =>
     switch (command) {
       case '_chunk': return Infinity;
       case 'still': return stillFrames().length;
+      case 'guide': return 1;
       case 'strip': return int('count', str('count'), 12, 1, 200);
       case 'sheet': {
         const frames = str('frames')
@@ -405,6 +411,24 @@ async function run(argv: readonly string[], keep: (lease: RenderLease | null) =>
         const sum = flag('hash') ? `  sha256 ${createHash('sha256').update(raw).digest('hex')}` : '';
         console.log(`frame ${f}  ${file}${sum}`);
       }
+      return 0;
+    }
+
+    case 'guide': {
+      const time = numList('time', str('time') ?? fail('guide: give --time <s>'));
+      if (time.length !== 1) fail('guide: --time takes one moment in seconds');
+      const margin = str('margin') === undefined ? [] : numList('margin', str('margin')!);
+      if (margin.length > 1) fail('guide: --margin takes one share of the frame, e.g. 0.04');
+      const layers = str('layers')?.split(',');
+      const { bake } = await ensureBake(c, common.cacheDir);
+      loaded();
+      const guide = { at: time[0]!, ...(margin.length ? { margin: margin[0]! } : {}), ...(layers ? { layers } : {}) };
+      const png = await plateGuide(c, bake, guide, { width: common.width, lang: common.lang, gpu: common.gpu });
+      const frame = Math.round(time[0]! * FPS);
+      const file = outFile(`guide_${String(frame).padStart(5, '0')}_${common.lang}.png`);
+      write(file, png);
+      lease?.verify();
+      console.log(`guide of frame ${frame}${layers ? ` (${layers.join(', ')})` : ''}  ${file}`);
       return 0;
     }
 

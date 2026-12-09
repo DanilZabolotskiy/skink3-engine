@@ -1514,6 +1514,20 @@ export function framePng(c: CompiledShot, bake: Bake, frame: number, opts: Rende
   });
 }
 
+/** A display list as PNG bytes, drawn one frame at a time as `framePng` draws a frame (render/guide.ts). */
+export function statePng(c: CompiledShot, state: FrameState, opts: RenderOptions): Promise<Buffer> {
+  return oneFrameAtATime(async () => {
+    await restFromEarlierFrames(opts);
+    const drawn = drawState(c, state, opts);
+    try {
+      return await drawn.canvas.toBuffer('png', { msaa: opts.gpu ? GPU_MSAA : false });
+    } finally {
+      drawn.dispose();
+      if (opts.gpu) drewOnGpu = true;
+    }
+  });
+}
+
 /** Which renderer skia-canvas actually uses for the given preference. */
 export function rendererInfo(gpu: boolean): { renderer: string; api: string | null; device: string } {
   const probe = new Canvas(8, 8, { gpu });

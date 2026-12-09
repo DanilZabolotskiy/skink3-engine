@@ -34,6 +34,7 @@ export { linear, radial, type GradientSpec } from './scene/gradient.ts';
 export { bokeh, type BokehSpec } from './fx/bokeh.ts';
 export { image, decodePicture, type ImageOptions } from './fx/plate.ts';
 export type { Picture, PlateSpec, PlateMask, GradeSpec, GradeInput, GradeToKey } from './scene/plate.ts';
+export { plateFit, PLATE_FIT_DEFAULTS, type PlateFit, type PlateFitOptions } from './scene/fit.ts';
 export { definePalette, checkPalette, resolveColor, PaletteError, ROLES } from './look/palette.ts';
 export type { ColorRef, HueBand, Palette, PaletteIssue, PaletteRule, PaletteSpec, PaletteTones, Role } from './look/palette.ts';
 export { hsv, hexToHsv, lightness, mix } from './look/color.ts';
@@ -109,6 +110,7 @@ export { physicsPictures, renderCloseUp, type PhysicsPicture, type CloseUpOption
 export { reviewContrast, formatContrastShort, colourDistance, type ContrastReport, type ContrastFinding } from './review/contrast.ts';
 export { drawFrame, frameRaw, framePng, heightFor, rendererInfo, type RenderOptions } from './render/frame.ts';
 export { renderSheet, rawToPng, type SheetOptions, type SheetTile } from './render/sheet.ts';
+export { plateGuide, type PlateGuideOptions } from './render/guide.ts';
 export { renderParallel, renderPlan, chunkFrames, type RenderJob, type RenderPlan, type RenderResult } from './render/parallel.ts';
 export { queueConfig, queueState, GROUP_WORKERS, DEFAULT_FREE_RAM_GB, DEFAULT_FREE_VRAM_GB, MAX_LIGHT_FRAMES, type RenderLease, type PlaceRequest, type QueueConfig, type QueueEntry, type QueueState, type Waiting } from './render/queue.ts';
 export { acquireRenderLease, admissionWaitingLine, queueKind, type AdmissionRequest, type AdmissionWaiting, type QueueKind } from './render/admission.ts';
