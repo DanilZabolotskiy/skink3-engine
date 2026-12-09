@@ -280,6 +280,16 @@ export function reviewPhysics(c: CompiledShot, bake: Bake): PhysicsReport {
         make('not-finite', id, null, f, F - 1, 1, 0, 'broken frames', `particles: the streak of a particle of this emitter is not a number at frame ${f}`, f, [0, 0], [], 1e6);
         return;
       }
+      // An emitter of shaped particles that turn: the turn of every particle is baked with it.
+      for (let f = 0; f < F; f++) {
+        const turns = bake.turnsAt(e, f);
+        if (!turns) break;
+        let bad = false;
+        for (let k = 0; k < turns.length && !bad; k++) bad = !Number.isFinite(turns[k]!);
+        if (!bad) continue;
+        make('not-finite', id, null, f, F - 1, 1, 0, 'broken frames', `particles: the turn of a particle of this emitter is not a number at frame ${f}`, f, [0, 0], [], 1e6);
+        return;
+      }
       // An emitter that fades its particles: the opacity of every particle is baked with it.
       for (let f = 0; f < F; f++) {
         const alphas = bake.alphasAt(e, f);

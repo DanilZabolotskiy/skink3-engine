@@ -16,7 +16,8 @@ import { FPS } from '../core/time.ts';
 import { pulseSpan, speedDistance } from '../motion/curves.ts';
 import { pathTable, type PathSpec } from '../motion/paths.ts';
 import { sampleAxis, sampleBend, sampleCount, sampleDrawn, sampleLevel, sampleLid, sampleOpacity, sampleReveal, sampleRise, sampleRot, sampleScale, sampleSolid, sampleStrokePulses, sampleWidth, sunStep } from '../motion/tracks.ts';
-import { PARTICLE_STRIDE, PARTICLE_TAIL_STRIDE, PARTICLE_VELOCITY_STRIDE, type Bake } from '../physics/cache.ts';
+import { PARTICLE_STRIDE, PARTICLE_TAIL_STRIDE, PARTICLE_TURN_STRIDE, PARTICLE_VELOCITY_STRIDE, type Bake } from '../physics/cache.ts';
+import { particlesTurn } from '../physics/particles.ts';
 import { backgroundStep } from '../scene/background.ts';
 import { fillStep } from '../scene/fill.ts';
 import { gradientStep } from '../scene/gradient.ts';
@@ -994,6 +995,8 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
       // Streaks are as long, along their way, as their tails make them.
       const streak = n.node.type === 'emitter' && n.node.streak !== undefined;
       const fading = n.node.type === 'emitter' && n.node.fade !== undefined;
+      // Shaped particles that spin or flutter: their edge travels with their turn, as that of a node that turns does.
+      const turning = n.node.type === 'emitter' && particlesTurn(n.node);
       // A particle whose opacity runs over its life fast enough to be seen to change is life while it is seen, however
       // slowly it drifts: the slowest change is that of the longest life.
       const twinkles = n.node.type === 'emitter' && n.node.fade !== undefined && Math.abs(n.node.fade[1] - n.node.fade[0]) / (n.node.life[1] * FPS) >= T.aliveOpacity;
@@ -1005,6 +1008,7 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
         const vel = bake.velocitiesAt(slot, f);
         const tails = streak ? bake.tailsAt(slot, f) : null;
         const alphas = fading ? bake.alphasAt(slot, f) : null;
+        const turns = turning ? bake.turnsAt(slot, f) : null;
         const zoom = view.zoom[f]!;
         const tx = view.tx[f]!;
         const ty = view.ty[f]!;
@@ -1019,9 +1023,12 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
           if (sx + pr < 0 || sy + pr < 0 || sx - pr > STAGE_W || sy - pr > STAGE_H) continue;
           // A particle that has faded too far to be seen is neither judged nor counted as life.
           if (alphas && alphas[k / PARTICLE_VELOCITY_STRIDE]! * shown < T.visibleAlpha) continue;
-          const speed = (Math.hypot(vel[k]!, vel[k + 1]!) / FPS) * zoom;
+          const travel = (Math.hypot(vel[k]!, vel[k + 1]!) / FPS) * zoom;
           const length = tails ? Math.hypot(tails[(k / PARTICLE_VELOCITY_STRIDE) * PARTICLE_TAIL_STRIDE]!, tails[(k / PARTICLE_VELOCITY_STRIDE) * PARTICLE_TAIL_STRIDE + 1]!) * zoom : 0;
-          const ratio = speed / (2 * pr + length);
+          // The way of its edge in a frame as it spins or turns over, measured against its size as a travel is.
+          const edge = turns ? (Math.abs(turns[(k / PARTICLE_VELOCITY_STRIDE) * PARTICLE_TURN_STRIDE + 2]!) / FPS) * pr : 0;
+          const speed = Math.max(travel, edge);
+          const ratio = Math.max(travel / (2 * pr + length), pr > 0 ? edge / (2 * pr) : 0);
           ratios.push(ratio);
           speeds.push(speed);
           if (pr < 0.5) continue;

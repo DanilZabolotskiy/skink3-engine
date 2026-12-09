@@ -32,6 +32,7 @@ import {
   sampleWidth,
 } from '../motion/tracks.ts';
 import type { Bake } from '../physics/cache.ts';
+import { particlesTurn } from '../physics/particles.ts';
 import { isRegion, transformOutline, outlineOf, reach, type ShapeSpec } from '../shape/geometry.ts';
 import { hull, ringOf, roofFaces, sideRing, spanOf, wallOpenings, type RoofFace, type Upright } from '../shape/solid.ts';
 import { textBlock, type TextAlign, type TextBlock } from '../text/block.ts';
@@ -810,6 +811,8 @@ export interface ParticlesItem {
   readonly tails?: Float32Array;
   /** An emitter that fades its particles: the opacity of each, in the order of `data`. Left out: every particle opaque. */
   readonly alphas?: Float32Array;
+  /** An emitter of particles that turn: angle, flip and turn speed of each, in the order of `data`. Left out: discs. */
+  readonly turns?: Float32Array;
   /**
    * An emitter with an opacity of its own (or a fadeTo): that opacity at this frame. The particles are drawn in a
    * group of it, faded as one picture; this is what their glow is scaled by. Left out: opaque.
@@ -2344,6 +2347,7 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
               data,
               ...(node.streak === undefined ? {} : { tails: bake.tailsAt(n.emitterSlot, frame)! }),
               ...(node.fade === undefined ? {} : { alphas: bake.alphasAt(n.emitterSlot, frame)! }),
+              ...(particlesTurn(node) ? { turns: bake.turnsAt(n.emitterSlot, frame)! } : {}),
               ...(n.opacity ? { faded: a } : {}),
             });
           }

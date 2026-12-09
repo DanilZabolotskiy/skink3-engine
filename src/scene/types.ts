@@ -557,6 +557,8 @@ export interface StrokeNode extends NodeBase {
   readonly path: PathSpec;
   readonly width: number;
   readonly color: ColorRef;
+  /** A dry chalk line: broken, grainy fibres along it. Left out: a clean line. */
+  readonly chalk?: ChalkSpec;
   /**
    * Dashes: the length of the straight part of a dash (0 is a dot) and the
    * clear gap between two dashes, in units. null is a solid line.
@@ -622,6 +624,10 @@ export interface TextNode extends NodeBase {
   readonly maxLines: number;
   /** Weight of the letters, 200 (light) to 1000 (black). */
   readonly weight: number;
+  /** The typeface: 'hand' is handwritten. Left out: the engine's sans. */
+  readonly face?: TextFace;
+  /** Letters of dry chalk: grainy, with broken edges. Left out: clean letters. */
+  readonly chalk?: ChalkSpec;
   /** Where the origin of the node is in the block, sideways, and how its lines are set. */
   readonly align: TextAlign;
   /** Colour of a rounded box behind the lines, or null: the lines alone. */
@@ -801,12 +807,42 @@ export interface EmitterNode {
    * longer than the way it has come since it was born): rain, sparks, a stream. Left out: round particles.
    */
   readonly streak?: number;
+  /** The form of every particle (`PARTICLE_SHAPES`). Left out: a disc, as it always was. */
+  readonly shape?: ParticleShape;
+  /** Degrees a second, [min, max]: each particle turns at a speed between them, one way or the other. Left out: none. */
+  readonly spin?: Vec2;
+  /** Each particle flips over about its long axis, showing its back in a shade of its colour, and sways to the side. */
+  readonly flutter?: FlutterSpec;
+  /** The particles point along their way (a lick of flame, a spark); spin is then not given. */
+  readonly orient?: true;
+  /** Particles are born on a ring about the place, between these radii, and fly out from its middle; bursts spread evenly round it. */
+  readonly ring?: Vec2;
   /**
    * Key of the node's voice in the bank of sounds: what its intents and its
    * contacts sound like. It never changes the picture or the bake.
    */
   readonly sound?: string;
 }
+
+/** The forms of a particle: a disc, a petal, a leaf, a rect of confetti, a shard, a soft mote of dust, a soft puff of smoke, a tapered line. */
+export const PARTICLE_SHAPES = ['disc', 'petal', 'leaf', 'rect', 'shard', 'dust', 'puff', 'line'] as const;
+export type ParticleShape = (typeof PARTICLE_SHAPES)[number];
+
+/** How a particle flips over: flips a second [min, max], and how far it sways to the side meanwhile, in units. */
+export interface FlutterSpec {
+  readonly rate: Vec2;
+  readonly sway: number;
+}
+
+/** A dry chalk line or fill: how much of the board shows through it (0..1), and the seed of its grain. */
+export interface ChalkSpec {
+  readonly dry: number;
+  readonly seed: number;
+}
+
+/** The typefaces of text: the engine's sans, and a handwritten face. */
+export const TEXT_FACES = ['sans', 'hand'] as const;
+export type TextFace = (typeof TEXT_FACES)[number];
 
 export type SceneNode = ShapeNode | GroupNode | LinkNode | LabelNode | EyeNode | EmitterNode | StrokeNode | TextNode;
 

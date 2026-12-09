@@ -18,6 +18,9 @@ export { arcPoints, loopPoints, pathLength, pathTable, pathAt, pathHeightAt, typ
 export { matchPoints, reachedAt } from './motion/match.ts';
 export { water, woods, trees, flecks, parcels, houses, logRoad, locator, inside, distTo, scatter, selectByCell, oval, smoothLine, patches } from './scene/map.ts';
 export { fabric, type Fabric, type FabricOptions } from './scene/fabric.ts';
+export { fire, type Fire, type FireOptions } from './fx/fire.ts';
+export { smoke } from './fx/smoke.ts';
+export { speedLines, impact, type SpeedLinesOptions, type ImpactOptions } from './fx/lines.ts';
 export type { WaterOptions, WoodsOptions, TreesOptions, FlecksOptions, ParcelsOptions, HousesOptions, LogRoadOptions, LocatorOptions, ScatterOptions } from './scene/map.ts';
 export { reliefHeight } from './scene/ground.ts';
 export { linear, radial, type GradientSpec } from './scene/gradient.ts';
@@ -31,6 +34,10 @@ export type { StringTables } from './text/strings.ts';
 export type {
   BackgroundSpec,
   BodySpec,
+  ChalkSpec,
+  FlutterSpec,
+  ParticleShape,
+  TextFace,
   CameraPathSpec,
   CameraSpec,
   ContrastSpec,

@@ -22,6 +22,7 @@ import {
   matchesKey,
   PARTICLE_STRIDE,
   PARTICLE_TAIL_STRIDE,
+  PARTICLE_TURN_STRIDE,
   PARTICLE_VELOCITY_STRIDE,
   readBake,
   SPRING_STRIDE,
@@ -29,7 +30,7 @@ import {
   type BakeHeader,
   type BakeKey,
 } from './cache.ts';
-import { simulateEmitter } from './particles.ts';
+import { particlesTurn, simulateEmitter } from './particles.ts';
 import { sampleRise } from '../motion/tracks.ts';
 import { simulateRigid, type RigidBodyDef } from './rigid.ts';
 
@@ -161,6 +162,7 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
   // 3. Particles.
   const streaks = c.emitters.some((i) => { const node = c.nodes[i]!.node; return node.type === 'emitter' && node.streak !== undefined; });
   const fading = c.emitters.some((i) => { const node = c.nodes[i]!.node; return node.type === 'emitter' && node.fade !== undefined; });
+  const shaped = c.emitters.some((i) => { const node = c.nodes[i]!.node; return node.type === 'emitter' && particlesTurn(node); });
   const header = (events: BakeHeader['events'], particleCount: number): BakeHeader => ({
     format: BAKE_FORMAT,
     engine: key.engine,
@@ -183,6 +185,8 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
       ...(streaks ? { particleTails: (particleCount / PARTICLE_STRIDE) * PARTICLE_TAIL_STRIDE } : {}),
       // Only a shot with an emitter that fades its particles names their opacities.
       ...(fading ? { particleAlphas: particleCount / PARTICLE_STRIDE } : {}),
+      // Only a shot with an emitter of particles that turn names their turns.
+      ...(shaped ? { particleTurns: (particleCount / PARTICLE_STRIDE) * PARTICLE_TURN_STRIDE } : {}),
     },
   });
   const nEmitters = c.emitters.length;
@@ -191,6 +195,7 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
   let velocities = new Float32Array(0);
   let tails = new Float32Array(0);
   let alphas = new Float32Array(0);
+  let turns = new Float32Array(0);
   if (nEmitters > 0) {
     // Where every emitter is at every frame, from the state baked so far.
     const partial = new Bake(header(rigid.events, 0), rigid.poses, springs, particleIndex, particles, velocities);
@@ -210,6 +215,11 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
     if (streaks) tails = new Float32Array((total / PARTICLE_STRIDE) * PARTICLE_TAIL_STRIDE);
     // Opaque particles of an emitter without a fade keep an opacity of 1.
     if (fading) alphas = new Float32Array(total / PARTICLE_STRIDE).fill(1);
+    // Discs do not turn: theirs stay at an angle of 0, facing the viewer whole.
+    if (shaped) {
+      turns = new Float32Array((total / PARTICLE_STRIDE) * PARTICLE_TURN_STRIDE);
+      for (let i = 1; i < turns.length; i += PARTICLE_TURN_STRIDE) turns[i] = 1;
+    }
     let offset = 0;
     results.forEach((r, slot) => {
       particles.set(r.data, offset);
@@ -217,12 +227,13 @@ export async function bakeShot(c: CompiledShot): Promise<Bake> {
       velocities.set(r.velocity, base * PARTICLE_VELOCITY_STRIDE);
       if (r.tails) tails.set(r.tails, base * PARTICLE_TAIL_STRIDE);
       if (r.alphas) alphas.set(r.alphas, base);
+      if (r.turns) turns.set(r.turns, base * PARTICLE_TURN_STRIDE);
       for (let f = 0; f <= frames; f++) particleIndex[slot * (frames + 1) + f] = base + r.index[f]!;
       offset += r.data.length;
     });
   }
 
-  return new Bake(header(rigid.events, particles.length), rigid.poses, springs, particleIndex, particles, velocities, tails, alphas);
+  return new Bake(header(rigid.events, particles.length), rigid.poses, springs, particleIndex, particles, velocities, tails, alphas, turns);
 }
 
 export interface EnsureBakeResult {

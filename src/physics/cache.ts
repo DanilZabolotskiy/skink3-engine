@@ -9,8 +9,9 @@
 //   header    UTF-8 JSON, padded with spaces to a multiple of 8 bytes
 //   sections  bodies (f32), springs (f32), particleIndex (u32), particles (f32),
 //             particle velocities (f32), in a shot with an emitter of
-//             streaks the particle tails (f32), and in a shot with an
-//             emitter that fades its particles their opacities (f32)
+//             streaks the particle tails (f32), in a shot with an
+//             emitter that fades its particles their opacities (f32), and in
+//             a shot with an emitter of shaped particles their turns (f32)
 //
 // The evaluator draws from the first four, from the tails and from the
 // opacities. The particle velocities are kept for the motion review, which
@@ -67,6 +68,8 @@ export interface BakeHeader {
     readonly particleTails?: number;
     /** Only in a shot with an emitter that fades its particles. */
     readonly particleAlphas?: number;
+    /** Only in a shot with an emitter of shaped particles (not discs). */
+    readonly particleTurns?: number;
   };
 }
 
@@ -80,6 +83,11 @@ export const PARTICLE_STRIDE = 4;
 export const PARTICLE_VELOCITY_STRIDE = 2;
 /** Floats per particle tail: dx, dy in units, from the particle to the end of its streak. */
 export const PARTICLE_TAIL_STRIDE = 2;
+/**
+ * Floats per particle turn: its angle (radians, clockwise), its flip (-1..1: the share of its width that faces the
+ * viewer, below 0 its back), and how fast it turns or flips (radians a second, the faster of the two).
+ */
+export const PARTICLE_TURN_STRIDE = 3;
 
 export class Bake {
   readonly header: BakeHeader;
@@ -94,6 +102,8 @@ export class Bake {
   readonly particleTails: Float32Array;
   /** In a shot with an emitter that fades its particles: the opacity of every stored particle (1 for an opaque one); else empty. */
   readonly particleAlphas: Float32Array;
+  /** In a shot with an emitter of shaped particles: angle, flip and turn speed of every stored particle (0, 1, 0 for a disc); else empty. */
+  readonly particleTurns: Float32Array;
 
   constructor(
     header: BakeHeader,
@@ -104,6 +114,7 @@ export class Bake {
     particleVelocities: Float32Array,
     particleTails: Float32Array = new Float32Array(0),
     particleAlphas: Float32Array = new Float32Array(0),
+    particleTurns: Float32Array = new Float32Array(0),
   ) {
     this.header = header;
     this.bodies = bodies;
@@ -113,6 +124,7 @@ export class Bake {
     this.particleVelocities = particleVelocities;
     this.particleTails = particleTails;
     this.particleAlphas = particleAlphas;
+    this.particleTurns = particleTurns;
   }
 
   private frameOf(frame: number): number {
@@ -172,6 +184,13 @@ export class Bake {
     const base = slot * (this.header.frames + 1) + this.frameOf(frame);
     return this.particleAlphas.subarray(this.particleIndex[base]!, this.particleIndex[base + 1]!);
   }
+
+  /** The turns of those particles, in the same order: angle, flip, turn speed; null in a shot without shaped particles. */
+  turnsAt(slot: number, frame: number): Float32Array | null {
+    if (this.particleTurns.length === 0) return null;
+    const base = slot * (this.header.frames + 1) + this.frameOf(frame);
+    return this.particleTurns.subarray(this.particleIndex[base]! * PARTICLE_TURN_STRIDE, this.particleIndex[base + 1]! * PARTICLE_TURN_STRIDE);
+  }
 }
 
 const MAGIC = 'SK3BAKE1';
@@ -184,7 +203,7 @@ export function serializeBake(bake: Bake): Uint8Array {
     json += ' '.repeat(pad);
     headerBytes = Buffer.from(json, 'utf8');
   }
-  const sections = [bake.bodies, bake.springs, bake.particleIndex, bake.particles, bake.particleVelocities, bake.particleTails, bake.particleAlphas];
+  const sections = [bake.bodies, bake.springs, bake.particleIndex, bake.particles, bake.particleVelocities, bake.particleTails, bake.particleAlphas, bake.particleTurns];
   const total = 8 + 4 + 4 + headerBytes.length + sections.reduce((a, s) => a + s.byteLength, 0);
   const out = Buffer.alloc(total);
   out.write(MAGIC, 0, 'ascii');
@@ -222,7 +241,8 @@ export function parseBake(bytes: Uint8Array): Bake {
   const particleVelocities = new Float32Array(take(header.sizes.particleVelocities, 4));
   const particleTails = new Float32Array(take(header.sizes.particleTails ?? 0, 4));
   const particleAlphas = new Float32Array(take(header.sizes.particleAlphas ?? 0, 4));
-  return new Bake(header, bodies, springs, particleIndex, particles, particleVelocities, particleTails, particleAlphas);
+  const particleTurns = new Float32Array(take(header.sizes.particleTurns ?? 0, 4));
+  return new Bake(header, bodies, springs, particleIndex, particles, particleVelocities, particleTails, particleAlphas, particleTurns);
 }
 
 /** Hash of a bake exactly as it is stored. */

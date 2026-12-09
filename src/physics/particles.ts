@@ -2,12 +2,20 @@
 // per frame by the bake. Each emitter has its own random stream, so emitters do
 // not disturb each other.
 
-import { DEG, type Vec2 } from '../core/math.ts';
+import { DEG, TAU, type Vec2 } from '../core/math.ts';
 import { Noise } from '../core/noise.ts';
 import { Rng } from '../core/rng.ts';
 import { FPS, SIM_DT, SUBSTEPS } from '../core/time.ts';
 import type { EmitterNode } from '../scene/types.ts';
-import { PARTICLE_STRIDE, PARTICLE_TAIL_STRIDE, PARTICLE_VELOCITY_STRIDE, type ContactEvent } from './cache.ts';
+import { PARTICLE_STRIDE, PARTICLE_TAIL_STRIDE, PARTICLE_TURN_STRIDE, PARTICLE_VELOCITY_STRIDE, type ContactEvent } from './cache.ts';
+
+/** The shapes of particles that have sides and ends: they turn, flip and point, and the bake keeps their turns. */
+const TURNING = new Set(['petal', 'leaf', 'rect', 'shard']);
+
+/** Whether the particles of an emitter turn: a shaped emitter of petals, leaves, rects or shards. */
+export function particlesTurn(spec: EmitterNode): boolean {
+  return spec.shape !== undefined && TURNING.has(spec.shape);
+}
 
 /** Radius of a particle over its life (0..1): a quick swell, then a slow shrink to nothing. */
 export function sizeOverLife(a: number): number {
@@ -64,6 +72,8 @@ export interface EmitterResult {
   readonly tails: Float32Array | null;
   /** An emitter with a fade: the opacity of every particle, in the order of `data`. null for an emitter of opaque particles. */
   readonly alphas: Float32Array | null;
+  /** An emitter of particles that turn: angle, flip and turn speed per particle, in the order of `data`. null otherwise. */
+  readonly turns: Float32Array | null;
 }
 
 /**
@@ -89,6 +99,16 @@ export function simulateEmitter(
   const fade = spec.fade ?? null;
   // A streak is the way of the last `streak` seconds, along the velocity, and never longer than the way since birth.
   const streak = spec.streak ?? 0;
+  // Particles with sides turn (spin), flip over (flutter) or point along their way (orient), and sway as they flip.
+  const turning = particlesTurn(spec);
+  const spin = spec.spin ?? null;
+  const flutter = spec.flutter ?? null;
+  const orient = spec.orient === true;
+  const ring = spec.ring ?? null;
+  // The sway of a flip goes across the pull of gravity, or across the way the particles are sent without one.
+  const pull = Math.hypot(spec.gravity[0], spec.gravity[1]);
+  const side: Vec2 = pull > 1e-9 ? [-spec.gravity[1] / pull, spec.gravity[0] / pull] : [-Math.sin(spec.direction * DEG), Math.cos(spec.direction * DEG)];
+  const sway = flutter ? flutter.sway : 0;
 
   // Structure of arrays; dead particles are compacted in birth order.
   const px: number[] = [];
@@ -99,18 +119,43 @@ export function simulateEmitter(
   const life: number[] = [];
   const size: number[] = [];
   const colour: number[] = [];
+  const angle: number[] = [];
+  const turnRate: number[] = [];
+  const phase: number[] = [];
+  const flipRate: number[] = [];
 
-  const spawn = (at: Vec2, boost: number): void => {
-    const a = (spec.direction + (rng.next() - 0.5) * spec.spread) * DEG;
-    const speed = rng.range(spec.speed[0], spec.speed[1]) * boost;
-    px.push(at[0] + (rng.next() - 0.5) * spec.area[0]);
-    py.push(at[1] + (rng.next() - 0.5) * spec.area[1]);
-    vx.push(Math.cos(a) * speed);
-    vy.push(Math.sin(a) * speed);
+  /**
+   * One particle. On a ring, `slot` is its place among the `of` particles of a burst: a burst spreads evenly round
+   * the ring, each particle in a sector of its own, so a few lines never bunch on one side.
+   */
+  const spawn = (at: Vec2, boost: number, slot = -1, of = 0, turn = 0): void => {
+    if (ring) {
+      const round = slot >= 0 ? turn + (TAU * (slot + 0.15 + 0.7 * rng.next())) / of : rng.next() * TAU;
+      const r = rng.range(ring[0], ring[1]);
+      const a = round + (rng.next() - 0.5) * spec.spread * DEG;
+      const speed = rng.range(spec.speed[0], spec.speed[1]) * boost;
+      px.push(at[0] + (rng.next() - 0.5) * spec.area[0] + Math.cos(round) * r);
+      py.push(at[1] + (rng.next() - 0.5) * spec.area[1] + Math.sin(round) * r);
+      vx.push(Math.cos(a) * speed);
+      vy.push(Math.sin(a) * speed);
+    } else {
+      const a = (spec.direction + (rng.next() - 0.5) * spec.spread) * DEG;
+      const speed = rng.range(spec.speed[0], spec.speed[1]) * boost;
+      px.push(at[0] + (rng.next() - 0.5) * spec.area[0]);
+      py.push(at[1] + (rng.next() - 0.5) * spec.area[1]);
+      vx.push(Math.cos(a) * speed);
+      vy.push(Math.sin(a) * speed);
+    }
     age.push(0);
     life.push(rng.range(spec.life[0], spec.life[1]));
     size.push(rng.range(spec.size[0], spec.size[1]));
     colour.push(Math.min(nColors - 1, Math.floor(rng.next() * nColors)));
+    if (!turning) return;
+    // Drawn after everything an emitter of discs draws, so the discs of an emitter are what they always were.
+    angle.push(orient ? Math.atan2(vy[vy.length - 1]!, vx[vx.length - 1]!) : rng.next() * TAU);
+    turnRate.push(spin ? rng.range(spin[0], spin[1]) * DEG * (rng.next() < 0.5 ? -1 : 1) : 0);
+    phase.push(rng.next() * TAU);
+    flipRate.push(flutter ? rng.range(flutter.rate[0], flutter.rate[1]) * TAU : 0);
   };
 
   let carry = 0;
@@ -128,7 +173,10 @@ export function simulateEmitter(
       }
     }
     for (const b of spec.bursts) {
-      if (b.at >= time - 1e-9 && b.at < time + SIM_DT - 1e-9) for (let i = 0; i < b.count; i++) spawn(at, 1);
+      if (!(b.at >= time - 1e-9 && b.at < time + SIM_DT - 1e-9)) continue;
+      // On a ring a burst is turned as a whole by chance, and its particles share the round evenly.
+      const turn = ring ? rng.next() * TAU : 0;
+      for (let i = 0; i < b.count; i++) spawn(at, 1, ring ? i : -1, b.count, turn);
     }
     // Integrate.
     const damp = Math.exp(-spec.drag * SIM_DT);
@@ -155,9 +203,25 @@ export function simulateEmitter(
       life[alive] = life[i]!;
       size[alive] = size[i]!;
       colour[alive] = colour[i]!;
+      if (turning) {
+        if (orient) {
+          // A particle that points along its way turns as its way does; standing still, it keeps its heading.
+          const heading = nvx * nvx + nvy * nvy > 1e-6 ? Math.atan2(nvy, nvx) : angle[i]!;
+          let d = heading - angle[i]!;
+          d -= TAU * Math.round(d / TAU);
+          angle[alive] = heading;
+          turnRate[alive] = d / SIM_DT;
+        } else {
+          angle[alive] = angle[i]! + turnRate[i]! * SIM_DT;
+          turnRate[alive] = turnRate[i]!;
+        }
+        phase[alive] = phase[i]! + flipRate[i]! * SIM_DT;
+        flipRate[alive] = flipRate[i]!;
+      }
       alive++;
     }
     px.length = py.length = vx.length = vy.length = age.length = life.length = size.length = colour.length = alive;
+    if (turning) angle.length = turnRate.length = phase.length = flipRate.length = alive;
   };
 
   // Prewarm with the emitter where it is at frame 0.
@@ -182,6 +246,7 @@ export function simulateEmitter(
   const velocityChunks: Float32Array[] = [];
   const tailChunks: Float32Array[] = [];
   const alphaChunks: Float32Array[] = [];
+  const turnChunks: Float32Array[] = [];
   let total = 0;
   for (let f = 0; f < frames; f++) {
     // Record the state at the start of the frame.
@@ -190,6 +255,7 @@ export function simulateEmitter(
     const vel = new Float32Array(n * PARTICLE_VELOCITY_STRIDE);
     const tail = streak > 0 ? new Float32Array(n * PARTICLE_TAIL_STRIDE) : null;
     const alpha = fade ? new Float32Array(n) : null;
+    const turn = turning ? new Float32Array(n * PARTICLE_TURN_STRIDE) : null;
     let m = 0;
     for (let i = 0; i < n; i++) {
       const r = size[i]! * sizeOf(age[i]! / life[i]!);
@@ -205,6 +271,22 @@ export function simulateEmitter(
       rec[m * PARTICLE_STRIDE + 3] = colour[i]!;
       vel[m * PARTICLE_VELOCITY_STRIDE] = vx[i]!;
       vel[m * PARTICLE_VELOCITY_STRIDE + 1] = vy[i]!;
+      if (turn) {
+        const ph = phase[i]!;
+        const fr = flipRate[i]!;
+        turn[m * PARTICLE_TURN_STRIDE] = angle[i]!;
+        turn[m * PARTICLE_TURN_STRIDE + 1] = fr > 0 ? Math.cos(ph) : 1;
+        turn[m * PARTICLE_TURN_STRIDE + 2] = Math.max(Math.abs(turnRate[i]!), fr);
+        if (sway > 0 && fr > 0) {
+          // The sway is laid on the way the particle flies: it is where it is drawn, and its speed is part of its own.
+          const off = sway * Math.sin(ph);
+          const v = sway * fr * Math.cos(ph);
+          rec[m * PARTICLE_STRIDE] = px[i]! + side[0] * off;
+          rec[m * PARTICLE_STRIDE + 1] = py[i]! + side[1] * off;
+          vel[m * PARTICLE_VELOCITY_STRIDE] = vx[i]! + side[0] * v;
+          vel[m * PARTICLE_VELOCITY_STRIDE + 1] = vy[i]! + side[1] * v;
+        }
+      }
       if (tail) {
         const back = Math.min(streak, age[i]!);
         tail[m * PARTICLE_TAIL_STRIDE] = -vx[i]! * back;
@@ -216,6 +298,7 @@ export function simulateEmitter(
     velocityChunks.push(vel.subarray(0, m * PARTICLE_VELOCITY_STRIDE));
     if (tail) tailChunks.push(tail.subarray(0, m * PARTICLE_TAIL_STRIDE));
     if (alpha) alphaChunks.push(alpha.subarray(0, m));
+    if (turn) turnChunks.push(turn.subarray(0, m * PARTICLE_TURN_STRIDE));
     index[f] = total;
     total += m;
 
@@ -252,12 +335,21 @@ export function simulateEmitter(
       o += c.length;
     }
   }
-  if (streak <= 0) return { index, data, velocity, tails: null, alphas };
+  let turns: Float32Array | null = null;
+  if (turning) {
+    turns = new Float32Array(total * PARTICLE_TURN_STRIDE);
+    o = 0;
+    for (const c of turnChunks) {
+      turns.set(c, o);
+      o += c.length;
+    }
+  }
+  if (streak <= 0) return { index, data, velocity, tails: null, alphas, turns };
   const tails = new Float32Array(total * PARTICLE_TAIL_STRIDE);
   o = 0;
   for (const c of tailChunks) {
     tails.set(c, o);
     o += c.length;
   }
-  return { index, data, velocity, tails, alphas };
+  return { index, data, velocity, tails, alphas, turns };
 }
