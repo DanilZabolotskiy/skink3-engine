@@ -142,7 +142,7 @@ test('palette: a shot is held to the rules of its palette by the checks, and a r
   bad({ rules: [{ pairs: { atleast: 1 } }] }, /pairs: unknown option "atleast" \(allowed: atLeast, first, second, apart\)/);
   bad({ rules: 'none' }, /rules must be a list of rules/);
   bad({ tones: { shadowHue: 400 } }, /tones\.shadowHue must be a hue in degrees, 0\.\.360, or null for none/);
-  bad({ tones: { shadow: 20 } }, /tones: unknown option "shadow" \(allowed: shadowHue, highlightHue\)/);
+  bad({ tones: { shadow: 20 } }, /tones: unknown option "shadow" \(allowed: shadowHue, highlightHue, ink\)/);
   bad({ laws: {} }, /palette: unknown option "laws" \(allowed: deep, dark, mid, accent, light, pairs, rules, tones\)/);
 });
 

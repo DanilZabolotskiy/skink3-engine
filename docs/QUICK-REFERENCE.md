@@ -55,7 +55,7 @@ capsule({ id: 'arm', fill: 'mid.mist', length: 46, r: 8, /**/ origin: 'center' }
 polygon({ id: 'hex', fill: 'mid.mist', sides: 6, r: 50, /**/ radius: 8 }); // 0.16 r; or points: [[x, y], ...], radius: 0
 rect({ id: 'tray', fill: 'mid.mist', w: 240, h: 50, /**/ radius: 11 }); // 0.22 of the short side
 blob({ id: 'buddy', fill: 'mid.mist', r: 50, /**/ points: 9, wobble: 0.14, seed: 1 });
-region({ id: 'isle', fill: 'mid.mist', points: [[-200, 0], [0, -120], [200, 0], [0, 40]], /**/ smooth: 1 }); // free-form, no body; <=600 points, lit: false <=4000
+region({ id: 'isle', fill: 'mid.mist', points: [[-200, 0], [0, -120], [200, 0], [0, 40]], /**/ smooth: 1 }); // free-form, no body; <=4000 points, 600 with lit: 'gloss', rimLight or highlight
 group({ id: 'face', /**/ upright: false, children: [] }); // upright: not turned by its parent; look: 'xray'; plane: 'floor' | 'wall' | 'side' | { x, y }, back, tall, fog, ground; screen: { size, least, most | keep }
 rect({ id: 'sky', w: 900, h: 600, fill: linear(['deep.night', 'accent.amber']) }); // radial(); strokes, fillTo
 bokeh({ id: 'b', w: 800, h: 400, colors: ['accent.amber'] });
@@ -72,7 +72,7 @@ lens({ id: 'loupe', of: 'map', look: 'c', zoom: 3, r: 150, fill: 'light.cream', 
 fabric({ id: 'town', blocks: [[[0, 0], [9, 0], [9, 9]]], fills: 'mid.mist' }).node; // + squares, streets, clear, shadow, rim, detail, part
 ```
 
-- Shape options: `rimLight`, `idle: { amp, period }`, `follow`, `body`, `highlight: false`, `lift`, `soft` (groups too), `rise` (+ `side`; strokes too), `stands` (a sail). `relief`: `reliefHeight`, `samplePixels`, `picture`, `backdrop`, `smooth`, `shadows: true | { color, amount, soft }`.
+- Shape options: `lit` (`true`: cel; `'set'`: softer; `'gloss'`; `false`), `edge` (cel terminator), `ink: true | { width, color }` (outline; strokes, groups too: one silhouette), `rimLight`, `idle: { amp, period }`, `follow`, `body`, `highlight`, `lift`, `soft` (groups too), `rise` (+ `side`; strokes too), `stands` (a sail). `relief`: `reliefHeight`, `samplePixels`, `picture`, `backdrop`, `smooth`, `shadows: true | { color, amount, soft }`.
 - `stroke`: `smooth: 0`: straight; `arcPoints(center, r, from, to)`: arc or ring.
 - `globe`: layer `drift` (deg/s), `soft`, `id` (`fadeTo`, `fillTo`); `light`: `from`, `lit`, `night`. Children at `[lon, lat, height?]` ride it, hidden behind; a `[lon, lat]` `stroke` lies on it.
 - `label`: tail at `target`'s edge on `side`; wraps, then shrinks, never cut. `text`: free-standing; a shape's child: on it; in a `parallax: 0` layer: the frame's.
@@ -129,12 +129,9 @@ stagger(['a', 'b'], { at: 1, each: 0.1 }, (id, at) => popIn(id, { at })); // + o
 emitter({ id: 'fizz', colors: ['mid.mist'], size: [4, 8], life: 4, rate: 9, sizing: 'steady', clipTo: 'drink', /**/ area: [0, 0], prewarm: 0, direction: -90, spread: 360, speed: [20, 60], gravity: [0, 0], drag: 0.8 });
 rect({ id: 'drink', fill: 'mid.mist', w: 264, h: 344, level: { at: 0.1, wave: { amp: 5, length: 160, speed: 40 } } });
 rect({ id: 'air', fill: 'mid.mist', w: 800, h: 500, opacity: 0, haze: { amount: 3 } }); // wavers what is drawn before; + scale 40, speed 30, direction -90
-emitter({ id: 'petals', colors: ['mid.mist'], size: 9, life: 6, rate: 5, shape: 'petal', spin: [20, 80], flutter: { rate: [0.3, 0.7], sway: 30 } });
-const camp = fire({ id: 'camp', colors: ['accent.amber', 'mid.mist', 'light.cream'], dur: 6 }); // ...camp.nodes, ...camp.timeline; + width, height, tongues, flicker, licks
-smoke({ id: 'fume', colors: ['mid.mist'] }); speedLines({ id: 'rush', colors: ['light.cream'] }); impact({ id: 'hit', time: 1, colors: ['light.cream'] }); // + kind: 'parallel'
 ```
 
-- An emitter needs `rate` (/s; `rateTo('fizz', { at: 2, to: 30 })`), `bursts: [{ at, count }]` or `onContact: { count, minImpulse }`. `size` (radius), `life` (s), `speed` (units/s): n or `[min, max]`. `sizing: 'spark'` shrinks, `'grow'` grows; `fade: [birth, death]`: each one's; `opacity`: all (`fadeTo`). + `at`, `from`, `until`, `attach`, `turbulence`, `core`, `glow`, `streak`. `shape`: also leaf, rect, shard (+ `orient`), dust, puff, line (+ `streak`); `ring: [r0, r1]`: born round `at`, sent out.
+- An emitter needs `rate` (/s; `rateTo('fizz', { at: 2, to: 30 })`), `bursts: [{ at, count }]` or `onContact: { count, minImpulse }`. `size` (radius), `life` (s), `speed` (units/s): n or `[min, max]`. `sizing: 'spark'` shrinks, `'grow'` grows; `fade: [birth, death]`: each one's; `opacity`: all (`fadeTo`). + `at`, `from`, `until`, `attach`, `turbulence`, `core`, `glow`, `streak`.
 - `cover`: hides the glow drawn before it. `backdrop`: labels may cover it. `clipTo`: only inside that shape (`['a', 'b']`: their union), faded at a `soft` edge; a coast: `clipMask`. `level` (or 0..1): fills from the bottom; `wave` ripples it.
 
 ## Sound

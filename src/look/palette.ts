@@ -54,6 +54,8 @@ export interface PaletteRule {
 export interface PaletteTones {
   readonly shadowHue?: number | null;
   readonly highlightHue?: number | null;
+  /** The colour of this palette that outlines (`ink`) are drawn in when a node names none. Left out: one derived from its darkest colour. */
+  readonly ink?: ColorRef;
 }
 
 export interface PaletteSpec {
@@ -186,8 +188,12 @@ export function definePalette(spec: PaletteSpec): Palette {
     spec.rules.forEach(checkRule);
   }
   if (spec.tones !== undefined) {
-    if (!spec.tones || typeof spec.tones !== 'object') throw new PaletteError('palette: tones must be { shadowHue?, highlightHue? }');
-    only('palette: tones', spec.tones, ['shadowHue', 'highlightHue']);
+    if (!spec.tones || typeof spec.tones !== 'object') throw new PaletteError('palette: tones must be { shadowHue?, highlightHue?, ink? }');
+    only('palette: tones', spec.tones, ['shadowHue', 'highlightHue', 'ink']);
+    const ink = spec.tones.ink;
+    if (ink !== undefined && (typeof ink !== 'string' || !colors.has(ink))) {
+      throw new PaletteError(`palette: tones.ink must name a colour of the palette, such as "${[...colors.keys()][0]}"; got ${JSON.stringify(ink)}`);
+    }
     for (const name of ['shadowHue', 'highlightHue'] as const) {
       const hue = spec.tones[name];
       if (hue !== undefined && hue !== null && !(typeof hue === 'number' && hue >= 0 && hue <= 360)) {

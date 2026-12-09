@@ -207,7 +207,7 @@ test('region: an outline may have 600 points; it is one shape as a small one is,
   assert.ok(!pink(at(380, 0)) && !pink(at(0, 300)) && !pink(at(-330, -230)), 'and nowhere else');
   // Its points are kept as they are given, as those of a small outline are.
   assert.deepEqual(regionShape(big, 1).points, big);
-  assert.throws(() => region({ id: 'r', fill: 'accent.pink', points: coast(601) }), (e: unknown) => e instanceof SceneError && /region: at most 600 points, got 601/.test(e.message));
+  assert.throws(() => region({ id: 'r', fill: 'accent.pink', points: coast(601), lit: 'gloss' }), (e: unknown) => e instanceof SceneError && /region: at most 600 points, got 601/.test(e.message));
   // A crossing among that many points is found, and named by its two points.
   const knot = big.slice();
   [knot[100], knot[400]] = [knot[400]!, knot[100]!];
@@ -215,7 +215,7 @@ test('region: an outline may have 600 points; it is one shape as a small one is,
   assert.throws(() => region({ id: 'r', fill: 'accent.pink', points: knot, smooth: 0 }), (e: unknown) => e instanceof SceneError && /region: the outline crosses itself near point 99 and point 400; move the points apart or lower smooth/.test(e.message));
 });
 
-test('region: drawn flat (lit: false), an outline may have 4000 points; a lit one keeps to 600, and says where more go', async () => {
+test('region: drawn flat (lit: false) or in the cel light, an outline may have 4000 points; one in the glossy light keeps to 600, and says where more go', async () => {
   assert.equal(REGION_MAX_FLAT_POINTS, 4000);
   const big = coast(4000);
   const flat = { id: 'r', fill: 'accent.pink', smooth: 0, lit: false } as const;
@@ -231,13 +231,16 @@ test('region: drawn flat (lit: false), an outline may have 4000 points; a lit on
   assert.ok(pink(clipped(270, 0)) && !pink(clipped(330, 0)), 'the dot is seen up to the edge, at 300');
   // Its points are kept as they are given.
   assert.deepEqual(region({ ...flat, points: big }).shape, { kind: 'polygon', points: big, radius: 0, smooth: 0 });
-  // More points are refused; and a lit region keeps to its own limit, since its light is cut out of the outline.
+  // More points are refused; and a region in the glossy light, or with a rim of light or a highlight, keeps to its own
+  // limit, since those are cut out of the outline. The cel light is not.
   const bad = (run: () => unknown, message: RegExp): void => {
     assert.throws(run, (e: unknown) => e instanceof SceneError && message.test(e.message), String(message));
   };
   bad(() => region({ ...flat, points: coast(4001) }), /region\("r"\): region: at most 4000 points, got 4001$/);
-  bad(() => region({ id: 'r', fill: 'accent.pink', smooth: 0, points: coast(601) }), /region\("r"\): region: at most 600 points, got 601; a region without the light \(lit: false\) takes up to 4000$/);
-  bad(() => region({ id: 'r', fill: 'accent.pink', smooth: 0, lit: true, points: big }), /region: at most 600 points, got 4000; a region without the light \(lit: false\) takes up to 4000$/);
+  assert.equal(region({ id: 'r', fill: 'accent.pink', smooth: 0, points: big }).shape.kind, 'polygon');
+  bad(() => region({ id: 'r', fill: 'accent.pink', smooth: 0, points: coast(4001) }), /region\("r"\): region: at most 4000 points, got 4001$/);
+  bad(() => region({ id: 'r', fill: 'accent.pink', smooth: 0, lit: 'gloss', points: coast(601) }), /region\("r"\): region: at most 600 points, got 601; a region without the glossy light, a rim of light and a highlight takes up to 4000$/);
+  bad(() => region({ id: 'r', fill: 'accent.pink', smooth: 0, highlight: true, points: big }), /region: at most 600 points, got 4000; a region without the glossy light/);
   // A crossing among that many points is found, and named by its two points.
   const knot = big.slice();
   [knot[100], knot[3000]] = [knot[3000]!, knot[100]!];

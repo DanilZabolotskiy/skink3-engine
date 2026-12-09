@@ -14,6 +14,7 @@ import { Rng } from '../core/rng.ts';
 import { FPS, frameCount } from '../core/time.ts';
 import { HIGHLIGHT_HUE, SHADOW_HUE } from '../look/color.ts';
 import { lightVector } from '../look/light.ts';
+import { paletteInk, type Ink } from '../look/ink.ts';
 import { resolveColor, toneHues, type Palette, type ToneHues } from '../look/palette.ts';
 import { PULSE_BUMP } from '../motion/intents.ts';
 import type {
@@ -93,7 +94,7 @@ import { buildOutlineTrack, type OutlineTrack } from './outline.ts';
 import { buildPerspTrack, type PerspTrack } from './space.ts';
 import { parseRuns, RUN_CLOSE, RUN_OPEN, RunMarkupError } from '../text/runs.ts';
 import { resolveString, type StringTables } from '../text/strings.ts';
-import { CAMERA_SUBJECT, FINDING_KINDS_ALL, FRAME_REGIONS, FRAME_SUBJECT, LINK_MAX_WIDTH, type GlobeSpec, type LayerSpec, type SceneNode, type ShapeNode, type ShotSpec } from './types.ts';
+import { CAMERA_SUBJECT, FINDING_KINDS_ALL, FRAME_REGIONS, FRAME_SUBJECT, LINK_MAX_WIDTH, type GlobeSpec, type InkSpec, type LayerSpec, type SceneNode, type ShapeNode, type ShotSpec } from './types.ts';
 
 export class CompileError extends Error {}
 
@@ -292,6 +293,12 @@ export interface CompiledShot {
    * that says so (detail), and -1 for a node under no such group. Null in a shot without any.
    */
   readonly detail: readonly number[] | null;
+  /**
+   * By node index: the outline (ink) of a shape or a line, with the group whose outline pass draws it, or -1 when it is
+   * outlined alone; for a group that draws the outlines of what is in it, its own ink with its own index as its unit;
+   * null for anything else. Null in a shot without any.
+   */
+  readonly ink: readonly (Ink | null)[] | null;
 }
 
 type Placed = Extract<SceneNode, { type: 'shape' | 'group' | 'eye' | 'stroke' | 'text' }>;
@@ -1388,7 +1395,9 @@ export function compileShot(spec: ShotSpec): CompiledShot {
   // are not the default lean (a palette that names the default is the picture of one that names nothing). The
   // rules a palette declares only change a report.
   const tones = toneHues(palette);
-  const ownTones = tones.shadow === SHADOW_HUE && tones.highlight === HIGHLIGHT_HUE ? undefined : tones;
+  // The colour its outlines are drawn in too, when it names one.
+  const inkTone = palette.spec.tones?.ink;
+  const ownTones = tones.shadow === SHADOW_HUE && tones.highlight === HIGHLIGHT_HUE && inkTone === undefined ? undefined : { ...tones, ...(inkTone === undefined ? {} : { ink: inkTone }) };
   const sceneHash = hashOf({
     ...(voiced ? withoutSound(spec) : spec),
     palette: { ...spec.palette.spec, rules: undefined, tones: ownTones },
@@ -1464,7 +1473,49 @@ export function compileShot(spec: ShotSpec): CompiledShot {
     sorted: nodes.some((n) => sortsChildren(n.node)),
     grounds,
     detail: detailLevels(nodes),
+    ink: inkPlan(nodes, palette, where),
   };
+}
+
+/**
+ * The outline of each node (see CompiledShot.ink). A group with ink is a unit: what is in it is outlined in its pass,
+ * with its own ink if it has one, else the group's; false leaves a node and what is in it out. A shape or a line with
+ * ink of its own outside any unit is outlined alone, and what is in it is not. A body, a content, a haze, a relief, a
+ * globe, a lens and a line on a globe take no ink. A node comes after its parent.
+ */
+function inkPlan(nodes: readonly CNode[], palette: Palette, where: string): (Ink | null)[] | null {
+  if (!nodes.some((n) => (n.node.type === 'shape' || n.node.type === 'stroke' || n.node.type === 'group') && n.node.ink)) return null;
+  const ink = paletteInk(palette);
+  const colour = (spec: InkSpec, above: Ink | null, n: CNode): string =>
+    spec.color !== null ? resolveColorOrFail(palette, spec.color, `${where}: ${n.node.type} "${n.id}" ink.color`) : above?.color ?? ink;
+  // What a node passes on to what is in it: the ink of the unit it is in, or null.
+  const inherited: (Ink | null)[] = [];
+  const out: (Ink | null)[] = [];
+  for (const n of nodes) {
+    const node = n.node;
+    const above = n.parent >= 0 ? inherited[n.parent]! : null;
+    const own = node.type === 'shape' || node.type === 'stroke' || node.type === 'group' ? node.ink : undefined;
+    if (own === false) {
+      inherited.push(null);
+      out.push(null);
+      continue;
+    }
+    if (node.type === 'group') {
+      const unit = own ? { width: own.width, color: colour(own, above, n), unit: n.index } : above;
+      inherited.push(unit);
+      out.push(own ? unit : null);
+      continue;
+    }
+    const outlined =
+      (node.type === 'shape' && !node.relief && !node.globe && !node.lens && !node.haze && node.rise === undefined && !node.level && !node.stands) ||
+      (node.type === 'stroke' && node.rise === undefined && !n.globe);
+    if (own && !outlined) fail(`${where}: ${node.type} "${n.id}" has ink, and ${n.globe ? 'it lies on a globe' : 'it takes none'}; leave ink out`);
+    const mine = !outlined ? null : own ? { width: own.width, color: colour(own, above, n), unit: above ? above.unit : -1 } : above;
+    out.push(mine);
+    // A shape outlined alone keeps its ink to itself; in a unit what is in it is outlined with the unit.
+    inherited.push(above && mine ? mine : above);
+  }
+  return out;
 }
 
 /** The detail each node is worth: that of the nearest group above it that says so. A node comes after its parent. */

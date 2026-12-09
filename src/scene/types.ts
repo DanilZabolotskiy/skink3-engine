@@ -108,6 +108,15 @@ interface NodeBase {
   readonly depth?: number;
 }
 
+/**
+ * An outline (ink), drawn under the fill: its width on screen in units of the frame, whatever the zoom and the size of
+ * the node, and its colour; null takes that of the group it is outlined with, or the palette's ink.
+ */
+export interface InkSpec {
+  readonly width: number;
+  readonly color: ColorRef | null;
+}
+
 export interface ShapeNode extends NodeBase {
   readonly type: 'shape';
   readonly shape: ShapeSpec;
@@ -119,10 +128,17 @@ export interface ShapeNode extends NodeBase {
   readonly bokeh?: BokehSpec;
   /** 0..1 at the start; fadeTo animates it. The shape and its children fade as one picture. */
   readonly opacity: number;
-  /** Automatic light: shadow crescent, lit rim and highlight stroke. */
-  readonly lit: boolean;
-  /** false: the automatic light is drawn without its highlight stroke. Left out: with it. */
+  /**
+   * Automatic light: true, the cel light (two tones, the shadow on the side away from the light); 'set', its softer
+   * variant for set pieces; 'gloss', the glossy light (shadow crescents, lit rim and highlight stroke); false, none.
+   */
+  readonly lit: boolean | 'set' | 'gloss';
+  /** The cel light: the width of its terminator, a share of the shape's inner radius (0 hard). Left out: that of its kind. */
+  readonly edge?: number;
+  /** Whether the light draws its highlight stroke. Left out: the glossy light does, the cel light does not. */
   readonly highlight?: boolean;
+  /** An outline; false keeps it out of the outline of a group it is in. Left out: none of its own. */
+  readonly ink?: InkSpec | false;
   /** 0 = no glow; 1 = full line + halo + background lift. */
   readonly glow: number;
   /** 0..1: the share of the background lift of its glow that the shape draws. Left out: all of it. */
@@ -429,6 +445,12 @@ export interface GroupNode extends NodeBase {
   /** 0..1 at the start; the whole group fades as one picture. */
   readonly opacity: number;
   /**
+   * An outline of the whole group: every shape and line in it is outlined, all the outlines under all the fills, so the
+   * group reads as one silhouette; false keeps it and what is in it out of the outline of a group it is in. Left out:
+   * none of its own.
+   */
+  readonly ink?: InkSpec | false;
+  /**
    * The group keeps its own rotation in the layer's space instead of turning
    * with its parent: a face on a body that rolls stays level.
    */
@@ -553,12 +575,12 @@ export interface StrokeNode extends NodeBase {
   readonly type: 'stroke';
   /** A colour that runs along the line or across it (linear(), radial()); `color` then stands for it. Left out: one colour. */
   readonly gradient?: GradientSpec;
+  /** An outline along both sides and round the ends; false keeps it out of the outline of a group it is in. Left out: none of its own. */
+  readonly ink?: InkSpec | false;
   /** The points the line runs through, open or closed, joined as the path of a travel is. */
   readonly path: PathSpec;
   readonly width: number;
   readonly color: ColorRef;
-  /** A dry chalk line: broken, grainy fibres along it. Left out: a clean line. */
-  readonly chalk?: ChalkSpec;
   /**
    * Dashes: the length of the straight part of a dash (0 is a dot) and the
    * clear gap between two dashes, in units. null is a solid line.
@@ -624,10 +646,6 @@ export interface TextNode extends NodeBase {
   readonly maxLines: number;
   /** Weight of the letters, 200 (light) to 1000 (black). */
   readonly weight: number;
-  /** The typeface: 'hand' is handwritten. Left out: the engine's sans. */
-  readonly face?: TextFace;
-  /** Letters of dry chalk: grainy, with broken edges. Left out: clean letters. */
-  readonly chalk?: ChalkSpec;
   /** Where the origin of the node is in the block, sideways, and how its lines are set. */
   readonly align: TextAlign;
   /** Colour of a rounded box behind the lines, or null: the lines alone. */
@@ -807,42 +825,12 @@ export interface EmitterNode {
    * longer than the way it has come since it was born): rain, sparks, a stream. Left out: round particles.
    */
   readonly streak?: number;
-  /** The form of every particle (`PARTICLE_SHAPES`). Left out: a disc, as it always was. */
-  readonly shape?: ParticleShape;
-  /** Degrees a second, [min, max]: each particle turns at a speed between them, one way or the other. Left out: none. */
-  readonly spin?: Vec2;
-  /** Each particle flips over about its long axis, showing its back in a shade of its colour, and sways to the side. */
-  readonly flutter?: FlutterSpec;
-  /** The particles point along their way (a lick of flame, a spark); spin is then not given. */
-  readonly orient?: true;
-  /** Particles are born on a ring about the place, between these radii, and fly out from its middle; bursts spread evenly round it. */
-  readonly ring?: Vec2;
   /**
    * Key of the node's voice in the bank of sounds: what its intents and its
    * contacts sound like. It never changes the picture or the bake.
    */
   readonly sound?: string;
 }
-
-/** The forms of a particle: a disc, a petal, a leaf, a rect of confetti, a shard, a soft mote of dust, a soft puff of smoke, a tapered line. */
-export const PARTICLE_SHAPES = ['disc', 'petal', 'leaf', 'rect', 'shard', 'dust', 'puff', 'line'] as const;
-export type ParticleShape = (typeof PARTICLE_SHAPES)[number];
-
-/** How a particle flips over: flips a second [min, max], and how far it sways to the side meanwhile, in units. */
-export interface FlutterSpec {
-  readonly rate: Vec2;
-  readonly sway: number;
-}
-
-/** A dry chalk line or fill: how much of the board shows through it (0..1), and the seed of its grain. */
-export interface ChalkSpec {
-  readonly dry: number;
-  readonly seed: number;
-}
-
-/** The typefaces of text: the engine's sans, and a handwritten face. */
-export const TEXT_FACES = ['sans', 'hand'] as const;
-export type TextFace = (typeof TEXT_FACES)[number];
 
 export type SceneNode = ShapeNode | GroupNode | LinkNode | LabelNode | EyeNode | EmitterNode | StrokeNode | TextNode;
 

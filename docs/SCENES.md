@@ -131,7 +131,7 @@ A broken rule is reported with its name and the colour that breaks it: `accents 
 
 ### Tones: the hues the light leans to
 
-Shadow, rim and highlight tones are derived from a shape's `fill`: shadows darker and more saturated, lit tones lighter and paler. You never specify them. Each also leans a little in hue, as light does: the shadow by up to 14 degrees (the deep shadow by 28) toward one hue, the lit tones by up to 16 degrees toward another. `tones` names those two hues for a palette:
+Shadow, rim and highlight tones are derived from a shape's `fill`: shadows darker and more saturated, lit tones lighter and paler. You never specify them. The shade of the cel light leans by up to 18 degrees (see Cel light). Each also leans a little in hue, as light does: the shadow by up to 14 degrees (the deep shadow by 28) toward one hue, the lit tones by up to 16 degrees toward another. `tones` names those two hues for a palette:
 
 ```ts
 tones: { shadowHue: 220, highlightHue: 60 },     // blue shadows, yellow lights
@@ -139,6 +139,7 @@ tones: { shadowHue: null, highlightHue: null },  // no lean: every tone keeps th
 ```
 
 - **A palette that names none keeps the lean the engine was built with:** shadows toward 262 (indigo), lit tones toward 52 (a warm yellow). It is the one thing about colour that the engine still supplies by itself, so that a palette written before `tones` draws as it did. A palette that names both owns its light entirely.
+- **`tones.ink`** names the colour of the palette that outlines are drawn in (see Ink: outlines): `tones: { ink: 'deep.ink' }`. Left out, it is a dark tone of the palette's darkest colour (by L*): its hue leaned up to 24 degrees toward the shadow hue, its saturation held within 0.3 to 0.6 and its value within 0.12 to 0.18.
 - Far layers fade toward the shot's `atmosphere`, which is a colour of the palette too (see `layer`).
 
 ### Variants of a palette
@@ -525,8 +526,10 @@ All shape factories take these options:
 | `rotation` | `0` | degrees, clockwise |
 | `scale` | `1` | |
 | `opacity` | `1` | 0..1 at the start; `fadeTo` animates it (see Opacity) |
-| `lit` | `true` | automatic light: shadow crescent, lit rim, highlight stroke |
-| `highlight` | `true` | `false` keeps the automatic light without its highlight stroke: for a lit outline with deep bays and long capes, where the stroke would cut across the shape. Only on a lit shape |
+| `lit` | `true` | automatic light: `true` (or `'cel'`) the cel light, two tones with a soft terminator; `'set'` its softer variant for set pieces; `'gloss'` the glossy light (shadow crescents, lit rim, highlight stroke); `false` none (see Cel light) |
+| `edge` | `0.12`, with `'set'` `0.6` | the cel light: how wide its terminator is, a share of the shape's inner radius, 0 (hard) to 2 |
+| `highlight` | `true` with `'gloss'`, `false` with the cel light | the highlight stroke. `false` keeps the glossy light without it: for an outline with deep bays and long capes, where the stroke would cut across the shape. Only on a lit shape |
+| `ink` | none | `true` or `{ width?, color? }`: an outline, as wide on screen at any zoom; `false` leaves the shape out of the outline of its group (see Ink: outlines) |
 | `glow` | `0` | 0..1: halo around the shape and a lift of the background behind it |
 | `lift` | `1` | 0..1: the share of the lift of the background its glow draws. `0` keeps the halo alone: a light that belongs inside something (a core in a shell, a window in a wall) does not brighten the sky around that thing. Only on a glowing shape |
 | `rimLight` | none | palette colour of a thin rim light on the shadow side |
@@ -559,6 +562,43 @@ All shape factories take these options:
 | `region` | `points`, `smooth?` (1), `back?` | a free-form closed outline through its points, concave allowed (see below); not a rigid body. Listed in a perspective layer, its points may be points of the space, `[x, y, z]` (see A perspective layer) |
 
 A concave form is a `region`, or several shapes composed in a `group`.
+
+#### Cel light
+
+A lit shape is painted in two tones, as a cartoon is: its fill where the light falls and one shade on the side away from it, parted by a terminator. There is no rim and no highlight unless the shape asks for them.
+
+```ts
+circle({ id: 'head', r: 118, fill: 'light.snow' }),                         // the cel light: lit: true
+rect({ id: 'body', w: 200, h: 260, radius: 70, fill: 'light.snow', edge: 0 }), // a hard terminator
+rect({ id: 'wall', w: 900, h: 500, radius: 0, fill: 'mid.mist', lit: 'set' }), // a set piece: gentler and softer
+circle({ id: 'bead', r: 30, fill: 'accent.aqua', lit: 'gloss' }),            // the glossy light of before
+```
+
+- **The shade is the shape minus the shape shifted toward the light** by 0.42 of its inner radius (the radius of the largest circle in it), so it is a crescent on the far side, and it turns with the shot's `light` and with the shape. Its edge on the outline is as sharp as the fill's; only the terminator is soft: `edge` (a share of the inner radius, default 0.12) is how wide it is, 0 hard. It grows with the shape, so a figure seen close keeps its look.
+- **The shade tone** is derived from the fill: about 28 % darker, a little more saturated, its hue leaning up to 18 degrees toward the palette's shadow hue (see Tones), a grey taking that hue. A near-white lavender takes a soft lavender shade. A gradient fill takes the shade of each stop.
+- **`'set'`** shifts by 0.6, with a terminator 0.6 wide and a shade about half as deep: a wall, a floor, a prop that should sit behind the figures.
+- **`highlight: true`** adds the highlight stroke, and `rimLight` its rim, to the cel light. `'gloss'` draws the shadow crescents, the lit rim and the highlight stroke.
+- **It costs little:** no operation on paths, so a region in the cel light takes the 4000 points of a flat one. One in the glossy light, or with a rim of light or a highlight, keeps to 600.
+
+#### Ink: outlines
+
+`ink` outlines a shape, a `stroke` or a whole `group` with a dark line under its fill, as wide on screen at any zoom of the camera and any size of the node: `true`, or `{ width, color }` (units of the frame, 0.5 to 60, default 6; a palette colour). Ink is per node: nothing is outlined unless it asks.
+
+```ts
+group({ id: 'figure', ink: true, children: [            // one silhouette: no line where the arm crosses the body
+  rect({ id: 'body', w: 200, h: 260, radius: 70, fill: 'light.snow' }),
+  capsule({ id: 'arm', at: [40, 40], length: 260, r: 24, rotation: -20, fill: 'light.snow' }),
+  circle({ id: 'eye', at: [20, -40], r: 8, fill: 'deep.ink', ink: false }),   // left out of the outline
+  group({ id: 'hand', ink: { width: 4 }, children: [/* ... */] }),           // a silhouette of its own, outlined over the body
+] }),
+circle({ id: 'ball', r: 46, fill: 'accent.coral', ink: true }),              // alone: outlined under itself
+```
+
+- **A group with `ink` is one silhouette.** Every shape and line in it is outlined, all the outlines first and then all the fills, so where two of its members overlap no line shows between them. A member's own `{ width, color }` changes its outline within that pass; `false` leaves a member and what is in it out. A group inside with its own `ink` is a silhouette of its own, outlined where it is drawn, over what was drawn before it; it takes its parent's colour when it names none.
+- **A shape or a line with `ink` outside such a group** is outlined just under itself, and what is in it is not.
+- **The outline lies outside:** it is the outline stroked twice its width under the fill, so the shape is as large as it was made. On a line it runs along both sides and round the ends.
+- **Its colour** is the palette's ink: the colour it names in `tones.ink`, or else a dark tone of its darkest colour leaning toward its shadow hue, never black (see Tones). A member that fades fades its outline with it.
+- A body (`rise`), a content (`level`), a haze, a shape that `stands`, a relief, a globe, a lens and a line on a globe take no ink: given, it is refused; in a group it leaves them out.
 
 #### Gradients
 
@@ -755,12 +795,12 @@ region({ id: 'island', fill: 'deep.ink', backdrop: true,
 
 | Option | Default | Meaning |
 |---|---|---|
-| `points` | required | 3 to 600 points `[x, y]` in order round the outline, in the shape's own space; up to 4000 when the region is drawn flat (`lit: false`). Either way round |
+| `points` | required | 3 to 4000 points `[x, y]` in order round the outline, in the shape's own space; up to 600 in the glossy light or with a rim of light or a highlight. Either way round |
 | `smooth` | `1` | `1` joins the points with a smooth curve through them, `0` with straight edges; between, the corners are partly rounded. The same curve as a `stroke` and the path of a `travel` |
 
 - **The outline may not cross itself.** The engine says near which points it does; move them apart, or lower `smooth` (a tight bend between distant points makes the curve swing wide).
 - **A few points are enough.** With `smooth: 1` six to twelve points give a recognisable coast; the curve passes through every one of them. An outline that is seen close and has to be true, as a real coast is, takes more: up to 600.
-- **The whole coast of a wide map: a flat region, up to 4000 points.** The land that lies under a map, from one edge of the frame to the other, has more bends than 600 points hold, and thinned to 600 it no longer lies under what is drawn on it: it shows beside a country drawn in full over it. Give it `lit: false`, and it takes 4000. The light is the reason for the limit of a lit region: it is cut out of the outline, which costs more with every point and fails on a few thousand; a flat fill costs little (4000 points: a few hundredths of a second a frame). Thin the data to the frame first (a bend smaller than half a unit is not seen), and keep what is lit, the country of the story, within 600.
+- **The whole coast of a wide map: up to 4000 points.** The land that lies under a map, from one edge of the frame to the other, has more bends than 600 points hold, and thinned to 600 it no longer lies under what is drawn on it: it shows beside a country drawn in full over it. Flat or in the cel light it takes 4000. The glossy light, a rim of light and a highlight are cut out of the outline, which costs more with every point and fails on a few thousand, so a region with one keeps to 600; a fill costs little (4000 points: a few hundredths of a second a frame). Thin the data to the frame first (a bend smaller than half a unit is not seen).
 - A closed `stroke` with the same points and the same `smooth` lies exactly on its edge: a coastline, a dashed border.
 - **One shape, one light:** the shadow, the rim and the highlight follow the whole form, into its bays. Its middle, for the light and the glow, is the middle of the largest circle that fits inside it.
 - A label points at its edge, things can be clipped to it (`clipTo`), it can be a `cover`, a `backdrop` or have a `level`.
@@ -880,7 +920,7 @@ It also takes `at`, `rotation`, `scale`, `opacity`, `depth` and `sound`, and it 
 - The motion review judges the lens as a shape, and the picture in it as it slides: when the node it looks at moves over its layer, what is round it slides through the lens `zoom` times as fast, and half the width of the lens or more in a frame is `too-fast`, on the channel `lens` (see Motion review).
 - **Its cost** is that of drawing again what it shows, and of a second evaluation of the frame where the frame holds or samples a part of it: on a map of a sea that draws in 17 to 20 ms a frame at 1080p, a lens of 300 px at zoom 3 adds 7 to 10 ms; it does not grow with the size of the map, only with what is in the lens.
 
-### `group({ id, at?, rotation?, scale?, opacity?, upright?, children?, follow?, idle?, clipTo?, sound?, depth?, plane?, back?, tall?, ground?, fog?, soft?, sort?, cast?, detail?, screen?, look? })`
+### `group({ id, at?, rotation?, scale?, opacity?, upright?, children?, follow?, idle?, clipTo?, sound?, depth?, plane?, back?, tall?, ground?, fog?, soft?, sort?, cast?, detail?, screen?, look?, ink? })`
 
 An invisible parent. Its children move, turn and scale with it. Like every node it takes `sound`, the key of its voice (see Sound). A group with no children is useful as an anchor: something for a label to point at or for eyes to look at, which the timeline can move.
 
@@ -893,6 +933,8 @@ Its `scale` may be 0.002 to 500, where every other node takes 0.01 to 100: a gro
 `sort`, `cast` and `detail` are for the bodies in the group, the shapes and strokes with a `rise`: the order they are drawn in, their shadows, and how small ones are drawn (see Bodies in a group: shadows, depth order, detail).
 
 `screen: { size, least?, most? }` or `screen: { size, keep }` makes the group a symbol that keeps a size on screen (see A symbol that keeps its size on screen).
+
+`ink: true` or `{ width, color }` outlines the group as one silhouette: every shape and line in it, all the outlines under all the fills (see Ink: outlines).
 
 `look: 'xray'` draws everything in the group as on an x-ray: every shape a translucent body of its own fill (0.3 opaque) with a band of light inside its edge and a bright rim lifted toward the light, glowing; every line a glowing line in a lighter tone; all of it added to what lies behind as light is, so where parts overlap they glow brighter. The automatic light is not drawn. It reads on a deep, dark ground: an inset is a rect of a deep colour, with the group clipped to it (`clipTo`). A group that lies in a plane takes no `look`.
 
@@ -1023,7 +1065,7 @@ widthTo('tie', { at: 6, to: 3, dur: 1 }),     // and it is a hair again
 - A stroke that is scaled (`scale`, `scaleTo`, a parent) scales its width with it, keyed or not. `widthTo` is for a line that changes its width and not its size.
 - A `widthTo` makes no event. The motion review judges it on a channel of its own, `width` (the travel of the edge of the line): a width that changes within a frame or two is a `jump`, and a large, quick change with `overshoot: 0` an `abrupt-start`. While its width changes, a line counts as life in the frame.
 
-### `stroke({ id, points, color, width?, least?, closed?, smooth?, dash?, solid?, flow?, drawn?, at?, rotation?, scale?, opacity?, glow?, pulseColor?, clipTo?, rise?, side?, sound?, depth? })`
+### `stroke({ id, points, color, width?, least?, closed?, smooth?, dash?, solid?, flow?, drawn?, at?, rotation?, scale?, opacity?, glow?, pulseColor?, clipTo?, rise?, side?, ink?, sound?, depth? })`
 
 A line with round ends along a free-form path: a route, a chart line, an outline, a ring. It is placed like a shape (`at`, `rotation`, `scale`, a parent) and its `points` are in its own space. It can be drawn on over time, and it can be dashed.
 
@@ -1044,6 +1086,7 @@ A line with round ends along a free-form path: a route, a chart line, an outline
 | `pulseColor` | `color` | colour of the lights that `pulse` sends along the stroke |
 | `clipTo` | none | id of a shape of the same layer: the stroke is drawn only inside it |
 | `rise`, `side` | none | 0 to 2000 units: the stroke is the top of a wall that stands this high, and the colour of the side of that wall (see A height: bodies that stand on the ground) |
+| `ink` | none | `true` or `{ width?, color? }`: an outline along both sides and round the ends, as wide on screen at any zoom; not on a wall (see Ink: outlines) |
 | `sound` | none | key of the stroke's voice: what its `drawOn` sounds like (see Sound) |
 
 ```ts
@@ -1279,7 +1322,7 @@ A simple creature is a blob with two eyes as children, optionally with `capsule`
 
 ### `emitter({ id, colors, size, life, ... })`
 
-Particles are small circles, or with `streak` short streaks along their way, or with `shape` petals, leaves, confetti, shards, motes of dust, puffs or lines (see Shaped particles). By default each swells quickly and then shrinks to nothing (`sizing: 'spark'`); with `sizing: 'steady'` it keeps its size for nearly all of its life; with `sizing: 'grow'` it grows to its death while it fades away. They live in the layer's space.
+Particles are small circles, or with `streak` short streaks along their way. By default each swells quickly and then shrinks to nothing (`sizing: 'spark'`); with `sizing: 'steady'` it keeps its size for nearly all of its life; with `sizing: 'grow'` it grows to its death while it fades away. They live in the layer's space.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -1306,11 +1349,6 @@ Particles are small circles, or with `streak` short streaks along their way, or 
 | `streak` | none | seconds, 0.001 to 1: every particle is drawn as a streak back along its way, as long as the way it travels in that time, and never longer than the way it has come since its birth: rain, sparks, a stream. The streak runs straight back along its velocity, as wide as the particle; a core is a streak too. A streak of 1/30 s or longer does not strobe however fast the particles go (see Motion review). The particles move as they do without it |
 | `clipTo` | none | id of a shape of the same layer: the particles are drawn only inside its outline (see Clipping) |
 | `sound` | none | key of the emitter's voice: what its bursts sound like (see Sound) |
-| `shape` | `'disc'` | the form of every particle: `'petal'`, `'leaf'`, `'rect'` (confetti), `'shard'`, `'dust'`, `'puff'`, `'line'` (see Shaped particles) |
-| `spin` | none | degrees per second, `[min, max]` or one number, each particle turning one way or the other: a petal, leaf, rect or shard |
-| `flutter` | none | turns over per second, or `{ rate, sway }`: a flat particle flips, and sways `sway` units across its fall as it does |
-| `orient` | none | `true`: a particle points along its way (a lick of flame, a dart) |
-| `ring` | none | `[inner, outer]`: particles are born on a ring round the position and sent straight out from it (a burst spread evenly round it) |
 
 An emitter needs at least one of `rate`, `bursts`, `onContact`; an emitter of `rate: 0` that a `rateTo` raises later counts. `from`, `until` and the `at` of a burst are 0 or later; an emitter that should already be running at frame 0 takes a `prewarm`.
 
@@ -1332,52 +1370,6 @@ fadeTo('mist', { at: 6, to: 0, dur: 1.5 }),                          // the mist
 - An emitter cannot stand in a group, so it takes no opacity and no soft edge from a parent. Particles soft at their edge stand in a layer of their own with a `blur`.
 - The motion review judges a fading particle, and counts it as life, only while it is seen: its own opacity times the emitter's at least 0.05. A particle whose opacity runs over its life by 0.004 a frame or more (full range in four seconds) is life even where it hardly drifts. An emitter's `opacity` is judged for a jump as a node's is.
 - An emitter without `fade` and `opacity` is the data, the bake and the picture it was.
-
-#### Shaped particles
-
-Petals drift down a spring street turning over as they fall, confetti bursts out of a box and flutters, sparks of a hit fly out as short lines, dust hangs in a beam of light. `shape` gives every particle of an emitter its form; the way it moves is the emitter's, as ever.
-
-```ts
-emitter({ id: 'petals', at: [0, -600], area: [1900, 40], colors: ['mid.rose', 'light.snow'], size: [8, 12], sizing: 'steady', life: [8, 10], rate: 5, prewarm: 8, direction: 90, spread: 20, speed: [40, 70], gravity: [0, 12], drag: 0.3, shape: 'petal', spin: [20, 80], flutter: { rate: [0.3, 0.7], sway: 30 } }),
-emitter({ id: 'confetti', at: [0, 120], bursts: [{ at: 1, count: 60 }], colors: ['accent.coral', 'accent.amber', 'accent.azure'], size: [7, 10], sizing: 'steady', life: [3, 4], direction: -90, spread: 70, speed: [500, 800], gravity: [0, 600], drag: 1.6, shape: 'rect', spin: [90, 300], flutter: [1, 2.5] }),
-emitter({ id: 'motes', at: [0, 0], area: [700, 500], colors: ['light.cream'], size: [3, 7], sizing: 'steady', fade: [0, 0.7], life: [3, 5], rate: 12, prewarm: 5, speed: [3, 10], shape: 'dust' }),
-```
-
-| Shape | What it is | Turns |
-|---|---|---|
-| `'disc'` | the round particle, as it always was | no |
-| `'petal'` | a rounded petal with a notch at its tip | `spin`, `flutter`, `orient` |
-| `'leaf'` | a leaf pointed at both ends; with `orient` a lick of flame | `spin`, `flutter`, `orient` |
-| `'rect'` | a piece of confetti, twice as long as it is wide | `spin`, `flutter`, `orient` |
-| `'shard'` | an uneven splinter with a sharp end: glass, stone, ice | `spin`, `flutter`, `orient` |
-| `'dust'` | a soft mote, bright in its middle, faded to nothing at its edge | no |
-| `'puff'` | a soft round puff, dense in its middle: smoke, steam, a cloud of dust | no |
-| `'line'` | a line tapered from its head back along its way, as long as its `streak` | it points along its way |
-
-- **`size`** is the radius of a round particle and half the length of a shaped one. `core` is for a disc alone; a `'line'` needs a `streak`.
-- **`spin`** turns each particle at a speed drawn from its range, either way. **`flutter`** flips a flat particle over: its width runs through 0 as its edge faces us, and its back is in the shade of its colour, so a petal and a piece of confetti glint as they fall. With `sway` it slides that far across its fall (across its `gravity`, or across its `direction` without one) and back with each flip, as a leaf does. **`orient`** points a particle along its way at every frame; it is refused with `spin`.
-- **`ring: [inner, outer]`** gives every particle a place on a ring round the emitter's position, between the two radii, and sends it straight out from the middle, give or take half of `spread` (default 0); a burst is spread evenly round the ring, each particle in a sector of its own. It is refused with `direction`.
-- **A particle drawn as a shape** is filled in its colour with no light. Particles that turn are filled together, one fill for each colour and side, so a field of thousands costs a few fills; a particle that fades is drawn on its own.
-- **The motion review** measures a particle that turns by its edge too: confetti that whirls ten times a second strobes (see Motion review). The physics review reads its turn as it reads its place.
-- An emitter without `shape` is the data, the bake and the picture it was.
-
-#### Fire, smoke and lines
-
-Four presets build what a scene often needs out of regions and emitters. They take palette colours and their own few options, and give nodes and keys to place as any others.
-
-```ts
-const camp = fire({ id: 'camp', at: [-300, 320], colors: ['accent.coral', 'accent.amber', 'light.cream'], dur: 8, width: 220, height: 320 });
-// in the layer: ...camp.nodes; in the timeline: ...camp.timeline
-smoke({ id: 'smoke', at: [-300, 0], area: [100, 20], colors: ['dark.haze'], prewarm: 4 }),
-speedLines({ id: 'rush', colors: ['light.snow'], rate: 0 }),            // radial, round the middle of its layer; rateTo('rush', ...) starts it
-speedLines({ id: 'wind', colors: ['light.snow'], kind: 'parallel', direction: 180, rate: 20 }),
-impact({ id: 'hit', at: [300, 40], time: [2, 3.5], colors: ['light.cream'], count: 12 }),
-```
-
-- **`fire({ id, colors: [outer, middle, core], dur, at?, from?, width?, height?, tongues?, flicker?, glow?, licks?, seed? })`**: three flat flames, one inside the other, whose tongues rise, lean and fall back as a fire flickers, from `from` (0) for `dur` seconds, and an emitter of licks that leave their tips. `width` (160) and `height` (260) are its size in units, its foot at `at`; `tongues` (5, 2 to 9) how many points it has; `flicker` (2.4, 0.5 to 6) how fast they change; `glow` (0.6) the glow of the outer flame and the core; `licks` (5 a second, 0 for none). It gives `{ nodes, node, timeline }`: spread `nodes` (the licks, then the flames) into a layer and `timeline` into the shot's; `node` is the group of the flames, under the id of the fire, to place, scale, fade or pop as any group. Its outlines are driven (see A node that follows a function of time), so the same seed is the same fire.
-- **`smoke({ id, colors, ... })`**: an emitter of soft puffs that rise, grow and fade: rate 5, size 24 to 56, life 2.6 to 4 s, rising at 45 to 85 units/s with a slow swirl. Every option of an emitter is taken and overrides its own.
-- **`speedLines({ id, colors, kind?, ... })`**: lines that rush past. `kind: 'radial'` (the default) sends them out from the middle of their layer, leaving `clear` (320) units round it empty: a push in, a fall, a rush forward; set it in a layer of `parallax: 0` to keep them on the frame while the camera pushes in. `kind: 'parallel'` sends them all one way, `direction` (0, 90, 180 or -90), from beyond the edge they come from across the whole frame: wind, a dash. `rate` (50) lines a second, `size` [1.6, 3.2] their width, `speed` [2200, 3000]; `rateTo` brings them in and out. Every other option of an emitter is taken.
-- **`impact({ id, at, time, colors, count?, reach?, size?, glow? })`**: a burst of `count` (10, 2 to 64) short lines out of a point at `time` (a moment, or a list of them), that fly `reach` (150) units and stop: a hit, a landing, a click of something into place.
 
 ## Timeline: intents
 

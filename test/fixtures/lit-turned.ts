@@ -15,6 +15,8 @@ const card = (id: string, w: number, rotation: number, parts: boolean) =>
     radius: w * 0.06,
     rotation,
     fill: 'light.cream',
+    // The glossy light: its crescents are the paths the engine keeps.
+    lit: 'gloss',
     children: parts
       ? [
           rect({ id: `${id}-bar0`, at: [w * 0.08, -w * 0.3], w: w * 0.6, h: w * 0.06, radius: w * 0.024, fill: 'dark.haze', lit: false, opacity: 0.6 }),

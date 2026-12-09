@@ -11,6 +11,7 @@ import { GLOW } from '../look/light.ts';
 import type { Bake } from '../physics/cache.ts';
 import type { CNode, CompiledShot } from '../scene/compile.ts';
 import { VIGNETTE_FROM } from '../scene/background.ts';
+import { drawInk } from './ink.ts';
 import { evaluate, flatItems, itemFill, itemPath, itemShape, itemWidth, type ClipItem, type ClipShape, type FrameState, type GroupItem, type HazeItem, type Item, type LayerState, type LeafItem, type PlaneItem, type ShapeItem, type StretchItem, type StrokeItem } from '../scene/evaluate.ts';
 import { STAGE_H, STAGE_W, type GroupNode, type LinkNode, type ShapeNode, type StrokeNode } from '../scene/types.ts';
 import { containsPoint, transformOutline, outlineOf, shapeExtent, unionOutline } from '../shape/geometry.ts';
@@ -244,6 +245,9 @@ export function fadedStrokeOutside(item: GroupItem, transform: () => DrawingMatr
  * Draws items in order. A group is drawn into a canvas of its own and that
  * picture is composited at the group's opacity, so a faded node fades as a
  * whole: its light, its children and anything overlapping inside it.
+ *
+ * A group outlined as one silhouette (ink) is drawn twice in place: the outlines of what is in it (the pass 'ink',
+ * which draws nothing else, and leaves out a group inside it that is a silhouette of its own), then what is in it.
  */
 function drawItems(
   ctx: CanvasRenderingContext2D,
@@ -251,10 +255,21 @@ function drawItems(
   paint: Paint,
   target: LayerTarget,
   stretches: readonly (StretchItem | PlaneItem)[] = NO_STRETCH,
+  pass: 'fill' | 'ink' = 'fill',
 ): void {
   const planeView = planeCanvasOf(ctx);
+  const outlines = pass === 'ink';
   for (let i = 0; i < items.length; i++) {
     const item = items[i]!;
+    if (outlines) {
+      // The outlines of a silhouette: those of its shapes and lines, through the pictures, clips, stretches and planes they are in.
+      if (item.kind === 'shape' || item.kind === 'stroke') {
+        if (item.ink && !item.ink.alone && !(item.kind === 'shape' && planeView && outsideShape(item, planeView))) drawInk(ctx, item, paint);
+        continue;
+      }
+      // Nothing of a picture, a clip, a stretch or a plane without such outlines in it is drawn, nor a canvas made for it.
+      if (!outlinedIn(item)) continue;
+    }
     if (item.kind === 'shape' && item.detail?.facet) {
       const drawn = drawFootprints(ctx, items, i, paint);
       if (drawn) i += drawn - 1;
@@ -264,7 +279,10 @@ function drawItems(
     switch (item.kind) {
       case 'shape':
         if (item.lens && target.lens) target.lens(ctx, item, paint, target);
-        else if (!planeView || !outsideShape(item, planeView)) drawShape(ctx, item, paint);
+        else if (!planeView || !outsideShape(item, planeView)) {
+          if (item.ink?.alone) drawInk(ctx, item, paint);
+          drawShape(ctx, item, paint);
+        }
         break;
       case 'eye':
         drawEye(ctx, item, paint);
@@ -279,6 +297,7 @@ function drawItems(
         drawParticles(ctx, item, paint);
         break;
       case 'stroke':
+        if (item.ink?.alone) drawInk(ctx, item, paint);
         drawStroke(ctx, item, paint);
         break;
       case 'text':
@@ -288,6 +307,12 @@ function drawItems(
         drawCast(ctx, item, paint);
         break;
       case 'group': {
+        if (item.ink) {
+          // One silhouette: all its outlines under all its fills.
+          drawItems(ctx, item.items, paint, target, stretches, 'ink');
+          drawItems(ctx, item.items, paint, target, stretches, 'fill');
+          break;
+        }
         if (item.retained) {
           const image = target.retained!.get(item.node.index)!;
           ctx.save();
@@ -318,7 +343,12 @@ function drawItems(
         ) {
           ctx.save();
           ctx.globalAlpha *= item.opacity;
-          drawStroke(ctx, leaf, paint);
+          if (outlines) {
+            if (leaf.ink && !leaf.ink.alone) drawInk(ctx, leaf, paint);
+          } else {
+            if (leaf.ink?.alone) drawInk(ctx, leaf, paint);
+            drawStroke(ctx, leaf, paint);
+          }
           ctx.restore();
           break;
         }
@@ -340,7 +370,12 @@ function drawItems(
         ) {
           ctx.save();
           ctx.globalAlpha *= item.opacity;
-          drawShape(ctx, leaf, paint);
+          if (outlines) {
+            if (leaf.ink && !leaf.ink.alone) drawInk(ctx, leaf, paint);
+          } else {
+            if (leaf.ink?.alone) drawInk(ctx, leaf, paint);
+            drawShape(ctx, leaf, paint);
+          }
           ctx.restore();
           break;
         }
@@ -353,7 +388,7 @@ function drawItems(
           if (s.kind === 'plane') applyPlane(gx, s);
           else applyStretch(gx, s);
         }
-        drawItems(stretches.some((s) => s.kind === 'plane') ? planeContext(gx) : gx, item.items, paint, inner, stretches);
+        drawItems(stretches.some((s) => s.kind === 'plane') ? planeContext(gx) : gx, item.items, paint, inner, stretches, pass);
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = item.opacity;
@@ -378,7 +413,7 @@ function drawItems(
             return made;
           };
           const { canvas, ctx: gx } = own();
-          drawItems(stretches.some((s) => s.kind === 'plane') ? planeContext(gx) : gx, item.items, paint, inner, stretches);
+          drawItems(stretches.some((s) => s.kind === 'plane') ? planeContext(gx) : gx, item.items, paint, inner, stretches, pass);
           const { canvas: mask, ctx: mx } = own();
           fillClipShape(mx, item);
           gx.save();
@@ -395,14 +430,14 @@ function drawItems(
         }
         ctx.save();
         clipToShape(ctx, item);
-        drawItems(ctx, item.items, paint, target, stretches);
+        drawItems(ctx, item.items, paint, target, stretches, pass);
         ctx.restore();
         break;
       }
       case 'stretch':
         ctx.save();
         applyStretch(ctx, item);
-        drawItems(ctx, item.items, paint, target, [...stretches, item]);
+        drawItems(ctx, item.items, paint, target, [...stretches, item], pass);
         ctx.restore();
         break;
       case 'plane': {
@@ -417,7 +452,7 @@ function drawItems(
           }
           applyPlane(gx, item);
           if (!seesPlane(gx)) break;
-          drawItems(planeContext(gx), item.items, paint, inner, [...stretches, item]);
+          drawItems(planeContext(gx), item.items, paint, inner, [...stretches, item], pass);
           if (fog) {
             fogPlane(gx, item.far!, fog, paint.tone('base', item.node.colors['fog']!), 'source-atop');
             if (fog.fade) fogPlane(gx, item.far!, { ...fog.fade, amount: 1 }, paint.tone('base', item.node.colors['fog']!), 'destination-out');
@@ -435,7 +470,7 @@ function drawItems(
         }
         ctx.save();
         applyPlane(ctx, item);
-        if (seesPlane(ctx)) drawItems(planeContext(ctx), item.items, paint, target, [...stretches, item]);
+        if (seesPlane(ctx)) drawItems(planeContext(ctx), item.items, paint, target, [...stretches, item], pass);
         ctx.restore();
         break;
       }
@@ -444,6 +479,28 @@ function drawItems(
 }
 
 const NO_STRETCH: readonly StretchItem[] = [];
+
+/**
+ * Whether the outline pass of a silhouette draws anything of an item: a shape or a line outlined with it, or a group, a
+ * clip, a stretch or a plane that holds one. Not a group that is a silhouette of its own, a picture kept from another
+ * frame, or anything else.
+ */
+function outlinedIn(item: Item): boolean {
+  switch (item.kind) {
+    case 'shape':
+    case 'stroke':
+      return !!item.ink && !item.ink.alone;
+    case 'group':
+      if (item.ink || item.retained || item.sampled) return false;
+      return item.items.some(outlinedIn);
+    case 'clip':
+    case 'stretch':
+    case 'plane':
+      return item.items.some(outlinedIn);
+    default:
+      return false;
+  }
+}
 
 /** Squashes or stretches what is drawn next: `height` times as high, 1 / `height` times as wide, about a point. */
 function applyStretch(ctx: CanvasRenderingContext2D, s: StretchItem): void {

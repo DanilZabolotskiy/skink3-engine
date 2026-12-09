@@ -9,6 +9,8 @@ import { DOMMatrix, Path2D, type CanvasGradient, type CanvasRenderingContext2D }
 import { quadAt, TAU, vrot, type Quad, type Vec2, type Xf } from '../core/math.ts';
 import { atmosphereTone, HIGHLIGHT_HUE, lightTone, mix, SHADOW_HUE, shadowTone, withAlpha } from '../look/color.ts';
 import { litParts } from '../look/light.ts';
+import { CEL, celTone } from '../look/cel.ts';
+import { fillCelShadow } from './cel.ts';
 import type { ToneHues } from '../look/palette.ts';
 import { PULSE_LENGTH } from '../motion/curves.ts';
 import { PARTICLE_STRIDE, PARTICLE_TAIL_STRIDE } from '../physics/cache.ts';
@@ -24,7 +26,6 @@ import { projectedLine } from './projected-line.ts';
 import { drawGlobe } from './globe.ts';
 import { framePath } from './fresh.ts';
 import { drawRelief } from './relief.ts';
-import { drawShapedParticles } from './particle-shapes.ts';
 import { canvasGradient, pathBox, shapeBox } from './paint.ts';
 import { drawBokeh } from '../fx/bokeh.ts';
 import { drawXrayShape, xrayLine } from '../fx/xray.ts';
@@ -32,7 +33,7 @@ import { ROLL_MIDDLE, ROLL_PITCH } from '../text/count.ts';
 import { ensureFonts, fontString } from '../text/fonts.ts';
 import { splitRuns, type RunSpan } from '../text/runs.ts';
 
-export type ToneKind = 'base' | 'shadow1' | 'shadow2' | 'shadow3' | 'rim' | 'highlight' | 'glow' | 'pulse' | 'pulseHead';
+export type ToneKind = 'base' | 'shadow1' | 'shadow2' | 'shadow3' | 'rim' | 'highlight' | 'glow' | 'pulse' | 'pulseHead' | 'cel' | 'celSet';
 
 const DEFAULT_HUES: ToneHues = { shadow: SHADOW_HUE, highlight: HIGHLIGHT_HUE };
 
@@ -47,6 +48,8 @@ function derive(kind: ToneKind, hex: string, hues: ToneHues): string {
     case 'glow': return lightTone(hex, 0.22, hues.highlight);
     case 'pulse': return lightTone(hex, 0.4, hues.highlight);
     case 'pulseHead': return lightTone(hex, 0.72, hues.highlight);
+    case 'cel': return celTone(hex, CEL.cel.depth, hues.shadow);
+    case 'celSet': return celTone(hex, CEL.set.depth, hues.shadow);
   }
 }
 
@@ -837,8 +840,29 @@ function fillShape(ctx: CanvasRenderingContext2D, item: ShapeItem, paint: Paint)
   }
   ctx.fillStyle = tone('base');
   ctx.fill(framePath(path));
-  if (node.lit) {
-    // The light direction in the shape's own space: the crescents stay on the
+  if (node.lit && node.lit !== 'gloss') {
+    // The cel light: one shadow tone on the side away from the light, its terminator hard or soft. A rim of light and
+    // a highlight stroke only where the shape asks for them.
+    const toward = vrot(paint.light, -xf.rot);
+    const kind = node.lit === 'set' ? 'set' : 'cel';
+    fillCelShadow(ctx, shape, path, toward, node.edge === undefined ? { kind } : { kind, edge: node.edge }, tone(kind === 'set' ? 'celSet' : 'cel'));
+    const rimLight = item.node.colors['rimLight'];
+    if (rimLight || node.highlight === true) {
+      const parts = litParts(shape, toward);
+      if (rimLight) {
+        ctx.fillStyle = paint.tone('base', rimLight);
+        ctx.fill(framePath(parts.rimLight));
+      }
+      if (node.highlight === true) {
+        ctx.strokeStyle = tone('highlight');
+        ctx.lineWidth = parts.highlightWidth;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke(framePath(parts.highlight));
+      }
+    }
+  } else if (node.lit) {
+    // The glossy light. The light direction in the shape's own space: the crescents stay on the
     // correct side however the shape is turned.
     const parts = litParts(shape, vrot(paint.light, -xf.rot));
     ctx.fillStyle = tone('shadow1');
@@ -1060,7 +1084,8 @@ function strokePen(ctx: CanvasRenderingContext2D, path: ReturnType<typeof itemPa
  * are laid out by the width the stroke was given: a width that is keyed makes
  * every dash thicker where it is, and moves none.
  */
-function strokeLine(ctx: CanvasRenderingContext2D, item: StrokeItem): void {
+/** Strokes the line of a stroke item in the stroke style of the canvas; `widen` units wider than the line, for its outline (ink). */
+function strokeLine(ctx: CanvasRenderingContext2D, item: StrokeItem, widen = 0): void {
   const node = item.node.node as StrokeNode;
   const path = itemPath(item);
   const { xf } = item;
@@ -1069,7 +1094,7 @@ function strokeLine(ctx: CanvasRenderingContext2D, item: StrokeItem): void {
   ctx.translate(xf.x, xf.y);
   ctx.rotate(xf.rot);
   ctx.scale(xf.scale, xf.scale);
-  ctx.lineWidth = itemWidth(item);
+  ctx.lineWidth = itemWidth(item) + widen;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (node.dash && item.solid < 1 - 1e-6) {
@@ -1395,6 +1420,12 @@ function sideEdges(points: readonly Vec2[], closed: boolean, foot: Foot): Path2D
 }
 
 /** A stroke: a line along a path, solid or dashed, as far as it is drawn, and the lights that run along it. A wall that stands up is drawn over its side. */
+/** The outline of a line: the line `width` units wider on each side and round its ends, in `color`, as the layer paints it. */
+export function strokeOutline(ctx: CanvasRenderingContext2D, item: StrokeItem, width: number, color: string, paint: Paint): void {
+  ctx.strokeStyle = paint.tone('base', color);
+  strokeLine(ctx, item, 2 * width);
+}
+
 export function drawStroke(ctx: CanvasRenderingContext2D, item: StrokeItem, paint: Paint): void {
   if (item.foot) strokeSide(ctx, item, item.foot, paint);
   if (item.gradient) {
@@ -1453,7 +1484,6 @@ function addStreak(p: Path2D, x: number, y: number, dx: number, dy: number, r: n
 
 /** Particles, batched into one path per colour, plus one for their inner discs if the emitter has a core. Streaks when the item has tails. */
 export function drawParticles(ctx: CanvasRenderingContext2D, item: ParticlesItem, paint: Paint, alpha = 1): void {
-  if ((item.node.node as EmitterNode).shape) return drawShapedParticles(ctx, item, paint, alpha);
   if (item.alphas) {
     drawFadingParticles(ctx, item, item.alphas, paint, alpha);
     return;

@@ -32,7 +32,6 @@ import {
   sampleWidth,
 } from '../motion/tracks.ts';
 import type { Bake } from '../physics/cache.ts';
-import { particlesTurn } from '../physics/particles.ts';
 import { isRegion, transformOutline, outlineOf, reach, type ShapeSpec } from '../shape/geometry.ts';
 import { hull, ringOf, roofFaces, sideRing, spanOf, wallOpenings, type RoofFace, type Upright } from '../shape/solid.ts';
 import { textBlock, type TextAlign, type TextBlock } from '../text/block.ts';
@@ -622,11 +621,24 @@ function standOf(eye: Eye, origin: Vec3, axes: PlaneAxes): Vec3 {
  * from the groups around the item (see GroupItem); `alpha` is what the glow and
  * the checks use.
  */
+/**
+ * The outline (ink) of a shape or a line at this frame: its width in the node's own units, as wide as it takes to be
+ * its width on screen; its colour (#RRGGBB); and whether it is drawn alone, just under the node, or in the outline
+ * pass of the group it is outlined with.
+ */
+export interface ItemInk {
+  readonly width: number;
+  readonly color: string;
+  readonly alone: boolean;
+}
+
 export interface ShapeItem {
   readonly kind: 'shape';
   readonly node: CNode;
   readonly xf: Xf;
   readonly alpha: number;
+  /** Its outline. Left out: it has none. */
+  readonly ink?: ItemInk;
   /**
    * A shape with a level that is neither empty nor full: the polygon, in the
    * layer's space, of everything below its surface. The shape is drawn inside it.
@@ -707,6 +719,8 @@ export interface StrokeItem {
   readonly node: CNode;
   readonly xf: Xf;
   readonly alpha: number;
+  /** Its outline. Left out: it has none. */
+  readonly ink?: ItemInk;
   /** The share of the line that is drawn, 0..1 from its first point. */
   readonly drawn: number;
   /** How far the gaps of its dashes are closed: 0 as authored, 1 a solid line. */
@@ -811,8 +825,6 @@ export interface ParticlesItem {
   readonly tails?: Float32Array;
   /** An emitter that fades its particles: the opacity of each, in the order of `data`. Left out: every particle opaque. */
   readonly alphas?: Float32Array;
-  /** An emitter of particles that turn: angle, flip and turn speed of each, in the order of `data`. Left out: discs. */
-  readonly turns?: Float32Array;
   /**
    * An emitter with an opacity of its own (or a fadeTo): that opacity at this frame. The particles are drawn in a
    * group of it, faded as one picture; this is what their glow is scaled by. Left out: opaque.
@@ -861,6 +873,11 @@ export interface GroupItem {
   readonly items: readonly Item[];
   /** A soft node: how far that one picture is blurred, in the units of the layer. Left out: it is sharp. */
   readonly soft?: number;
+  /**
+   * A group outlined as one silhouette: the outlines of everything in it are drawn first, then everything in it, in
+   * place (not a picture of its own; its opacity is 1).
+   */
+  readonly ink?: true;
 }
 
 /**
@@ -2030,6 +2047,11 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
 
   const layers = c.layers.map((layer, li): LayerState => {
     const view = layerView(camera, layer.parallax, li);
+    // The outline of a node, as wide in its own units as it takes to be its width on screen at this zoom and this size.
+    const inked = (index: number): { ink?: ItemInk } => {
+      const k = c.ink?.[index];
+      return k ? { ink: { width: k.width / Math.max(world[index]!.scale * view.zoom, 1e-9), color: k.color, alone: k.unit < 0 } } : {};
+    };
     // A perspective layer with a focus by distance, and how far from its camera the focus is at this frame.
     const lens = layer.spec.perspective?.focus;
     const focusAt = lens && layer.persp ? lens.at ?? perspAt(layer.persp, t).distance : 0;
@@ -2213,6 +2235,13 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
         open.push({ start: index, end: n.subtreeEnd, items: group });
         items = group;
       }
+      if (c.ink && node.type === 'group' && c.ink[index]?.unit === index) {
+        // A group outlined as one silhouette: what is in it is drawn twice, its outlines and then itself.
+        const group: Item[] = [];
+        items.push({ kind: 'group', node: n, opacity: 1, items: group, ink: true });
+        open.push({ start: index, end: n.subtreeEnd, items: group });
+        items = group;
+      }
       // What detail a body is worth at this frame; null for anything that is not a body of a group that says so.
       const worth = c.detail && feet ? worthOf(c, n, t, feet.get(index), world[index]!.scale * view.zoom) : null;
       switch (node.type) {
@@ -2246,7 +2275,7 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
             }
           }
           // A body of a group that says what detail its bodies are worth is plain while it is small: its top alone, where its top is.
-          items.push({ kind: 'shape', node: n, xf, alpha: a, ...reshaped(n), ...filled(n), ...(looks?.has(index) ? { lens: looks.get(index)! } : {}), ...(worth?.plain ? {} : standing(index)), ...(worth ? { detail: worth } : {}), ...upon(n), ...raised(n), ...sunlit(n), ...(node.globe ? { globeAt: t, ...globeLayersAt(n, t) } : {}), ...(node.bokeh ? { time: t } : {}) });
+          items.push({ kind: 'shape', node: n, xf, alpha: a, ...reshaped(n), ...filled(n), ...inked(index), ...(looks?.has(index) ? { lens: looks.get(index)! } : {}), ...(worth?.plain ? {} : standing(index)), ...(worth ? { detail: worth } : {}), ...upon(n), ...raised(n), ...sunlit(n), ...(node.globe ? { globeAt: t, ...globeLayersAt(n, t) } : {}), ...(node.bokeh ? { time: t } : {}) });
           break;
         case 'eye': {
           if (xf.scale <= HIDDEN) break;
@@ -2294,7 +2323,7 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
           // A line on a globe: the parts of it that face the viewer.
           const runs = n.globe ? surfaceRuns(surfaceLine(node.path), globeView(n.globe.spec, t), n.globe.r, Math.min(1, drawn)) : null;
           if (runs && runs.length === 0) break;
-          items.push({ kind: 'stroke', ...(runs ? { runs } : {}), node: n, xf, alpha: a, drawn: Math.min(1, drawn), solid: node.dash ? sampleSolid(n.stroke!, t) : 1, ...(node.flow ? { flow: speedDistance(node.flow, t) } : {}), ...(pulses.length > 0 ? { pulses } : {}), ...strokeLaid(n, !!part), ...(n.width ? { width: sampleWidth(n.width, t) } : {}), ...held, ...coloured(n), ...(worth?.plain ? {} : standing(index)), ...(part ? { part } : {}) });
+          items.push({ kind: 'stroke', ...(runs ? { runs } : {}), ...inked(index), node: n, xf, alpha: a, drawn: Math.min(1, drawn), solid: node.dash ? sampleSolid(n.stroke!, t) : 1, ...(node.flow ? { flow: speedDistance(node.flow, t) } : {}), ...(pulses.length > 0 ? { pulses } : {}), ...strokeLaid(n, !!part), ...(n.width ? { width: sampleWidth(n.width, t) } : {}), ...held, ...coloured(n), ...(worth?.plain ? {} : standing(index)), ...(part ? { part } : {}) });
           break;
         }
         case 'link': {
@@ -2347,7 +2376,6 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
               data,
               ...(node.streak === undefined ? {} : { tails: bake.tailsAt(n.emitterSlot, frame)! }),
               ...(node.fade === undefined ? {} : { alphas: bake.alphasAt(n.emitterSlot, frame)! }),
-              ...(particlesTurn(node) ? { turns: bake.turnsAt(n.emitterSlot, frame)! } : {}),
               ...(n.opacity ? { faded: a } : {}),
             });
           }
