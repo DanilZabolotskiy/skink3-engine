@@ -848,6 +848,8 @@ export interface EmitterNode {
   readonly orient?: true;
   /** Particles are born on a ring about the place, between these radii, and fly out from its middle; bursts spread evenly round it. */
   readonly ring?: Vec2;
+  /** On a ring: the part of it they are born on, [middle, width] in degrees (0: right, 90: down); the whole ring without one. */
+  readonly arc?: Vec2;
   /**
    * Key of the node's voice in the bank of sounds: what its intents and its
    * contacts sound like. It never changes the picture or the bake.

@@ -264,3 +264,48 @@ test('smoke, speed lines and an impact: presets of the emitter, whose options ar
   assert.equal(hit.rate, 0);
   assert.throws(() => impact({ id: 'x', at: [0, 0], time: 1, colors: ['light.snow'], count: 1 }), /count/);
 });
+
+test('impact: a burst fills the full ring unless it is given an arc, and a ground keeps every line above it', async () => {
+  const at: [number, number] = [0, 200];
+  const plain = impact({ id: 'hit', at, time: 0.5, colors: ['light.snow'] }) as EmitterNode;
+  assert.ok(!('arc' in plain), 'the full ring by default');
+  const up = impact({ id: 'hit', at, time: 0.5, colors: ['light.snow'], direction: -90, spread: 160 }) as EmitterNode;
+  assert.deepEqual(up.arc, [-90, 160]);
+  // A ground through the point: the upper half, less the width of a line at each side.
+  const flat = impact({ id: 'hit', at, time: 0.5, colors: ['light.snow'], ground: 200 }) as EmitterNode;
+  const tilt = (Math.asin(4.5 / 150) * 180) / Math.PI;
+  assert.ok(Math.abs(flat.arc![0] + 90) < 1e-9 && Math.abs(flat.arc![1] - (180 - 2 * tilt)) < 1e-9, `the upper half: ${flat.arc}`);
+  assert.deepEqual((impact({ id: 'hit', at, time: 0.5, colors: ['light.snow'], spread: 160, ground: 200 }) as EmitterNode).arc, [-90, 160], 'an arc clear of the ground is kept');
+  const side = impact({ id: 'hit', at, time: 0.5, colors: ['light.snow'], direction: 0, spread: 120, ground: 200 }) as EmitterNode;
+  assert.ok(Math.abs(side.arc![0] - (-60 - tilt) / 2) < 1e-9 && Math.abs(side.arc![1] - (60 - tilt)) < 1e-9, `an arc into the ground is cut at it: ${side.arc}`);
+  assert.ok(!('arc' in (impact({ id: 'hit', at, time: 0.5, colors: ['light.snow'], ground: 400 }) as EmitterNode)), 'a ground beyond the reach cuts nothing');
+  // The refusals.
+  const hit = { id: 'x', at, time: 0.5, colors: ['light.snow' as const] };
+  assert.throws(() => impact({ ...hit, direction: -90 }), /a full ring points nowhere: give spread/);
+  assert.throws(() => impact({ ...hit, ground: 150 }), /the ground \(y 150\) is above where it strikes \(y 200\)/);
+  assert.throws(() => impact({ ...hit, direction: 90, spread: 60, ground: 200 }), /every line of the arc .* would reach the ground/);
+  assert.throws(() => impact({ ...hit, direction: 90, spread: 300, ground: 200 }), /the ground cuts the arc .* in two/);
+  assert.throws(() => impact({ ...hit, spread: 0 }), /spread/);
+  assert.throws(() => emitter({ id: 'e', ...base, rate: 5, size: 3, arc: 90 }), /arc is the part of a ring the particles are born on: give ring/);
+  // Baked: every line lies above the ground at every frame, and they fill the arc from side to side.
+  const spec = make([impact({ id: 'hit', at, time: 0.5, colors: ['light.snow'], count: 16, ground: 200 })]);
+  const bake = await bakeShot(compileShot(spec));
+  let seen = 0;
+  const angles: number[] = [];
+  for (let frame = 30; frame < 50; frame++) {
+    const data = bake.particlesAt(0, frame);
+    for (let i = 0; i < data.length / PARTICLE_STRIDE; i++) {
+      const x = data[i * PARTICLE_STRIDE]!;
+      const y = data[i * PARTICLE_STRIDE + 1]!;
+      assert.ok(y + data[i * PARTICLE_STRIDE + 2]! <= 200 + 1e-6, `above the ground at frame ${frame}: ${y}`);
+      if (frame === 31) angles.push((Math.atan2(y - 200, x) * 180) / Math.PI);
+      seen++;
+    }
+  }
+  assert.ok(seen > 0 && angles.length === 16);
+  assert.ok(Math.min(...angles) < -165 && Math.max(...angles) > -15, `from side to side: ${Math.min(...angles).toFixed(0)}..${Math.max(...angles).toFixed(0)}`);
+  // A full ring sends half of them below.
+  const ring = await bakeShot(compileShot(make([impact({ id: 'hit', at, time: 0.5, colors: ['light.snow'], count: 16 })])));
+  const below = ring.particlesAt(0, 31).filter((v, i) => i % PARTICLE_STRIDE === 1 && v > 200).length;
+  assert.ok(below >= 6, `without a ground, lines go below: ${below}`);
+});

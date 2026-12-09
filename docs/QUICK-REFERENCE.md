@@ -157,10 +157,10 @@ rect({ id: 'drink', fill: 'mid.mist', w: 264, h: 344, level: { at: 0.1, wave: { 
 rect({ id: 'air', fill: 'mid.mist', w: 800, h: 500, opacity: 0, haze: { amount: 3 } }); // wavers what is drawn before; + scale 40, speed 30, direction -90
 emitter({ id: 'petals', colors: ['mid.mist'], size: 9, life: 6, rate: 5, shape: 'petal', spin: [20, 80], flutter: { rate: [0.3, 0.7], sway: 30 } });
 const camp = fire({ id: 'camp', colors: ['accent.amber', 'mid.mist', 'light.cream'], dur: 6 }); // ...camp.nodes, ...camp.timeline; + width, height, tongues, flicker, licks
-smoke({ id: 'fume', colors: ['mid.mist'] }); speedLines({ id: 'rush', colors: ['light.cream'] }); impact({ id: 'hit', time: 1, colors: ['light.cream'] }); // + kind: 'parallel'
+smoke({ id: 'fume', colors: ['mid.mist'] }); speedLines({ id: 'rush', colors: ['light.cream'] }); impact({ id: 'hit', time: 1, colors: ['light.cream'] }); // + kind: 'parallel'; impact: + direction, spread (deg), ground (y: lines kept above)
 ```
 
-- An emitter needs `rate` (/s; `rateTo('fizz', { at: 2, to: 30 })`), `bursts: [{ at, count }]` or `onContact: { count, minImpulse }`. `size` (radius), `life` (s), `speed` (units/s): n or `[min, max]`. `sizing: 'spark'` shrinks, `'grow'` grows; `fade: [birth, death]`: each one's; `opacity`: all (`fadeTo`). + `at`, `from`, `until`, `attach`, `turbulence`, `core`, `glow`, `streak`. `shape`: also leaf, rect, shard (+ `orient`), dust, puff, line (+ `streak`); `ring: [r0, r1]`: born round `at`, sent out.
+- An emitter needs `rate` (/s; `rateTo('fizz', { at: 2, to: 30 })`), `bursts: [{ at, count }]` or `onContact: { count, minImpulse }`. `size` (radius), `life` (s), `speed` (units/s): n or `[min, max]`. `sizing: 'spark'` shrinks, `'grow'` grows; `fade: [birth, death]`: each one's; `opacity`: all (`fadeTo`). + `at`, `from`, `until`, `attach`, `turbulence`, `core`, `glow`, `streak`. `shape`: also leaf, rect, shard (+ `orient`), dust, puff, line (+ `streak`); `ring: [r0, r1]`: born round `at`, sent out; + `arc` (deg round `direction`).
 - `cover`: hides the glow drawn before it. `backdrop`: labels may cover it. `clipTo`: only inside that shape (`['a', 'b']`: their union), faded at a `soft` edge; a coast: `clipMask`. `level` (or 0..1): fills from the bottom; `wave` ripples it.
 
 ## Sound

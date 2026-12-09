@@ -1745,9 +1745,9 @@ const ROUND_PARTICLES: readonly ParticleShape[] = ['disc', 'dust', 'puff'];
 /** The form of an emitter's particles and how they turn, written into it only when given: an emitter without them is the data it always was. */
 function particleLook(
   where: string,
-  o: { shape?: unknown; spin?: unknown; flutter?: unknown; orient?: unknown; ring?: unknown; streak?: unknown; direction?: unknown; core?: unknown },
-): Pick<EmitterNode, 'shape' | 'spin' | 'flutter' | 'orient' | 'ring'> {
-  const out: { shape?: ParticleShape; spin?: Vec2; flutter?: FlutterSpec; orient?: true; ring?: Vec2 } = {};
+  o: { shape?: unknown; spin?: unknown; flutter?: unknown; orient?: unknown; ring?: unknown; arc?: unknown; streak?: unknown; direction?: unknown; core?: unknown },
+): Pick<EmitterNode, 'shape' | 'spin' | 'flutter' | 'orient' | 'ring' | 'arc'> {
+  const out: { shape?: ParticleShape; spin?: Vec2; flutter?: FlutterSpec; orient?: true; ring?: Vec2; arc?: Vec2 } = {};
   const shape = (o.shape ?? 'disc') as ParticleShape;
   if (o.shape !== undefined) {
     if (!PARTICLE_SHAPES.includes(o.shape as ParticleShape)) fail(where, `shape must be one of ${PARTICLE_SHAPES.map((s) => `"${s}"`).join(', ')}, got ${JSON.stringify(o.shape)}`);
@@ -1775,9 +1775,16 @@ function particleLook(
     }
   }
   if (o.ring !== undefined) {
-    if (o.direction !== undefined) fail(where, 'on a ring every particle flies out along its own radius: leave direction out (spread turns them from it)');
+    if (o.direction !== undefined && o.arc === undefined) {
+      fail(where, 'on a ring every particle flies out along its own radius: leave direction out (spread turns them from it), or give arc, the part of the ring round direction they are born on');
+    }
     out.ring = range(where, 'ring', o.ring, 0, 4000);
-  }
+    if (o.arc !== undefined) {
+      const arc = num(where, 'arc', o.arc, 1, 360);
+      // The whole ring is a ring without an arc.
+      if (arc < 360) out.arc = [o.direction === undefined ? -90 : num(where, 'direction', o.direction, -3600, 3600), arc];
+    }
+  } else if (o.arc !== undefined) fail(where, 'arc is the part of a ring the particles are born on: give ring as well');
   return out;
 }
 
@@ -1858,6 +1865,8 @@ export function emitter(o: {
   orient?: boolean;
   /** Radii [inner, outer] or one number: particles are born on a ring about the place and fly out from its middle. */
   ring?: Vec2 | number;
+  /** On a ring: degrees of it they are born on, with direction (-90: up) its middle; default the whole ring. */
+  arc?: number;
   /** Key of the emitter's voice in the bank of sounds: what its bursts sound like. */
   sound?: string;
 }): EmitterNode {
@@ -1865,7 +1874,7 @@ export function emitter(o: {
   checkKeys(where, o, [
     'id', 'colors', 'size', 'life', 'at', 'attach', 'area', 'rate', 'from', 'until', 'bursts', 'onContact', 'prewarm',
     'direction', 'spread', 'speed', 'gravity', 'drag', 'turbulence', 'glow', 'core', 'sizing', 'opacity', 'fade', 'clipTo', 'streak', 'sound',
-    'shape', 'spin', 'flutter', 'orient', 'ring',
+    'shape', 'spin', 'flutter', 'orient', 'ring', 'arc',
   ]);
   const look = particleLook(where, o);
   if (o.sizing !== undefined && o.sizing !== 'spark' && o.sizing !== 'steady' && o.sizing !== 'grow') fail(where, `sizing must be "spark", "steady" or "grow", got ${JSON.stringify(o.sizing)}`);

@@ -105,6 +105,8 @@ export function simulateEmitter(
   const flutter = spec.flutter ?? null;
   const orient = spec.orient === true;
   const ring = spec.ring ?? null;
+  // The part of the ring they are born on: its start and its width, in radians.
+  const arc = ring && spec.arc ? [(spec.arc[0] - spec.arc[1] / 2) * DEG, spec.arc[1] * DEG] : null;
   // The sway of a flip goes across the pull of gravity, or across the way the particles are sent without one.
   const pull = Math.hypot(spec.gravity[0], spec.gravity[1]);
   const side: Vec2 = pull > 1e-9 ? [-spec.gravity[1] / pull, spec.gravity[0] / pull] : [-Math.sin(spec.direction * DEG), Math.cos(spec.direction * DEG)];
@@ -126,11 +128,16 @@ export function simulateEmitter(
 
   /**
    * One particle. On a ring, `slot` is its place among the `of` particles of a burst: a burst spreads evenly round
-   * the ring, each particle in a sector of its own, so a few lines never bunch on one side.
+   * the ring, each particle in a sector of its own, so a few lines never bunch on one side. On an arc of a ring they
+   * spread evenly over the arc, and it does not turn.
    */
   const spawn = (at: Vec2, boost: number, slot = -1, of = 0, turn = 0): void => {
     if (ring) {
-      const round = slot >= 0 ? turn + (TAU * (slot + 0.15 + 0.7 * rng.next())) / of : rng.next() * TAU;
+      const round = arc
+        ? arc[0]! + arc[1]! * (slot >= 0 ? (slot + 0.15 + 0.7 * rng.next()) / of : rng.next())
+        : slot >= 0
+          ? turn + (TAU * (slot + 0.15 + 0.7 * rng.next())) / of
+          : rng.next() * TAU;
       const r = rng.range(ring[0], ring[1]);
       const a = round + (rng.next() - 0.5) * spec.spread * DEG;
       const speed = rng.range(spec.speed[0], spec.speed[1]) * boost;
