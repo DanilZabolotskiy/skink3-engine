@@ -82,11 +82,11 @@ fabric({ id: 'town', blocks: [[[0, 0], [9, 0], [9, 9]]], fills: 'mid.mist' }).no
 ```ts
 const mug = face({ id: 'mug', r: 120, ink: 'deep.night', white: 'light.cream', sweat: 'light.cream' }); // mug.node on a head of radius r; + eyes: 'round' ('dot', 'big' + iris), rim, mouth, tongue, expression, expressions, at, lookAt, blink; a mark's colour: blush, sweat, tears, anger, shock
 expression(mug, 'surprised', { at: 2 }); // at once; EXPRESSIONS; mouth: false leaves the mouth out
-talk(mug.mouth, { at: 0.5, envelope: { rate: 60, samples: [0, 0.4, 0.9, 0.3, 0, 0.7, 0] } }); // + from, dur, rest (MOUTH_SHAPES), floor; envelopeOf(readWav(bytes)) makes one
+talk(mug.mouth, { at: 0.5, envelope: { rate: 60, samples: [0, 0.4, 0.9, 0.3, 0, 0.7, 0] } }); // + from, dur, rest (MOUTH_SHAPES), floor, edges: 'inside'; envelopeOf(readWav(bytes)) makes one
 emote(mug, 'sweat', { at: 1 }); // MARKS; + dur
 ```
 
-- Brows, eyes and a mouth placed by `r`; the mouth morphs between 8 forms. A talking mouth is driven: no expression may switch it in that shot. [CHARACTERS.md](CHARACTERS.md), "A face".
+- Brows, eyes and a mouth placed by `r`; the mouth morphs between 8 forms. Give a face's expressions before its talks: a talk follows them, and its mouth takes a new expression at its next shut frame. [CHARACTERS.md](CHARACTERS.md), "A face".
 
 ## Springs and rigid bodies
 

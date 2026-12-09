@@ -9,7 +9,7 @@ import { IntentError, openTo, scaleTo, type Key } from '../motion/intents.ts';
 import { swap } from '../motion/swap.ts';
 import { checkKeys, fail, num } from '../scene/build.ts';
 import type { EyeKind, Face } from './face.ts';
-import { MOUTH_FORMS, MOUTH_SHAPES, mouthParts, type MouthForm, type MouthPlace, type MouthShape } from './mouth.ts';
+import { MOUTH_FORMS, MOUTH_SHAPES, mouthParts, mouthPlan, type MouthForm, type MouthPlace, type MouthShape } from './mouth.ts';
 
 /** A form of a brow, in units of a head of radius 100. */
 export interface BrowForm {
@@ -200,6 +200,20 @@ export function expression(f: Face, name: string, opts: { at: number; mouth?: bo
     keys.push(openTo(id, { at, to: typeof lids === 'number' ? lids : lids[side]!, dur: EYES_SECONDS, overshoot: 0, sound: false }));
     keys.push(scaleTo(id, { at, to: wide, dur: EYES_SECONDS, profile: 'out', sound: false }));
   });
-  if (opts.mouth !== false) keys.push(...mouthSwaps(f.mouth, mouthFormOf(spec), at));
+  if (opts.mouth !== false) {
+    const form = mouthFormOf(spec);
+    const plan = mouthPlan(f.mouth);
+    if (plan) {
+      // A talk follows the expressions given before it; one given after it would change a mouth the talk has drawn.
+      const drawn = plan.talks.find((s) => at <= s.to + 1e-9);
+      if (drawn) {
+        throw new IntentError(
+          `${w}: it changes the mouth at ${at} s, and a talk given before it runs until ${drawn.to.toFixed(3)} s; give a face's expressions before its talks, which follow them, or leave the mouth out (mouth: false)`,
+        );
+      }
+      plan.changes.push({ at, form });
+    }
+    keys.push(...mouthSwaps(f.mouth, form, at));
+  }
   return keys;
 }

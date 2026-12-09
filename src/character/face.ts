@@ -11,7 +11,7 @@ import { checkKeys, eye, fail, group, num, region, SceneError, vec } from '../sc
 import type { GroupNode, SceneNode } from '../scene/types.ts';
 import { markNodes, type Marks } from './emanata.ts';
 import { browPoints, EXPRESSIONS, expressionSpec, mouthFormOf, type ExpressionSpec } from './expressions.ts';
-import { mouthParts, type MouthPlace } from './mouth.ts';
+import { mouthParts, planMouth, type MouthPlace } from './mouth.ts';
 
 /** The kinds of eyes a face can have: the engine's eye with a pupil, an ink dot, a big eye with an iris and glints. */
 export const EYE_KINDS = ['round', 'dot', 'big'] as const;
@@ -154,6 +154,7 @@ export function face(o: FaceOptions): Face {
     tongue: o.tongue !== undefined ? `${o.id}-tongue` : null,
     seed: o.id,
   };
+  planMouth(mouth, mouthFormOf(start));
   const wide = start.wide ?? 1;
   const [browL, browR] = browPoints({ r, eyes: kind, browAt }, start);
   const lids = start.eyes ?? 1;

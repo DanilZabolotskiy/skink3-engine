@@ -1700,9 +1700,11 @@ const DRIVE_MAX_POINTS = 600;
  * Before the key the node is as authored; after it, it stays as the last
  * sample left it. A channel that a drive sets is not also keyed: a driven
  * place takes no moveTo, hop or travel, a driven rotation no turnTo, a driven
- * scale no scaleTo, a driven opacity no fadeTo, driven points no reshape. Put
- * the node in a group to add such a move. The motion review judges a driven
- * node like any other.
+ * scale no scaleTo, a driven opacity no fadeTo. Put the node in a group to add
+ * such a move. Driven points are the exception: a flat outline may have
+ * reshape and swap keys too, and then its drives hold it while they run and
+ * its keys at every other moment (a mouth that talks between expressions).
+ * The motion review judges a driven node like any other.
  */
 export function drive(id: string, opts: { at?: number; dur: number; by?: (seconds: number) => Driven; samples?: DriveSamples }): DriveKey {
   const w = `drive("${id}")`;

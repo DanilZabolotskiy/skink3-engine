@@ -1102,7 +1102,8 @@ export function compileShot(spec: ShotSpec): CompiledShot {
         const flat = node.type === 'stroke' ? node.path.points : node.type === 'shape' && isRegion(node.shape) ? node.shape.points : [];
         const dims = solid ? 3 : 2;
         const base = (solid ?? flat).flatMap((point) => [...point]);
-        if (shaped.length > 0 && reshapes.has(d.index)) fail(`"${node.id}" has a drive that sets its points and a reshape; an outline is driven or keyed, not both`);
+        // A flat outline may be driven and keyed: its drives hold it while they run, its keys at every other moment.
+        if (shaped.length > 0 && reshapes.has(d.index) && solid) fail(`"${node.id}" has a drive that sets its points of the space and a reshape; such an outline is driven or keyed, not both`);
         for (const k of shaped) {
           if (k.pointDims !== dims) {
             fail(
@@ -1121,6 +1122,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
           closed: node.type === 'stroke' ? node.path.closed : true,
           back: node.type === 'shape' ? node.back !== false : true,
           drive: shaped.length > 0 ? buildDriveTrack(node.id, 'points', base.length, shaped.map((k) => ({ at: k.at, dur: k.dur, count: k.count, data: k.points!.flat() }))) : null,
+          keys: null,
           persp: solid ? perspTracks[d.layer]! : null,
         };
       }
@@ -1131,6 +1133,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       const reshaped = reshapes.get(d.index);
       if (reshaped && node.type === 'stroke') outline = buildOutlineTrack(node.id, node.path, reshaped);
       else if (reshaped && node.type === 'shape' && isRegion(node.shape)) outline = buildOutlineTrack(node.id, node.shape, reshaped);
+      if (form?.drive && outline) form = { ...form, keys: outline };
     } catch (e) {
       fail(`${where}: ${(e as Error).message}`);
     }

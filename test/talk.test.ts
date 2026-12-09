@@ -4,7 +4,7 @@ import { palette } from '../examples/demo/palette.ts';
 import { readWav, writeWav } from '../src/audio/wav.ts';
 import { formArea, MOUTH_FORMS, mouthParts, outlineArea } from '../src/character/mouth.ts';
 import { regionFault } from '../src/shape/geometry.ts';
-import { flickers, MIN_TURN, openings, steady, TALK_AREA, talkForms, turnsOf } from '../src/character/talk.ts';
+import { flickers, loudness, MIN_TURN, openings, steady, TALK_AREA, TALK_EDGE, talkForms, turnsOf } from '../src/character/talk.ts';
 import {
   bakeShot,
   circle,
@@ -171,7 +171,8 @@ test('talk: it never opens and shuts faster than an eye can follow, whatever the
     // Noise at the frame rate and faster: the worst a voice can do.
     const rate = [30, 60, 100, 240][k % 4]!;
     const samples = Array.from({ length: rate * 3 }, () => (rng.next() < 0.2 ? 0 : rng.next()));
-    const open = openings({ rate, samples }, 0, 2.9, Math.round(2.9 * FPS) + 1);
+    const count = Math.round(2.9 * FPS) + 1;
+    const open = openings(loudness({ rate, samples }, { from: 0, at: 0, dur: 2.9, first: 0, count }));
     assert.deepEqual(flickers(open), [], `noise ${k} at ${rate} a second`);
     assert.ok(open.every((v) => v >= 0 && v <= 1));
     assert.equal(open[0], 0);
@@ -204,16 +205,100 @@ test('talk: the area is in step with the opening whatever the form, and each syl
   }
 });
 
-test('talk: it composes with expressions that leave the mouth out; what it refuses', async () => {
+/** The points of the outline an evaluated frame gives a node. */
+function outlineAt(c: ReturnType<typeof compileShot>, bake: Awaited<ReturnType<typeof bakeShot>>, frame: number, id: string): Vec2[] {
+  type It = { kind: string; node?: { id: string }; items?: It[]; shape?: { points: Vec2[] } };
+  const flat = (list: readonly It[]): It[] => list.flatMap((i) => [i, ...flat(i.items ?? [])]);
+  const item = flat(evaluate(c, bake, frame, 'en').layers[0]!.items as unknown as It[]).find((i) => i.kind === 'shape' && i.node?.id === id);
+  return item!.shape!.points;
+}
+
+const same = (a: readonly Vec2[], b: readonly Vec2[]): boolean => a.length === b.length && a.every((p, i) => Math.hypot(p[0] - b[i]![0], p[1] - b[i]![1]) < 1e-6);
+
+test('talk: an expression that falls in a talk switches the brows at once and the mouth at its next shut frame, and the review finds nothing', async () => {
   const env = voice(2.2, 5);
   const g = face({ id: 'f', r: 200, ink: 'deep.ink', white: 'light.snow', tongue: 'mid.rose', blink: false });
-  // An expression may change the brows and the eyes while the mouth talks.
-  await talking(env, 0.1, 2.2, [...expression(g, 'angry', { at: 0.5, mouth: false })]);
-  // One that changes the mouth too is refused: an outline is driven or keyed, not both.
-  await assert.rejects(talking(env, 0.1, 2.2, [...expression(g, 'angry', { at: 0.5 })]), /"f-mouth" has a drive that sets its points and a reshape/);
-  const f = face({ id: 'h', r: 100, ink: 'deep.ink', eyes: 'dot' });
+  // Given before the talk, in the order of time: a frown in the middle of a phrase, a smile at its end.
+  const moods = [...expression(g, 'angry', { at: 0.5 }), ...expression(g, 'happy', { at: 2.0 })];
+  const keys = talk(g, { at: 0.1, envelope: env, dur: 2.2 });
+  const c = compileShot(
+    shot({
+      id: 'moods',
+      seconds: 2.8,
+      seed: 2,
+      palette,
+      strings: { en: {} },
+      background: { inner: 'deep.night', outer: 'deep.night' },
+      atmosphere: 'mid.mist',
+      camera: { drift: { speed: 0, wander: 0 }, pushIn: { from: 1, to: 1 } },
+      layers: [layer({ id: 'stage', depth: 0, nodes: [circle({ id: 'head', r: 200, fill: 'accent.amber', children: [g.node] })] })],
+      timeline: [...moods, ...keys],
+    }),
+  );
+  const bake = await bakeShot(c);
+  const parts = (name: 'closed' | 'grimace' | 'smile') => mouthParts(g.mouth, MOUTH_FORMS[name]);
+  const browOf = (name: string) => (expression(face({ id: 'x', r: 200, ink: 'deep.ink', white: 'light.snow' }), name, { at: 0, mouth: false })[0] as unknown as { points: Vec2[] }).points;
+  // The brows: at once, on the frame of the moment.
+  assert.ok(same(outlineAt(c, bake, 29, 'f-brow-l'), browOf('neutral')));
+  assert.ok(same(outlineAt(c, bake, 30, 'f-brow-l'), browOf('angry')));
+  assert.ok(same(outlineAt(c, bake, 120, 'f-brow-l'), browOf('happy')));
+  // The mouth: its rest changes once to each, on a frame where it is shut, and not before the moment.
+  const switches = keys.filter((k) => k.kind === 'swap' && k.target === 'f-mouth').map((k) => Math.round(k.at * FPS));
+  assert.equal(switches.length, 2, JSON.stringify(switches));
+  const [s1, s2] = switches as [number, number];
+  assert.ok(s1 >= 30 && s2 >= 120, JSON.stringify(switches));
+  assert.ok(same(outlineAt(c, bake, s1, 'f-mouth'), parts('grimace').mouth), 'shut in the frown');
+  assert.ok(same(outlineAt(c, bake, s2, 'f-mouth'), parts('smile').mouth), 'shut in the smile');
+  assert.ok(!same(outlineAt(c, bake, s1 - 1, 'f-mouth'), parts('grimace').mouth));
+  // Between the moment and the switch it talks on round the old rest: a frame there is shut in it, or open.
+  for (let i = 30; i < s1; i++) assert.ok(!same(outlineAt(c, bake, i, 'f-mouth'), parts('grimace').mouth), `frame ${i}`);
+  // Before the talk and after it, the mouth is the expression's, its teeth too.
+  const end = Math.round((0.1 + 2.2) * FPS) + TALK_EDGE;
+  assert.ok(same(outlineAt(c, bake, end + 5, 'f-mouth'), parts('smile').mouth));
+  assert.ok(same(outlineAt(c, bake, end + 5, 'f-teeth'), parts('smile').teeth));
+  // The talk still follows the voice: how far the mouth is open past its rest, whatever the rest.
+  const opening: number[] = [];
+  const loud: number[] = [];
+  for (let frame = 6; frame <= 138; frame++) {
+    const rest = formArea(MOUTH_FORMS[frame < s1 ? 'closed' : frame < s2 ? 'grimace' : 'smile']);
+    const top = Math.max(TALK_AREA, 1.6 * rest);
+    opening.push((outlineArea(outlineAt(c, bake, frame, 'f-mouth')) / g.mouth.scale ** 2 - rest) / (top - rest));
+    const x = (frame / FPS - 0.1) * env.rate;
+    const lo = Math.floor(x);
+    loud.push(env.samples[lo]! + (env.samples[Math.min(lo + 1, env.samples.length - 1)]! - env.samples[lo]!) * (x - lo));
+  }
+  assert.ok(correlation(opening, loud) > 0.8, String(correlation(opening, loud)));
+  const findings = reviewMotion(c, bake).report.findings.filter((x) => x.subject.startsWith('f-'));
+  assert.deepEqual(findings.map((x) => `${x.kind} ${x.subject} ${x.channel} f${x.from}`), []);
+});
+
+test('talk: edges outside hears the voice from its first frame, inside keeps every move within the talk', () => {
+  const envelope = { rate: 60, samples: Array.from({ length: 61 }, () => 1) };
+  const mk = (edges?: 'outside' | 'inside') => talk(face({ id: 'e', r: 100, ink: 'deep.ink', eyes: 'dot' }), { at: 0.5, envelope, ...(edges ? { edges } : {}) }) as unknown as { at: number; dur: number; points: number[][] }[];
+  const out = mk()[0]!;
+  const inside = mk('inside')[0]!;
+  assert.deepEqual(mk('outside'), mk());
+  assert.ok(Math.abs(out.at - (30 - TALK_EDGE) / FPS) < 1e-9 && Math.abs(out.at + out.dur - (90 + TALK_EDGE) / FPS) < 1e-9);
+  assert.ok(Math.abs(inside.at - 0.5) < 1e-9 && Math.abs(inside.at + inside.dur - 1.5) < 1e-9);
+  const areaAt = (k: { points: number[][] }, i: number): number => {
+    const flat = k.points[i]!;
+    const pts: Vec2[] = [];
+    for (let j = 0; j < flat.length; j += 2) pts.push([flat[j]!, flat[j + 1]!]);
+    return outlineArea(pts);
+  };
+  const shut = formArea(MOUTH_FORMS.closed);
+  // Three frames into the voice: open with edges outside; inside, the voice is not heard yet and the mouth has hardly
+  // started to open.
+  assert.ok(areaAt(out, TALK_EDGE + 3) > shut * 2, String(areaAt(out, TALK_EDGE + 3)));
+  assert.ok(areaAt(inside, 3) - shut < (areaAt(out, TALK_EDGE + 3) - shut) / 4, String(areaAt(inside, 3)));
+  // Both are shut at their ends.
+  for (const k of [out, inside]) assert.ok(Math.abs(areaAt(k, 0) - shut) < 1e-6 && Math.abs(areaAt(k, k.points.length - 1) - shut) < 1e-6);
+});
+
+test('talk: a face or its mouth; what it refuses', () => {
   const envelope = { rate: 60, samples: [0, 0.5, 1, 0.5, 0, 0, 0.3, 0] };
-  assert.deepEqual(talk(f, { at: 1, envelope }), talk(f.mouth, { at: 1, envelope }), 'a face or its mouth');
+  assert.deepEqual(talk(face({ id: 'h', r: 100, ink: 'deep.ink', eyes: 'dot' }), { at: 1, envelope }), talk(face({ id: 'h', r: 100, ink: 'deep.ink', eyes: 'dot' }).mouth, { at: 1, envelope }), 'a face or its mouth');
+  const f = face({ id: 'h', r: 100, ink: 'deep.ink', eyes: 'dot' });
   refuses(() => talk({} as never, { at: 0, envelope }), /the first argument is a face's mouth/);
   refuses(() => talk(f, { at: 0, envelope: { rate: 0, samples: [0, 1] } }), /envelope\.rate must be the values a second/);
   refuses(() => talk(f, { at: 0, envelope: { rate: 60, samples: [0.5] } }), /at least two loudness values/);
@@ -225,5 +310,18 @@ test('talk: it composes with expressions that leave the mouth out; what it refus
   refuses(() => talk(f, { at: 0, envelope, dur: 0.01 }), /dur must be at least two frames/);
   refuses(() => talk(f, { at: 0, envelope, rest: 'whistle' as never }), /rest "whistle" is not one of/);
   refuses(() => talk(f, { at: 0, envelope, floor: 0.9 }), /floor must be a loudness 0\.\.0\.8/);
+  refuses(() => talk(f, { at: 0, envelope, edges: 'both' as never }), /edges must be 'outside'/);
+  refuses(() => talk(f, { at: 0.005, envelope, dur: 2 / FPS, edges: 'inside' }), /less than three frames/);
   refuses(() => talk(f, { at: 0, envelope, gain: 1 } as never), /unknown option "gain"/);
+  // A mouth says one thing at a time, and a talk follows the expressions given before it.
+  talk(f, { at: 1, envelope });
+  refuses(() => talk(f, { at: 1.1, envelope }), /a mouth says one thing at a time/);
+  refuses(() => expression(f, 'sad', { at: 1.05 }), /give a face's expressions before its talks/);
+  refuses(() => expression(f, 'sad', { at: 0.2 }), /give a face's expressions before its talks/);
+  assert.ok(expression(f, 'sad', { at: 1.05, mouth: false }).length > 0, 'brows and eyes alone, at any time');
+  assert.ok(expression(f, 'sad', { at: 1.5 }).length > 0, 'after the talk');
+  // In the order of time, between two talks: the second follows it.
+  const k = talk(f, { at: 2, envelope }) as unknown as { points: number[][] }[];
+  const parts = mouthParts(f.mouth, MOUTH_FORMS.frown).mouth.flatMap((p) => [p[0], p[1]]);
+  assert.deepEqual(k[0]!.points[0], parts.map((v) => v + 0));
 });

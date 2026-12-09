@@ -2,16 +2,18 @@
 // voice's own track (envelopeOf makes them from a WAV; the engine reads no file of its own). The loudness is taken at
 // every frame, gated below a floor so that breath and room noise leave the mouth shut, smoothed over a few frames,
 // and thinned so that the mouth never opens and shuts faster than an eye can follow: two turns of its opening are
-// at least MIN_TURN frames apart, and a turn of less than MIN_SWING is no turn. Each syllable (an opening between two
-// closings) takes one of a few open forms, never the same twice running, and the forms change where the mouth is
-// most nearly shut. The area of the opening is in step with the loudness, whatever the form.
+// at least MIN_TURN frames apart. Each syllable (an opening between two closings) takes one of a few open forms, never
+// the same twice running, and the forms change where the mouth is most nearly shut. The area of the opening is in step
+// with the loudness, whatever the form. At rest the mouth has the form of its face's expression: expression() records
+// it in the mouth's plan, and a talk given after it follows it, switching where the mouth is shut.
 
 import type { Vec2 } from '../core/math.ts';
 import { Rng } from '../core/rng.ts';
 import { FPS } from '../core/time.ts';
 import { drive, IntentError, type Key } from '../motion/intents.ts';
 import type { Face, Mouth } from './face.ts';
-import { formArea, mixForms, MOUTH_FORMS, MOUTH_SHAPES, mouthParts, withArea, type MouthForm, type MouthShape } from './mouth.ts';
+import { mouthSwaps } from './expressions.ts';
+import { formArea, mixForms, MOUTH_FORMS, MOUTH_SHAPES, mouthParts, mouthPlan, planFormAt, withArea, type MouthForm, type MouthShape } from './mouth.ts';
 
 /** A loudness envelope: `rate` values a second, each 0 (silence) to 1 (the loudest). */
 export interface Envelope {
@@ -130,27 +132,44 @@ export function steady(x: readonly number[], hold: (y: number[]) => number[] = (
   return y;
 }
 
+/** Frames at each end of a talk where the voice is not heard: the reach of the smoothing, and the fade in after it. */
+export const TALK_EDGE = Math.ceil(SMOOTH * 3) + EDGE;
+
 /**
- * How far a mouth is open at each frame (0 shut, 1 the widest), from an envelope: `count` frames, evenly over `dur`
- * seconds of the envelope from `from`. Gated below `floor`, smoothed, shut in its silences and at both ends, and
- * made steady.
+ * The loudness of a voice at each frame `first`, `first + 1`, ... of a talk, `count` frames: the envelope from `from`
+ * is heard from `at` to `at + dur` seconds, gated below `floor`; before and after that the voice is silent.
  */
-export function openings(env: Envelope, from: number, dur: number, count: number, floor = TALK_FLOOR): number[] {
+export function loudness(env: Envelope, o: { from: number; at: number; dur: number; first: number; count: number; floor?: number }): number[] {
+  const floor = o.floor ?? TALK_FLOOR;
+  return Array.from({ length: o.count }, (_, i) => {
+    const t = (o.first + i) / FPS;
+    if (t < o.at - 1e-9 || t > o.at + o.dur + 1e-9) return 0;
+    const e = loudnessAt(env, o.from + (t - o.at));
+    return Math.min(1, Math.max(0, (e - floor) / (1 - floor)));
+  });
+}
+
+/**
+ * How far a mouth is open at each frame (0 shut, 1 the widest), from the gated loudness at each frame: smoothed, shut
+ * in its silences and at both ends, and made steady.
+ */
+export function openings(loud: readonly number[]): number[] {
   // Shut at both ends: the voice is not heard within the reach of the smoothing of either end, and fades in after it,
   // so that the smoothed opening is exactly 0 at the ends and comes away from them gently.
   const reach = Math.ceil(SMOOTH * 3);
-  const raw = Array.from({ length: count }, (_, i) => {
-    const e = loudnessAt(env, from + (dur * i) / (count - 1));
-    const gated = Math.min(1, Math.max(0, (e - floor) / (1 - floor)));
-    return gated * smoothStep((Math.min(i, count - 1 - i) - reach) / EDGE);
-  });
+  const n = loud.length;
+  const raw = loud.map((v, i) => v * smoothStep((Math.min(i, n - 1 - i) - reach) / EDGE));
   // Smoothed, it is exactly 0 where the voice has been silent for a few frames; what is left of a silence is cut to 0.
   const shut = (y: number[]): number[] => y.map((v) => (v < 1e-3 ? 0 : v));
   return steady(shut(smoothSeries(raw, SMOOTH)), shut);
 }
 
-/** The forms of a mouth at each frame for a series of openings: a syllable's form between two closings, the rest when shut. */
-export function talkForms(open: readonly number[], rest: MouthForm, seed: string): MouthForm[] {
+/**
+ * The forms of a mouth at each frame for a series of openings: a syllable's form between two closings, the rest when
+ * shut. The rest is one form, or one for each frame; it may change only where the mouth is shut.
+ */
+export function talkForms(open: readonly number[], rest: MouthForm | readonly MouthForm[], seed: string): MouthForm[] {
+  const restAt = (i: number): MouthForm => (Array.isArray(rest) ? (rest as readonly MouthForm[])[i]! : (rest as MouthForm));
   // Syllables: split at the closings, the turns from shutting to opening.
   const closings = turnsOf(open).filter((i) => open[i + 1]! > open[i]!);
   // Where the mouth shuts, the next form is there at once; where it only nearly shuts, one form turns into the next.
@@ -164,22 +183,23 @@ export function talkForms(open: readonly number[], rest: MouthForm, seed: string
     let n = rng.int(0, names.length - 1);
     if (n === last) n = (n + 1 + rng.int(0, names.length - 2)) % names.length;
     last = n;
-    const f = TALK_FORMS[names[n]!];
-    // The corners keep the lift they have at rest: a smile that talks still smiles.
-    picks.push({ ...f, lift: f.lift + rest.lift });
+    picks.push(TALK_FORMS[names[n]!]);
   }
-  const restArea = formArea(rest);
-  const top = Math.max(TALK_AREA, restArea * 1.6);
   return open.map((o, i) => {
+    const r = restAt(i);
+    if (o <= 0) return r;
     // The syllable of this frame, and how far it has turned into the next one at a closing near it.
     let k = 0;
     while (k < closings.length && i > closings[k]!) k++;
     let f = picks[k]!;
     if (k > 0 && i - closings[k - 1]! <= BLEND && blends(closings[k - 1]!)) f = mixForms(picks[k - 1]!, f, smoothStep(0.5 + (i - closings[k - 1]!) / (2 * BLEND)));
     if (k < closings.length && closings[k]! - i <= BLEND && blends(closings[k]!)) f = mixForms(f, picks[k + 1]!, smoothStep(0.5 - (closings[k]! - i) / (2 * BLEND)));
-    if (o <= 0) return rest;
+    // The corners keep the lift they have at rest: a smile that talks still smiles.
+    f = { ...f, lift: f.lift + r.lift };
     // Its area is in step with the opening, whatever the form.
-    return withArea(mixForms(rest, f, o), restArea + (top - restArea) * o);
+    const restArea = formArea(r);
+    const top = Math.max(TALK_AREA, restArea * 1.6);
+    return withArea(mixForms(r, f, o), restArea + (top - restArea) * o);
   });
 }
 
@@ -199,21 +219,27 @@ function checkEnvelope(w: string, env: unknown): Envelope {
 
 /**
  * Make a mouth talk from `at` for as long as its envelope lasts (or `dur` seconds of it from `from`): it opens with
- * the loudness, takes a new form each syllable and shuts in the silences, to the `rest` form (closed). The mouth is
- * a face's (face.mouth, or the face). While it talks its outline is driven: an expression that changes it in the same
- * shot leaves the mouth out (mouth: false), and a talk's rest is the mouth's form in its silences.
+ * the loudness, takes a new form each syllable and shuts in the silences. The mouth is a face's (face.mouth, or the
+ * face). In its silences it has the mouth of the face's expression: an expression given before the talk that falls
+ * while it runs changes that rest at the next frame the mouth is shut, while the brows and the eyes change at once.
+ * `rest` gives it one form for its silences instead.
+ *
+ * With `edges: 'outside'` (the default) it hears the voice from `at` to its end, and the mouth starts to move a few
+ * frames before `at` and settles a few after the end (TALK_EDGE frames); with `edges: 'inside'` all of it is within
+ * that time, and the voice is not heard in TALK_EDGE frames at either end.
  *
  *   ...talk(f.mouth, { at: 0.5, envelope: { rate: 60, samples: voice } }),
  */
 export function talk(
   m: Mouth | Face,
-  opts: { at: number; envelope: Envelope; from?: number; dur?: number; rest?: MouthShape | MouthForm; floor?: number },
+  opts: { at: number; envelope: Envelope; from?: number; dur?: number; rest?: MouthShape | MouthForm; floor?: number; edges?: 'outside' | 'inside' },
 ): Key[] {
   const mouth = m !== null && typeof m === 'object' && 'mouth' in m && typeof m.mouth === 'object' ? (m as Face).mouth : (m as Mouth);
   const w = `talk("${mouth?.id}")`;
   if (mouth === null || typeof mouth !== 'object' || typeof mouth.id !== 'string' || !Array.isArray(mouth.at)) throw new IntentError(`${w}: the first argument is a face's mouth (face.mouth) or the face`);
   if (opts === null || typeof opts !== 'object') throw new IntentError(`${w}: expected an options object { at, envelope }`);
-  for (const key of Object.keys(opts)) if (!['at', 'envelope', 'from', 'dur', 'rest', 'floor'].includes(key)) throw new IntentError(`${w}: unknown option "${key}" (allowed: at, envelope, from, dur, rest, floor)`);
+  const allowed = ['at', 'envelope', 'from', 'dur', 'rest', 'floor', 'edges'];
+  for (const key of Object.keys(opts)) if (!allowed.includes(key)) throw new IntentError(`${w}: unknown option "${key}" (allowed: ${allowed.join(', ')})`);
   if (typeof opts.at !== 'number' || !Number.isFinite(opts.at) || opts.at < 0) throw new IntentError(`${w}: at must be the seconds it starts, 0 or more`);
   const env = checkEnvelope(w, opts.envelope);
   const length = (env.samples.length - 1) / env.rate;
@@ -225,19 +251,51 @@ export function talk(
   }
   const floor = opts.floor ?? TALK_FLOOR;
   if (typeof floor !== 'number' || !(floor >= 0 && floor <= 0.8)) throw new IntentError(`${w}: floor must be a loudness 0..0.8 at and below which the mouth is shut; got ${JSON.stringify(floor)}`);
-  let rest: MouthForm;
-  if (opts.rest === undefined) rest = MOUTH_FORMS.closed;
+  const edges = opts.edges ?? 'outside';
+  if (edges !== 'outside' && edges !== 'inside') throw new IntentError(`${w}: edges must be 'outside' (the mouth moves a little past both ends, and hears all of the voice) or 'inside'`);
+  let fixed: MouthForm | null = null;
+  if (opts.rest === undefined) fixed = null;
   else if (typeof opts.rest === 'string') {
     if (!MOUTH_SHAPES.includes(opts.rest)) throw new IntentError(`${w}: rest "${opts.rest}" is not one of ${MOUTH_SHAPES.join(', ')}`);
-    rest = MOUTH_FORMS[opts.rest];
-  } else if (opts.rest !== null && typeof opts.rest === 'object' && typeof opts.rest.w === 'number') rest = opts.rest;
+    fixed = MOUTH_FORMS[opts.rest];
+  } else if (opts.rest !== null && typeof opts.rest === 'object' && typeof opts.rest.w === 'number') fixed = opts.rest;
   else throw new IntentError(`${w}: rest must be a named form of the mouth (${MOUTH_SHAPES.join(', ')}) or a form`);
 
-  const count = Math.max(2, Math.round(dur * FPS) + 1);
-  const forms = talkForms(openings(env, from, dur, count, floor), rest, `${mouth.seed}:${opts.at}`);
+  // Its frames: every sample of it falls on a frame, so a change of its rest is on one frame and nowhere between two.
+  const at = opts.at;
+  const first = edges === 'outside' ? Math.floor(at * FPS + 1e-6) - TALK_EDGE : Math.ceil(at * FPS - 1e-6);
+  const end = edges === 'outside' ? Math.ceil((at + dur) * FPS - 1e-6) + TALK_EDGE : Math.floor((at + dur) * FPS + 1e-6);
+  if (end - first < 2) throw new IntentError(`${w}: with edges: 'inside' it holds less than three frames; make it longer`);
+  const count = end - first + 1;
+  const plan = mouthPlan(mouth);
+  if (plan) {
+    const other = plan.talks.find((s) => s.from < end / FPS - 1e-9 && first / FPS < s.to - 1e-9);
+    if (other) {
+      throw new IntentError(
+        `${w}: it moves the mouth from ${(first / FPS).toFixed(3)} to ${(end / FPS).toFixed(3)} s, over a talk given before it (${other.from.toFixed(3)} to ${other.to.toFixed(3)} s); a mouth says one thing at a time: make them one talk, or give both edges: 'inside'`,
+      );
+    }
+  }
+  const open = openings(loudness(env, { from, at, dur, first, count, floor }));
+  // The rest of each frame: what the face's expression gives at that frame, taken up only where the mouth is shut.
+  const rests: MouthForm[] = [];
+  let now = fixed ?? (plan ? planFormAt(plan, first, FPS) : MOUTH_FORMS.closed);
+  for (let i = 0; i < count; i++) {
+    const want = fixed ?? (plan ? planFormAt(plan, first + i, FPS) : now);
+    if (want !== now && open[i]! <= 0) now = want;
+    rests.push(now);
+  }
+  const forms = talkForms(open, rests, `${mouth.seed}:${at}`);
   const parts = forms.map((f) => mouthParts(mouth, f));
-  const track = (id: string | null, pick: (p: (typeof parts)[number]) => Vec2[]): Key[] => (id ? [drive(id, { at: opts.at, dur, samples: { points: parts.map(pick) } })] : []);
-  return [...track(mouth.id, (p) => p.mouth), ...track(mouth.teeth, (p) => p.teeth), ...track(mouth.lowerTeeth, (p) => p.lowerTeeth), ...track(mouth.tongue, (p) => p.tongue)];
+  const start = first / FPS;
+  const span = (count - 1) / FPS;
+  const track = (id: string | null, pick: (p: (typeof parts)[number]) => Vec2[]): Key[] => (id ? [drive(id, { at: start, dur: span, samples: { points: parts.map(pick) } })] : []);
+  const keys = [...track(mouth.id, (p) => p.mouth), ...track(mouth.teeth, (p) => p.teeth), ...track(mouth.lowerTeeth, (p) => p.lowerTeeth), ...track(mouth.tongue, (p) => p.tongue)];
+  // A change of the rest is a change of the drawing, on its frame: swaps of the same outlines mark it so, and hold
+  // the mouth in it once the talk has ended.
+  for (let i = 1; i < count; i++) if (rests[i] !== rests[i - 1]) keys.push(...mouthSwaps(mouth, rests[i]!, (first + i) / FPS));
+  plan?.talks.push({ from: start, to: end / FPS });
+  return keys;
 }
 
 /**

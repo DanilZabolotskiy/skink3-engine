@@ -175,3 +175,36 @@ export function mouthParts(m: MouthPlace, f: MouthForm): { mouth: Vec2[]; teeth:
     tongue: tongueOutline(f, m.scale, m.at),
   };
 }
+
+/**
+ * What a face's mouth is given in a shot, for talk() to follow: the form it is made with, the forms its expressions
+ * set (from the first frame at or after each moment), and the frames of its talks so far.
+ */
+export interface MouthPlan {
+  readonly first: MouthForm;
+  readonly changes: { readonly at: number; readonly form: MouthForm }[];
+  readonly talks: { readonly from: number; readonly to: number }[];
+}
+
+/** The plans of the mouths of faces, by the mouth: what face() makes, expression() and talk() add to. */
+const PLANS = new WeakMap<object, MouthPlan>();
+
+/** Start the plan of a face's mouth. */
+export function planMouth(mouth: object, first: MouthForm): void {
+  PLANS.set(mouth, { first, changes: [], talks: [] });
+}
+
+/** The plan of a mouth, or undefined for a mouth that no face made. */
+export function mouthPlan(mouth: object): MouthPlan | undefined {
+  return PLANS.get(mouth);
+}
+
+/** The form a mouth's expressions give it at a frame: the last change that has come by then, or the first form. */
+export function planFormAt(plan: MouthPlan, frame: number, fps: number): MouthForm {
+  let best: { at: number; form: MouthForm } | null = null;
+  for (const c of plan.changes) {
+    // A change shows on the first frame at or after its moment; of two at one moment, the later given.
+    if (Math.ceil(c.at * fps - 1e-6) <= frame && (!best || c.at >= best.at)) best = c;
+  }
+  return best ? best.form : plan.first;
+}

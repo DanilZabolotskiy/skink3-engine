@@ -28,6 +28,7 @@ import {
   sceneEvents,
   shot,
   stroke,
+  swap,
   turnTo,
   type Key,
   type LayerSpec,
@@ -248,7 +249,6 @@ test('drive: the points of a region and of a stroke follow their function', asyn
   };
   refuse([dot()], [drive('a', { dur: 1, by: () => ({ points: SQUARE }) })], /drive\("a"\) sets points: that is for a region or a stroke, whose outline is a list of points/);
   refuse([isle], [drive('isle', { dur: 1, by: () => ({ points: SQUARE.slice(0, 3) }) })], /drive\("isle"\) sets 3 points, and the node has 4; an outline keeps its number of points/);
-  refuse([isle], [drive('isle', { dur: 1, by: () => ({ points: SQUARE }) }), reshape('isle', { at: 2, points: SQUARE })], /"isle" has a drive that sets its points and a reshape; an outline is driven or keyed, not both/);
   refuse([isle], [drive('isle', { dur: 1, by: () => ({ points: SQUARE.map((p) => [p[0], p[1], 0]) }) })], /drive\("isle"\) sets points of three numbers, \[x, y, z\]: give the node itself points of three numbers, in a perspective layer/);
 });
 
@@ -271,6 +271,37 @@ test('drive: depth orders what a layer draws; without a depth the list is the or
   const child = (): ShotSpec => make([group({ id: 'g', children: [pink({ depth: 1 })] })]);
   assert.throws(child, /shape "pink" has a depth: that is for a node listed directly in a layer's nodes; inside a parent, the order of the children is the draw order/);
   assert.throws(() => make([group({ id: 'g', children: [pink()] })], [drive('pink', { dur: 1, by: () => ({ depth: 1 }) })]), /drive\("pink"\) sets a depth: that is for a node listed directly in a layer's nodes/);
+});
+
+test('drive: a flat outline may be driven and keyed: its drive holds it while it runs, its keys at every other moment', async () => {
+  const SQUARE: Vec2[] = [[-100, -100], [100, -100], [100, 100], [-100, 100]];
+  const scaled = (k: number): Vec2[] => SQUARE.map((p) => [p[0] * k, p[1] * k] as Vec2);
+  const isle = region({ id: 'isle', fill: 'accent.pink', lit: false, points: SQUARE, smooth: 0 });
+  const spec = make(
+    [isle],
+    [
+      swap('isle', { at: 0.5, points: scaled(0.5) }),
+      drive('isle', { at: 1, dur: 1, by: (t) => ({ points: scaled(1 + t) }) }),
+      // While the drive runs a key changes nothing that is seen; once the drive has ended it holds the outline.
+      swap('isle', { at: 1.5, points: scaled(0.75) }),
+      reshape('isle', { at: 2.5, points: scaled(1.25), dur: 0.5 }),
+    ],
+  );
+  const c = compileShot(spec);
+  const bake = await bakeShot(c);
+  const size = (frame: number): number => {
+    const item = flatItems(evaluate(c, bake, frame, 'en').layers[0]!.items).find((i) => i.node.id === 'isle')!;
+    assert.ok(item.kind === 'shape');
+    return Math.max(...(item.shape as { points: readonly Vec2[] }).points.map((p) => p[0]));
+  };
+  assert.ok(near(size(0), 100, 1e-6), 'as authored');
+  assert.ok(near(size(30), 50, 1e-6), 'swapped');
+  assert.ok(near(size(60), 100, 1e-6) && near(size(90), 150, 1e-6) && near(size(120), 200, 1e-6), 'driven, to its end');
+  assert.ok(near(size(121), 75, 1e-6) && near(size(149), 75, 1e-6), 'then the key made while it ran');
+  assert.ok(near(size(180), 125, 1e-6), 'and the reshape after it');
+  // Without keys a drive is as it was: after it ends, the outline stays as its last sample left it.
+  const alone = make([isle], [drive('isle', { at: 1, dur: 1, by: (t) => ({ points: scaled(1 + t) }) })]);
+  assert.equal(compileShot(alone).byId.get('isle')!.form!.keys, null);
 });
 
 test('drive: what the shot refuses: a channel is driven or keyed, not both', () => {
