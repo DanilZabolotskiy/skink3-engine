@@ -8,7 +8,7 @@ import type { Vec2 } from '../core/math.ts';
 import { FPS } from '../core/time.ts';
 import type { ColorRef } from '../look/palette.ts';
 import { drive, type DriveKey, type Key } from '../motion/intents.ts';
-import { checkKeys, circle, fail, group, num, region, vec } from '../scene/build.ts';
+import { checkKeys, circle, fail, group, num, region, stroke, vec } from '../scene/build.ts';
 import type { GroupNode, SceneNode } from '../scene/types.ts';
 import { BUILD, makeRig, solve, SIDES, VIEWS, type Build, type Parts, type Rig, type RigState, type Side, type View } from './body.ts';
 import { figureFlesh } from './figure-flesh.ts';
@@ -114,6 +114,8 @@ interface Plan {
   mittenFree: { l: number; r: number };
   /** The hair behind the body: the groups that carry it as the torso and the head are carried, or null. */
   behind: { torso: string; head: string } | null;
+  /** The ids of the lines muscle draws on the chest, or none. */
+  lines: string[];
 }
 
 const plans = new WeakMap<Figure, Plan>();
@@ -174,6 +176,7 @@ export function figure(o: {
   pants: ColorRef;
   shoes: ColorRef;
   ink?: Ink;
+  line?: ColorRef;
   pose?: string | PoseSpec;
   face?: SceneNode | readonly SceneNode[];
   hair?: HairLook;
@@ -181,7 +184,7 @@ export function figure(o: {
   lit?: boolean;
 }): Figure {
   const where = `figure("${o?.id}")`;
-  checkKeys(where, o, ['id', 'at', 'scale', 'depth', 'view', 'build', 'skin', 'shirt', 'pants', 'shoes', 'ink', 'pose', 'face', 'hair', 'held', 'lit']);
+  checkKeys(where, o, ['id', 'at', 'scale', 'depth', 'view', 'build', 'skin', 'shirt', 'pants', 'shoes', 'ink', 'line', 'pose', 'face', 'hair', 'held', 'lit']);
   const view = o.view ?? 'front';
   if (!VIEWS.includes(view)) fail(where, `view must be one of ${VIEWS.join(', ')}, got ${JSON.stringify(view)}`);
   if (o.build !== undefined) checkKeys(`${where} build`, o.build, Object.keys(BUILD));
@@ -197,9 +200,9 @@ export function figure(o: {
   const lit = o.lit ?? true;
   const rig = makeRig(build, view);
   const ids = figureIds(o.id);
-  const state = poseState(rig, poseSpec(where, rig, o.pose ?? 'stand'), [0, 0]);
+  const state = poseState(rig, poseSpec(where, rig, o.pose ?? 'stand'), [0, 0], flesh);
   const p = solve(rig, state);
-  const meat = figureFlesh(build, rig, view);
+  const meat = figureFlesh(build, view);
   const face = o.face === undefined ? [] : Array.isArray(o.face) ? (o.face as SceneNode[]) : [o.face as SceneNode];
   // The hair: its front over the head and the face; its back behind the whole body, in groups carried as the torso and
   // the head are, so it hangs behind the shoulders and turns with the head.
@@ -216,12 +219,18 @@ export function figure(o: {
     hair?.back && behind
       ? [group({ id: behind.torso, at: p.torso.at, rotation: p.torso.rotation, children: [group({ id: behind.head, at: rig.neck, rotation: p.head, children: [hair.back] })] })]
       : [];
+  // The lines muscle draws on the chest, in the colour of the ink; they show as it gains muscle.
+  const lineColor = o.line ?? (typeof ink === 'object' ? ink.color : undefined);
+  const drawn = meat.lines(flesh);
+  const lineIds = lineColor === undefined ? [] : drawn.paths.map((_, i) => `${ids.chest}-line-${i + 1}`);
+  const lineWidth = Math.max(1.5, 0.05 * build.head);
+  const chestLines = lineIds.map((id, i) => stroke({ id, points: drawn.paths[i]!, color: lineColor!, width: lineWidth, ink: false, opacity: drawn.opacity, smooth: 1 }));
   const torso = group({
     id: ids.torso,
     at: p.torso.at,
     rotation: p.torso.rotation,
     // From the side the torso is narrower: its depth, not its width.
-    children: [region({ id: ids.chest, points: meat.torso(flesh), fill: o.shirt, lit, smooth: 1 }), head],
+    children: [region({ id: ids.chest, points: meat.torso(flesh), fill: o.shirt, lit, smooth: 1 }), ...chestLines, head],
   });
   const mittens = {} as { l: Mitten; r: Mitten };
   const arms = {} as Record<Side, SceneNode>;
@@ -230,7 +239,7 @@ export function figure(o: {
     // A thumb in front of the body is outlined by itself, over what the hand holds; the far one is in the silhouette behind.
     // (Its palm takes the same ink, which in its silhouette is that of the silhouette.)
     const own = view === 'front' || side === 'r' ? { ink } : {};
-    mittens[side] = mitten({ id: ids.hand[side], size: build.hand, color: o.skin, pose: state.hands[side].mitten, side: rig.thumb[side], at: p.hands[side].at, rotation: p.hands[side].rotation, lit, ...own });
+    mittens[side] = mitten({ id: ids.hand[side], size: build.hand, wrist: meat.wrist(flesh), color: o.skin, pose: state.hands[side].mitten, side: rig.thumb[side], at: p.hands[side].at, rotation: p.hands[side].rotation, lit, ...own });
     arms[side] = region({ id: ids.arm[side], points: meat.arm(p.arms[side], flesh), fill: o.skin, lit, smooth: 1 });
     const length = view === 'front' ? build.shoe.length * 0.72 : build.shoe.length;
     legs[side] = [
@@ -276,7 +285,7 @@ export function figure(o: {
     ...(behind ? ([[behind.torso, p.torso.rotation], [behind.head, p.head]] as [string, number][]) : []),
     ...SIDES.flatMap((s) => [[ids.hand[s], p.hands[s].rotation], [ids.thumb[s], p.hands[s].rotation], [ids.shoe[s], p.shoes[s].rotation]] as [string, number][]),
   ]);
-  const plan: Plan = { state, until: -Infinity, flesh, changes: [], rotations, mittens, mittenFree: { l: -Infinity, r: -Infinity }, behind };
+  const plan: Plan = { state, until: -Infinity, flesh, changes: [], rotations, mittens, mittenFree: { l: -Infinity, r: -Infinity }, behind, lines: lineIds };
   const fig: Figure = {
     id: o.id,
     node,
@@ -291,7 +300,7 @@ export function figure(o: {
     get flesh() {
       return plan.flesh;
     },
-    parts: () => solve(rig, plan.state),
+    parts: () => solve(rig, plan.state, plan.flesh),
     hair,
   };
   plans.set(fig, plan);
@@ -302,7 +311,7 @@ export function figure(o: {
     rigid: SIDES.flatMap((s) => [ids.hand[s], ids.thumb[s], ids.shoe[s]]),
     swept: meat.swept(ids),
     joints: SIDES.flatMap((s) => [
-      { name: `shoulder-${s}`, a: { node: ids.arm[s], station: 0, across: 0.5 }, b: { node: ids.torso, local: rig.shoulder[s] } },
+      { name: `shoulder-${s}`, a: { node: ids.arm[s], station: 0, across: 0.5 }, b: { node: ids.chest, station: meat.shoulders.station, across: meat.shoulders.across[s] } },
       { name: `wrist-${s}`, a: { node: ids.arm[s], station: meat.stations - 1, across: 0.5 }, b: { node: ids.hand[s] } },
       { name: `hip-${s}`, a: { node: ids.leg[s], station: 0, across: 0.5 }, b: { node: ids.torso, local: rig.hip[s], turn: false } },
       { name: `ankle-${s}`, a: { node: ids.leg[s], station: meat.stations - 1, across: 0.5 }, b: { node: ids.shoe[s] } },
@@ -347,9 +356,9 @@ export function addMove(where: string, fig: Figure, move: Move): Key[] {
   const f1 = Math.max(f0 + 1, Math.ceil(move.to * FPS - 1e-6));
   const states: RigState[] = [];
   for (let f = f0; f <= f1; f++) states.push(move.state(Math.min(move.to, Math.max(move.from, f / FPS))));
-  const parts = states.map((s) => solve(rig, s));
   const fleshes = states.map((_, i) => (move.flesh ? move.flesh(Math.min(move.to, Math.max(move.from, (f0 + i) / FPS))) : plan.flesh));
-  const meat = figureFlesh(rig.build, rig, rig.view);
+  const parts = states.map((s, i) => solve(rig, s, fleshes[i]));
+  const meat = figureFlesh(rig.build, rig.view);
   const at = f0 / FPS;
   const dur = (f1 - f0) / FPS;
   const keys: Key[] = [];
@@ -404,6 +413,10 @@ export function addMove(where: string, fig: Figure, move: Move): Key[] {
     });
   }
   put(ids.chest, { points: (_q, i) => meat.torso(fleshes[i]!) });
+  if (plan.lines.length > 0 && move.flesh) {
+    const drawn = fleshes.map((f) => meat.lines(f));
+    plan.lines.forEach((id, k) => keys.push(drive(id, { at, dur, samples: { points: drawn.map((d) => d.paths[k]!.map((v) => [v[0], v[1]] as Vec2)), opacity: drawn.map((d) => d.opacity) } })));
+  }
   if (move.flesh) {
     plan.changes.push({ from: move.from, to: move.to, flesh: move.flesh });
     plan.flesh = move.flesh(move.to);
@@ -432,14 +445,14 @@ export function pose(fig: Figure, to: string | PoseSpec, opts: { at: number; dur
   const anticipation = num(where, 'anticipation', opts.anticipation ?? 0.05, 0, 0.5);
   const overshoot = num(where, 'overshoot', opts.overshoot ?? 0.08, 0, 0.5);
   const a = fig.state;
-  const b = poseState(fig.rig, poseSpec(where, fig.rig, to), a.place);
+  const b = poseState(fig.rig, poseSpec(where, fig.rig, to), a.place, fig.flesh);
   return addMove(where, fig, {
     name: 'pose',
     from,
     to: from + dur,
     state: (t) => {
       const u = poseProgress((t - from) / dur, anticipation, overshoot);
-      return between(fig.rig, a, b, u.body, u.feet);
+      return between(fig.rig, a, b, u.body, u.feet, fig.flesh);
     },
   });
 }

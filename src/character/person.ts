@@ -12,8 +12,8 @@ import { drive, type Key } from '../motion/intents.ts';
 import { hide, show } from '../motion/swap.ts';
 import { checkKeys, fail, group, num, region, stroke, vec } from '../scene/build.ts';
 import type { GroupNode, SceneNode } from '../scene/types.ts';
-import { humanArm, humanLegFront, humanLegSide, humanTorsoFront, humanTorsoSide, HUMAN_NECK } from './anatomy.ts';
-import { solve, SIDES, VIEWS, type Build, type Rig, type RigState, type Side, type View } from './body.ts';
+import { humanArm, humanArmSide, humanLegFront, humanLegSide, humanTorsoFront, humanTorsoSide, HUMAN_NECK } from './anatomy.ts';
+import { shoulderAt, solve, SIDES, VIEWS, type Build, type Rig, type RigState, type Side, type View } from './body.ts';
 import type { Face } from './face.ts';
 import { shoe } from './feet.ts';
 import { addMove, checkFlesh, fleshAt, moveWith, type Figure, type FigureIds, type Move, type PlantedKey } from './figure.ts';
@@ -25,7 +25,8 @@ import type { Ink } from './limb.ts';
 import { personHead, type PersonFace } from './person-head.ts';
 import { physique, type BodyType, type Jaw, type Physique } from './physique.ts';
 import { poseSpec, poseState, type PoseSpec } from './poses.ts';
-import { alongPath, chainPath, halfWidths, shares, spinePath, subPath, sweep, sweptPoint, type Flesh, type Path, type ProfileSpec } from './profile.ts';
+import { alongPath, chainPath, halfWidths, limbPath, shares, spinePath, subPath, sweep, sweptPoint, type Flesh, type Path, type ProfileSpec } from './profile.ts';
+import { BEND_ROUND } from './figure-flesh.ts';
 import { promise, type Joint, type SweptPart } from './stable.ts';
 
 /** What a person can wear over its torso, and over its hips and legs. */
@@ -126,6 +127,7 @@ const smooth = (u: number): number => {
   return x * x * (3 - 2 * x);
 };
 const plus = (h: Halves, d: number): Halves => ({ a: h.a.map((v) => v + d), b: h.b.map((v) => v + d) });
+const plusEach = (h: Halves, d: readonly number[]): Halves => ({ a: h.a.map((v, i) => v + d[i]!), b: h.b.map((v, i) => v + d[i]!) });
 const swapped = (h: Halves, yes: boolean): Halves => (yes ? { a: h.b, b: h.a } : h);
 const sameNums = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) < 1e-9);
 const flat = (pts: readonly Vec2[]): number[] => pts.flatMap((q) => [q[0], q[1]]);
@@ -385,12 +387,12 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
     : humanTorsoSide(ph.marks, ph.bust, Math.min(0.95, (1.25 * ph.neck.width) / ph.torso.depth));
   const elbow = ph.arm.upper / (ph.arm.upper + ph.arm.lower);
   const knee = ph.leg.upper / (ph.leg.upper + ph.leg.lower);
-  const armSpec = humanArm(elbow);
+  const armSpec = front ? humanArm(elbow) : humanArmSide(elbow);
   const legSpec = front ? humanLegFront(knee) : humanLegSide(knee);
   // A spine runs up: its first side is the left of the screen, the front of a torso that faces left. A limb runs
   // down: its first side is the right of the screen, the back of a leg that faces left.
   const torsoHalves = (fl: Flesh, us = usT): Halves => swapped(halfWidths(torsoSpec, W, fl, us), !front && facing === 1);
-  const armHalves = (fl: Flesh, us = usL): Halves => halfWidths(armSpec, ph.arm.width, fl, us);
+  const armHalves = (fl: Flesh, us = usL): Halves => swapped(halfWidths(armSpec, ph.arm.width, fl, us), !front && facing === 1);
   const legHalves = (fl: Flesh, us = usL): Halves => swapped(halfWidths(legSpec, ph.leg.width, fl, us), !front && facing === 1);
   const neckHalves = (fl: Flesh): Halves => halfWidths(HUMAN_NECK, ph.neck.width, fl, usN);
   const back = facing === 1 ? 0 : 1; // the across of the back of a torso seen from the side
@@ -400,7 +402,12 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
   const top = look.top.kind;
   const bottom = look.bottom.kind;
   const shirt = top === 'none' ? null : top === 'tank' ? { u0: 0.12, u1: Math.min(0.9, ph.marks.armpit + 0.03), off: 0.018 * hh } : top === 'tshirt' ? { u0: 0.12, u1: 0.975, off: 0.04 * hh } : { u0: 0.02, u1: 0.985, off: 0.07 * hh };
-  const sleeve = top === 'tshirt' ? { u1: 0.4, off: 0.045 * hh } : top === 'jacket' ? { u1: 0.93, off: 0.06 * hh } : null;
+  // A shirt hangs from the shoulders: it hugs them, and stands off the body below the armpits; so its shoulders lie
+  // under the sleeves.
+  const shirtOff = (us: readonly number[]): number[] => us.map((u) => shirt!.off * (1 - (top === 'tank' ? 0 : 0.7) * smooth((u - ph.marks.armpit + 0.08) / 0.1)));
+  // A sleeve hugs the deltoid at the top and stands off more toward its hem, where it flares a little.
+  const sleeve = top === 'tshirt' ? { u1: 0.31, top: 0.006 * hh, hem: 0.05 * hh, flare: 2 } : top === 'jacket' ? { u1: 0.93, top: 0.012 * hh, hem: 0.045 * hh, flare: 0.8 } : null;
+  const sleeveOff = (us: readonly number[]): number[] => us.map((u) => sleeve!.top + (sleeve!.hem - sleeve!.top) * Math.pow(u / sleeve!.u1, sleeve!.flare));
   const hipU = Math.min(0.9, ph.marks.waist + 0.035);
   const hipOff = (bottom === 'skirt' ? 0.03 : 0.05) * hh;
   const legCover = bottom === 'shorts' ? { u1: 0.42, off: 0.06 * hh } : bottom === 'trousers' ? { u1: 0.97, off: 0.055 * hh } : null;
@@ -446,7 +453,10 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
   // The anchors on the torso, from its outline at rest: the shoulders, the hip joints, the base of the neck.
   const rest = torsoAt([0, 0], ph.stoop, ph.flesh, 0);
   const station = (u: number): number => u * (nT - 1);
-  const sShoulder = station((ph.shoulderH - ph.crotchH) / S);
+  // From the side the arm hangs a little under the top of the shoulder, so its deltoid rounds into the trapezius;
+  // from the front a little over it, at the edge of the torso, so that the top of a sleeve meets the line of the
+  // shoulder and its seam runs down to the armpit, not across the chest.
+  const sShoulder = station((ph.shoulderH - ph.crotchH) / S + (front ? 0.025 : -0.04));
   const sHip = station(ph.marks.joint);
   const sNeck = station(1 - (0.1 * hh) / S);
   const widthAt = (s: number): number => {
@@ -454,7 +464,7 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
     const b = sweptPoint(rest.pts, nT, s, 1);
     return Math.hypot(b[0] - a[0], b[1] - a[1]);
   };
-  const inShoulder = Math.min(0.45, (0.5 * ph.arm.width) / widthAt(sShoulder));
+  const inShoulder = Math.min(0.45, (0.15 * ph.arm.width) / widthAt(sShoulder));
   const inHip = Math.min(0.45, (0.47 * ph.leg.width) / widthAt(sHip));
   const across = {
     shoulder: front ? { l: inShoulder, r: 1 - inShoulder } : { l: toFront(-0.08), r: toFront(0.02) },
@@ -482,6 +492,7 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
     facing,
     sign: front ? { l: -1, r: 1 } : { l: facing, r: facing },
     shoulder: restShoulder,
+    shoulderOf: (fl, side) => sweptPoint(torsoAt([0, 0], ph.stoop, fl, 0).pts, nT, sShoulder, across.shoulder[side]),
     hip: restHip,
     neck: neckTop(rest.top, ph.stoop),
     tall: -(ph.shoe.ankle + legLength) - hy,
@@ -490,11 +501,14 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
     thumb: front ? { l: -1, r: 1 } : { l: -facing as 1 | -1, r: -facing as 1 | -1 },
     toe: front ? { l: -1, r: 1 } : { l: facing, r: facing },
   };
-  const round = (h: Halves, i: number): number => 0.6 * (h.a[i]! + h.b[i]!);
   const cover = (path: Path, u0: number, u1: number, m: number, spec: ProfileSpec, width: number, h: (us: number[]) => Halves, corner: readonly [number, number]): Vec2[] => {
     const us = shares(m, u0, u1);
     const hw = h(us);
     return sweep(subPath(path, u0, u1, m), hw.a, hw.b, { start: spec.start, end: spec.end, corner }, width);
+  };
+  const wrist = (fl: Flesh): number => {
+    const h = armHalves(fl);
+    return h.a[nL - 1]! + h.b[nL - 1]!;
   };
   const lineOpacity = (fl: Flesh): number => smooth((fl.muscle - LINES_FROM) / (LINES_FULL - LINES_FROM));
   const lineLength = (fl: Flesh): number => 0.55 + 0.45 * Math.min(1, fl.muscle);
@@ -515,7 +529,7 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
     out.set(ids.head, { at: pivot, rotation: headTurn });
     out.set(ids.behind, { at: pivot, rotation: headTurn });
     // The clothes of the torso.
-    if (shirt && ids.shirt) out.set(ids.shirt, { points: cover(torso.path, shirt.u0, shirt.u1, mS, torsoSpec, W, (us) => plus(torsoHalves(fl, us), shirt.off), [0.025, top === 'tank' ? 0.03 : 0.02]) });
+    if (shirt && ids.shirt) out.set(ids.shirt, { points: cover(torso.path, shirt.u0, shirt.u1, mS, torsoSpec, W, (us) => plusEach(torsoHalves(fl, us), shirtOff(us)), [0.025, top === 'tank' ? 0.03 : 0.02]) });
     out.set(ids.hips!, { points: cover(torso.path, 0, hipU, mC, torsoSpec, W, (us) => plus(torsoHalves(fl, us), hipOff), [0.04, 0.015]) });
     if (ids.skirt) out.set(ids.skirt, { at: [st.hips[0], st.hips[1]], rotation: 0 });
     // A tank top's straps, from its top edge over the shoulders beside the neck.
@@ -560,12 +574,12 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
       const root = anchor(sShoulder, across.shoulder[side]);
       const r = reach(root, h.at, ph.arm.upper, ph.arm.lower, h.bend);
       const ah = armHalves(fl);
-      const path = chainPath([root, r.joint, r.end], round(ah, Math.floor(nL * elbow)), nL);
+      const path = limbPath([root, r.joint, r.end], ah.a, ah.b, BEND_ROUND, nL, Math.floor(nL * elbow));
       out.set(ids.arm[side], { points: sweep(path, ah.a, ah.b, armSpec, ph.arm.width) });
       const dir = Math.atan2(r.end[1] - r.joint[1], r.end[0] - r.joint[0]) / DEG;
       out.set(ids.hand[side], { at: r.end, rotation: dir + h.turn });
       out.set(ids.thumb[side], { at: r.end, rotation: dir + h.turn });
-      if (sleeve && ids.sleeve) out.set(ids.sleeve[side], { points: cover(path, 0, sleeve.u1, mC, armSpec, ph.arm.width, (us) => plus(armHalves(fl, us), sleeve.off), [0, 0.04]) });
+      if (sleeve && ids.sleeve) out.set(ids.sleeve[side], { points: cover(path, 0, sleeve.u1, mC, armSpec, ph.arm.width, (us) => plusEach(armHalves(fl, us), sleeveOff(us)), [0, 0.04]) });
       if (!far && armsBare && (front || side === 'r')) {
         // The inside of an arm that hangs from the front, its front from the side.
         const k = front ? (side === 'l' ? 1 : -1) : facing;
@@ -578,7 +592,7 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
       const root = anchor(sHip, across.hip[side]);
       const r = reach(root, ft.at, ph.leg.upper, ph.leg.lower, ft.bend);
       const lh = legHalves(fl);
-      const path = chainPath([root, r.joint, r.end], round(lh, Math.floor(nL * knee)), nL);
+      const path = limbPath([root, r.joint, r.end], lh.a, lh.b, BEND_ROUND, nL, Math.floor(nL * knee));
       out.set(ids.leg[side], { points: sweep(path, lh.a, lh.b, legSpec, ph.leg.width) });
       out.set(ids.shoe[side], { at: r.end, rotation: ft.toe });
       if (legCover && ids.legCover) out.set(ids.legCover[side], { points: cover(path, 0, legCover.u1, mC, legSpec, ph.leg.width, (us) => plus(legHalves(fl, us), legCover.off), [0, 0.03]) });
@@ -592,7 +606,7 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
   };
 
   // The nodes, at the start pose.
-  const state = poseState(rig, poseSpec(where, rig, startPose), [0, 0]);
+  const state = poseState(rig, poseSpec(where, rig, startPose), [0, 0], ph.flesh);
   const first = frame(state, ph.flesh, 0);
   const pts = (id: string): Vec2[] => first.get(id)!.points!;
   const lit = look.lit;
@@ -614,7 +628,7 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
   for (const side of SIDES) {
     const own = front || side === 'r' ? { ink } : {};
     const hp = first.get(ids.hand[side])!;
-    mittens[side] = mitten({ id: ids.hand[side], size: ph.hand, color: look.skin, pose: state.hands[side].mitten, side: rig.thumb[side], at: hp.at!, rotation: hp.rotation!, lit, ...own });
+    mittens[side] = mitten({ id: ids.hand[side], size: ph.hand, wrist: wrist(ph.flesh), color: look.skin, pose: state.hands[side].mitten, side: rig.thumb[side], at: hp.at!, rotation: hp.rotation!, lit, ...own });
   }
   const shoes = {} as Record<Side, SceneNode>;
   for (const side of SIDES) {
@@ -688,11 +702,11 @@ function makeBody(where: string, pid: string, ph: Physique, view: View, look: Lo
     ...SIDES.flatMap((s): SweptPart[] => [
       { node: ids.arm[s], stations: nL, widths: (fl) => widths(armHalves(fl)) },
       { node: ids.leg[s], stations: nL, widths: (fl) => widths(legHalves(fl)) },
-      ...(sleeve && ids.sleeve ? [{ node: ids.sleeve[s], stations: mC, widths: (fl: Flesh) => widths(plus(armHalves(fl, shares(mC, 0, sleeve.u1)), sleeve.off)) }] : []),
+      ...(sleeve && ids.sleeve ? [{ node: ids.sleeve[s], stations: mC, widths: (fl: Flesh) => widths(plusEach(armHalves(fl, shares(mC, 0, sleeve.u1)), sleeveOff(shares(mC, 0, sleeve.u1)))) }] : []),
       ...(legCover && ids.legCover ? [{ node: ids.legCover[s], stations: mC, widths: (fl: Flesh) => widths(plus(legHalves(fl, shares(mC, 0, legCover.u1)), legCover.off)) }] : []),
     ]),
     { node: ids.hips!, stations: mC, widths: (fl) => widths(plus(torsoHalves(fl, shares(mC, 0, hipU)), hipOff)) },
-    ...(shirt && ids.shirt ? [{ node: ids.shirt, stations: mS, widths: (fl: Flesh) => widths(plus(torsoHalves(fl, shares(mS, shirt.u0, shirt.u1)), shirt.off)) }] : []),
+    ...(shirt && ids.shirt ? [{ node: ids.shirt, stations: mS, widths: (fl: Flesh) => widths(plusEach(torsoHalves(fl, shares(mS, shirt.u0, shirt.u1)), shirtOff(shares(mS, shirt.u0, shirt.u1)))) }] : []),
   ];
   const joints: Joint[] = [
     { name: 'neck', a: { node: ids.neck, station: 0, across: 0.5 }, b: { node: ids.torso, station: sNeck, across: across.neck } },
@@ -726,7 +740,7 @@ export function viewTo(p: Person, view: View, opts: { at: number; pose?: string 
   if (to === plan.cur) fail(where, `the person "${p.id}" is already seen ${view} at ${at} s`);
   if (at < plan.until - 1e-9) fail(where, `the person "${p.id}" is still in its previous move until ${plan.until.toFixed(3)} s`);
   const from = plan.cur;
-  const st = poseState(to.rig, poseSpec(where, to.rig, opts.pose ?? 'stand'), from.state.place);
+  const st = poseState(to.rig, poseSpec(where, to.rig, opts.pose ?? 'stand'), from.state.place, plan.flesh);
   // The view it turns to takes its place and pose while still hidden, on the two frames before.
   const hold = Math.max(to.until, at - 2 / FPS);
   const keys = hold < at - 1e-9 ? plays(plan, to, { name: 'turn', from: hold, to: at, state: () => st }) : [];
@@ -810,7 +824,6 @@ export function idle(p: Person, o: IdleOptions): Key[] {
   // The drifts fade in and out at the ends of the idle, so it starts and ends in its state.
   const edge = (t: number): number => smooth((t - from) / 0.6) * smooth((to - t) / 0.6);
   const chestY = base.hips[1] - 0.72 * (p.physique.shoulderH - p.physique.hipH);
-  const shoulders = { l: rig.shoulder.l, r: rig.shoulder.r };
   const state = (t: number): RigState => {
     const e = edge(t);
     const w = Math.sin(2 * Math.PI * swayRate * (t - from) + swayPhase) * e * sway;
@@ -833,7 +846,7 @@ export function idle(p: Person, o: IdleOptions): Key[] {
       } else {
         // One hand up beside the head, waving.
         const s = g.side;
-        const sh = add(base.hips, shoulders[s]);
+        const sh = shoulderAt(rig, base.hips, base.lean, s, plan.flesh);
         const wag = Math.sin(2 * Math.PI * 1.8 * Math.max(0, t - g.at - 0.3));
         const target: Vec2 = front ? [sh[0] + rig.sign[s] * (0.32 + 0.1 * wag) * A, sh[1] - 0.82 * A] : [sh[0] + f * (0.3 + 0.1 * wag) * A, sh[1] - 0.84 * A];
         const h = base.hands[s];

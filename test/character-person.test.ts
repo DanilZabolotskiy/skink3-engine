@@ -30,6 +30,9 @@ import {
 } from '../src/index.ts';
 import { chainPath, halfWidths, NO_FLESH, sweep, sweptWidths, type ProfileSpec } from '../src/character/profile.ts';
 import { FIGURE_ARM, humanArm } from '../src/character/anatomy.ts';
+import { BUILD } from '../src/character/body.ts';
+import { figureFlesh } from '../src/character/figure-flesh.ts';
+import { regionFault } from '../src/shape/geometry.ts';
 import { FACE, HAIRS, palette, SKINS } from './fixtures/person-palette.ts';
 
 const LOOK = {
@@ -86,6 +89,25 @@ test('profile: half-widths follow the controls; a sweep is clockwise and as wide
   const w0 = sweptWidths(straight, n);
   const w1 = sweptWidths(bent, n);
   for (let i = 0; i < n; i++) assert.ok(Math.abs(w0[i]! - w1[i]!) < 1e-6, `station ${i}: ${w0[i]} against ${w1[i]}`);
+});
+
+test('muscle: the shoulders move out with it, and a bent arm of any build keeps an outline that never folds', () => {
+  for (const view of ['front', 'right', 'left'] as const) {
+    const meat = figureFlesh(BUILD, view);
+    const x = (muscle: number): number => meat.shoulder({ muscle, fat: 0 }, 'r')[0] - meat.shoulder({ muscle, fat: 0 }, 'l')[0];
+    if (view === 'front') assert.ok(x(1) > x(0) + 0.1 * BUILD.torso.w, 'from the front the shoulders broaden by a tenth of the torso and more');
+    for (const muscle of [0, 0.5, 1]) {
+      for (let deg = 0; deg <= 110; deg += 10) {
+        for (const turn of [1, -1]) {
+          const a = (deg * turn * Math.PI) / 180;
+          const elbow: Vec2 = [0, BUILD.arm.upper];
+          const hand: Vec2 = [elbow[0] + Math.sin(a) * BUILD.arm.lower, elbow[1] + Math.cos(a) * BUILD.arm.lower];
+          const fault = regionFault(meat.arm([[0, 0], elbow, hand], { muscle, fat: 0.3 }), 1);
+          assert.equal(fault, null, `${view}, muscle ${muscle}, an elbow bent ${deg * turn} degrees`);
+        }
+      }
+    }
+  }
 });
 
 test('person: every body type from the front and from either side; clothes, hair and a beard', () => {
@@ -179,6 +201,7 @@ test('crowd: seeded, so the same seed gives the same people and another seed oth
   assert.notDeepEqual(JSON.stringify(a.node), JSON.stringify(c.node));
   assert.ok(a.people.slice(0, 6).every((p) => !p.far) && a.people.slice(6).every((p) => p.far), 'the row behind is far');
   assert.ok(new Set(a.people.map((p) => p.type)).size >= 3, 'a mix of bodies');
+  assert.equal(new Set(a.people.map((p) => JSON.stringify([p.state.hips, p.state.lean, p.state.head]))).size, 12, 'each stands at ease its own way');
   assert.throws(() => crowd({ id: 'c', count: 0, width: 100, skins: SKINS, clothes: ['mid.jade'], hairs: HAIRS, face: FACE }), SceneError);
   assert.throws(() => crowd({ id: 'c', count: 3, width: 100, skins: [], clothes: ['mid.jade'], hairs: HAIRS, face: FACE }), SceneError);
 });

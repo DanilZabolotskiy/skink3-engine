@@ -98,10 +98,10 @@ const rot = (a: Vec2, rad: number): Vec2 => [a[0] * Math.cos(rad) - a[1] * Math.
 
 /**
  * The curve of a limb through its root, its joint and its end: straight along each bone and, about the joint, an arc
- * of radius at least `round` (less only where the bones are too short for it), so the bend is blended, never a
- * hinge. With two points it is the straight line between them. Sampled at `n` stations evenly by length.
+ * of radius at least `round` (less only where it would take more than `most` of a bone), so the bend is blended,
+ * never a hinge. With two points it is the straight line between them. Sampled at `n` stations evenly by length.
  */
-export function chainPath(points: readonly Vec2[], round: number, n: number): Path {
+export function chainPath(points: readonly Vec2[], round: number, n: number, most = 0.45): Path {
   const a = points[0]!;
   const z = points[points.length - 1]!;
   const b = points.length === 3 ? points[1]! : null;
@@ -126,7 +126,7 @@ export function chainPath(points: readonly Vec2[], round: number, n: number): Pa
     } else straight(a, z);
   } else {
     const half = Math.tan(theta / 2);
-    const t = Math.min(round * half, 0.45 * l1, 0.45 * l2);
+    const t = Math.min(round * half, most * l1, most * l2);
     const r = t / half;
     const p1: Vec2 = [b[0] - d1[0] * t, b[1] - d1[1] * t];
     const p2: Vec2 = [b[0] + d2[0] * t, b[1] + d2[1] * t];
@@ -159,6 +159,32 @@ export function chainPath(points: readonly Vec2[], round: number, n: number): Pa
     tg.push(d);
   }
   return { c, t: tg, length: total };
+}
+
+/** How many times its widest half-width near the joint the radius of a bend is, at least, on its inside. */
+export const BEND_INSIDE = 1.5;
+
+/** How much of each bone the curve of a sharp bend may take, to keep that radius. */
+export const BEND_MOST = 0.6;
+
+/**
+ * The curve of a limb swept with half-widths `a` and `b`: as chainPath, with the radius of its bend `share` of the
+ * limb's width at the joint, and at least BEND_INSIDE times the widest half-width on the inside of the bend near the
+ * joint, so that the inside keeps its points apart and its outline never folds over itself.
+ */
+export function limbPath(points: readonly Vec2[], a: readonly number[], b: readonly number[], share: number, n: number, joint = Math.floor(n / 2)): Path {
+  let round = share * (a[joint]! + b[joint]!);
+  if (points.length === 3) {
+    const [p, q, r] = points as [Vec2, Vec2, Vec2];
+    const cross = (q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]);
+    // The first side lies on the inside of a bend that turns against the normal.
+    const inside = cross < 0 ? a : b;
+    const near = Math.max(1, Math.round(n / 6));
+    let most = 0;
+    for (let i = Math.max(0, joint - near); i <= Math.min(n - 1, joint + near); i++) most = Math.max(most, inside[i]!);
+    round = Math.max(round, BEND_INSIDE * most);
+  }
+  return chainPath(points, round, n, BEND_MOST);
 }
 
 /**

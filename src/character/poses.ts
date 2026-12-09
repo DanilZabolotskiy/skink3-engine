@@ -8,6 +8,7 @@ import type { Vec2 } from '../core/math.ts';
 import { ANTICIPATION_SHARE } from '../motion/curves.ts';
 import { fail } from '../scene/build.ts';
 import { hipAt, shoulderAt, type FootState, type HandState, type Rig, type RigState, type Side } from './body.ts';
+import type { Flesh } from './profile.ts';
 import { MITTEN_POSES, type MittenPose } from './hands.ts';
 import type { Bend } from './ik.ts';
 
@@ -56,10 +57,29 @@ const POSE_KEYS = ['hips', 'lean', 'head', 'arms', 'legs', 'armL', 'armR', 'legL
 /** How far the pelvis sits below where straight legs would hold it in a stand, in leg lengths: the knees a little soft. */
 export const STAND_DROP = { side: 0.012, front: 0.006 } as const;
 
-/** The standing pose, for a side view and for the front view. */
-const STAND = {
-  side: { hips: [0, STAND_DROP.side] as Vec2, lean: 0, head: 0, arm: { hand: [0.05, 0.97] as Vec2, bend: 1 as Bend, turn: 0, mitten: 'flat' as MittenPose }, leg: { foot: [0, 0] as Vec2, bend: -1 as Bend, toe: 0 } },
-  front: { hips: [0, STAND_DROP.front] as Vec2, arm: { hand: [0.1, 0.97] as Vec2, bend: -1 as Bend, turn: 0, mitten: 'flat' as MittenPose }, leg: { foot: [0.03, 0] as Vec2, bend: -1 as Bend, toe: 0 } },
+/** How far out a standing figure's hands hang from the front for each unit of its muscle, in arm lengths: the lats and the arms' own bulk hold them off its sides. */
+export const STAND_SPREAD = 0.08;
+
+/**
+ * The standing pose, for a side view and for the front view: at ease, never at attention. The weight on one leg, the
+ * pelvis over it and the other leg loose; the torso tilted a little against it and the head against the torso; the
+ * elbows a little bent, the hands hanging relaxed a little off the hips, one nearer than the other.
+ */
+const STAND: Record<'side' | 'front', { hips: Vec2; lean: number; head: number; arm: Record<Side, Required<ArmPose>>; leg: Record<Side, Required<LegPose>> }> = {
+  side: {
+    hips: [-0.015, STAND_DROP.side],
+    lean: 1.5,
+    head: 3,
+    arm: { l: { hand: [0.03, 0.95], bend: 1, turn: 6, mitten: 'relaxed' }, r: { hand: [0.1, 0.935], bend: 1, turn: 10, mitten: 'relaxed' } },
+    leg: { l: { foot: [-0.03, 0], bend: -1, toe: 0 }, r: { foot: [0.12, 0], bend: -1, toe: 0 } },
+  },
+  front: {
+    hips: [0.03, STAND_DROP.front],
+    lean: 2,
+    head: -5,
+    arm: { l: { hand: [0.07, 0.962], bend: -1, turn: -4, mitten: 'relaxed' }, r: { hand: [0.04, 0.97], bend: -1, turn: -4, mitten: 'relaxed' } },
+    leg: { l: { foot: [0.1, 0], bend: -1, toe: 0 }, r: { foot: [0, 0], bend: -1, toe: 0 } },
+  },
 };
 
 /** The named poses: each as seen from the side (facing right), and from the front where that differs. */
@@ -76,7 +96,7 @@ export const POSES: Readonly<Record<string, { readonly side: PoseSpec; readonly 
   punch: {
     side: {
       lean: 9, hips: [0.06, 0.08],
-      armR: { hand: [1.05, -0.02], mitten: 'fist', turn: 0 }, armL: { hand: [0.12, 0.42], mitten: 'fist', turn: -70 },
+      armR: { hand: [1.05, -0.02], mitten: 'fist', turn: 0 }, armL: { hand: [0.24, 0.52], mitten: 'fist', turn: -70 },
       legR: { foot: [0.34, 0] }, legL: { foot: [-0.3, 0], toe: 0 },
     },
   },
@@ -142,10 +162,10 @@ export function poseSpec(where: string, rig: Rig, pose: string | PoseSpec): Pose
   return pose;
 }
 
-/** The state a pose puts a figure in, standing where `place` says. */
-export function poseState(rig: Rig, spec: PoseSpec, place: Vec2): RigState {
+/** The state a pose puts a figure in, standing where `place` says, its shoulders where its flesh puts them (left out: its build's). */
+export function poseState(rig: Rig, spec: PoseSpec, place: Vec2, flesh?: Flesh): RigState {
   const front = rig.view === 'front';
-  const stand = front ? { ...STAND.side, ...STAND.front } : STAND.side;
+  const stand = front ? STAND.front : STAND.side;
   const f = rig.facing;
   const L = rig.legLength;
   const A = rig.armLength;
@@ -153,14 +173,17 @@ export function poseState(rig: Rig, spec: PoseSpec, place: Vec2): RigState {
   const hips: Vec2 = [hipsSpec[0] * L * f, rig.tall + hipsSpec[1] * L];
   const lean = (spec.lean ?? stand.lean) * f;
   const head = (spec.head ?? stand.head) * f;
+  const muscle = (flesh ?? rig.build).muscle;
   const hand = (side: Side): HandState => {
-    const a = { ...stand.arm, ...spec.arms, ...(side === 'l' ? spec.armL : spec.armR) };
+    const own = side === 'l' ? spec.armL : spec.armR;
+    const a = { ...stand.arm[side], ...spec.arms, ...own };
     const s = rig.sign[side];
-    const sh = shoulderAt(rig, hips, lean, side);
-    return { at: [sh[0] + a.hand[0] * A * s, sh[1] + a.hand[1] * A], bend: (a.bend * s) as Bend, turn: a.turn * s, mitten: a.mitten };
+    const sh = shoulderAt(rig, hips, lean, side, flesh);
+    const spread = front && spec.arms?.hand === undefined && own?.hand === undefined ? STAND_SPREAD * muscle : 0;
+    return { at: [sh[0] + (a.hand[0] + spread) * A * s, sh[1] + a.hand[1] * A], bend: (a.bend * s) as Bend, turn: a.turn * s, mitten: a.mitten };
   };
   const foot = (side: Side): FootState => {
-    const l = { ...stand.leg, ...spec.legs, ...(side === 'l' ? spec.legL : spec.legR) };
+    const l = { ...stand.leg[side], ...spec.legs, ...(side === 'l' ? spec.legL : spec.legR) };
     const s = rig.sign[side];
     const socket = hipAt(rig, hips, side);
     return { at: [socket[0] + l.foot[0] * L * s, -rig.build.shoe.ankle - l.foot[1] * L], bend: (l.bend * s) as Bend, toe: l.toe * s };
@@ -184,7 +207,7 @@ const towards = (from: number, to: number): number => {
  * hands swing round their shoulders along u, on arcs; the feet step along `feet`
  * (eased, never past their ends), lifted as they go.
  */
-export function between(rig: Rig, a: RigState, b: RigState, u: number, feet: number): RigState {
+export function between(rig: Rig, a: RigState, b: RigState, u: number, feet: number, flesh?: Flesh): RigState {
   const lean = lerp(a.lean, b.lean, u);
   const { upper: U, lower: F } = rig.build.arm;
   const ft = (side: Side): FootState => foot(a.feet[side], b.feet[side], feet);
@@ -193,9 +216,9 @@ export function between(rig: Rig, a: RigState, b: RigState, u: number, feet: num
   const hand = (side: Side): HandState => {
     const ha = a.hands[side];
     const hb = b.hands[side];
-    const sa = shoulderAt(rig, a.hips, a.lean, side);
-    const sb = shoulderAt(rig, b.hips, b.lean, side);
-    const s = shoulderAt(rig, hips, lean, side);
+    const sa = shoulderAt(rig, a.hips, a.lean, side, flesh);
+    const sb = shoulderAt(rig, b.hips, b.lean, side, flesh);
+    const s = shoulderAt(rig, hips, lean, side, flesh);
     const ra = [ha.at[0] - sa[0], ha.at[1] - sa[1]] as const;
     const rb = [hb.at[0] - sb[0], hb.at[1] - sb[1]] as const;
     const angA = Math.atan2(ra[1], ra[0]);

@@ -123,7 +123,7 @@ test('mitten: every pose has the same number of points, so that one changes into
     const o = mittenOutline(p, 60, 1);
     return [o.palm.length, o.thumb.length];
   });
-  assert.ok(counts.every((c) => c[0] === counts[0]![0] && c[1] === 2), 'one count of points for every pose');
+  assert.ok(counts.every((c) => c[0] === counts[0]![0] && c[1] === counts[0]![1]), 'one count of points for every pose');
   // A left mitten is a right one mirrored across its length.
   const r = mittenOutline('grip', 60, 1);
   const l = mittenOutline('grip', 60, -1);
@@ -135,6 +135,13 @@ test('mitten: every pose has the same number of points, so that one changes into
   const turned = m.to('fist', { at: 1, dur: 0.2 });
   assert.deepEqual(turned.map((k) => k.kind), ['reshape', 'reshape'], 'or turns into the next over a duration');
   assert.ok(mittenHold('grip', 60) > 0 && mittenHold('grip', 60) < 60, 'it holds things in the middle of its palm');
+  assert.deepEqual(m.palm.shape.kind === 'polygon' ? m.palm.shape.points.length : 0, mittenOutline('relaxed', 60, 1).palm.length, 'a mitten given no pose hangs relaxed');
+  // A hand as wide at the wrist as the forearm it ends.
+  const wide = mittenOutline('relaxed', 60, 1, 40);
+  const narrow = mittenOutline('relaxed', 60, 1, 20);
+  const spread = (pts: Vec2[]): number => Math.max(...pts.map((q) => q[1])) - Math.min(...pts.map((q) => q[1]));
+  assert.ok(spread(wide.palm) > 1.5 * spread(narrow.palm), 'a wider wrist makes a wider hand');
+  assert.throws(() => mitten({ id: 'hand', size: 60, color: 'light.cream', wrist: 2 }), SceneError);
   assert.throws(() => mitten({ id: 'hand', size: 60, color: 'light.cream', pose: 'claw' as never }), SceneError);
   assert.throws(() => m.to('claw' as never, { at: 2 }), SceneError);
 });

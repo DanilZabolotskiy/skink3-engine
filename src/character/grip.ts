@@ -87,7 +87,7 @@ export function grip(
     const h0 = s0.hands[side];
     const turn = turnOpt === undefined ? h0.turn : turnOpt * rig.sign[side];
     const bend = opts.bend === undefined ? h0.bend : ((opts.bend * rig.sign[side]) as Bend);
-    const sh = shoulderAt(rig, s0.hips, s0.lean, side);
+    const sh = shoulderAt(rig, s0.hips, s0.lean, side, fig.flesh);
     const a0 = Math.atan2(h0.at[1] - sh[1], h0.at[0] - sh[0]);
     const l0 = Math.hypot(h0.at[0] - sh[0], h0.at[1] - sh[1]);
     const { upper, lower } = rig.build.arm;

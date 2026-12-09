@@ -13,6 +13,7 @@ import type { Ink } from './limb.ts';
 import type { PersonFace } from './person-head.ts';
 import { BOTTOMS, idle, person, TOPS, type Bottom, type Person, type Top } from './person.ts';
 import { BODY_TYPES, type BodyType } from './physique.ts';
+import type { ArmPose, PoseSpec } from './poses.ts';
 
 export interface CrowdOptions {
   id: string;
@@ -68,6 +69,45 @@ function rng(seed: number): () => number {
 
 const TOP_KINDS: readonly Top[] = ['tshirt', 'tshirt', 'tank', 'jacket'];
 
+/**
+ * A person's own way of standing at ease, from a random source: the leg it stands on, how far its pelvis shifts over
+ * it and how far the other foot rests out, the tilt of its torso and its head, where its hands hang; now and then a
+ * hand on the hip.
+ */
+function restPose(next: () => number, view: View): PoseSpec {
+  const side = next() < 0.5 ? 1 : -1;
+  const between = (a: number, b: number): number => a + (b - a) * next();
+  const head = between(-7, 7);
+  if (view === 'front') {
+    const shift = between(0.012, 0.04);
+    const free = between(0.05, 0.13);
+    const stand = between(-0.01, 0.02);
+    const akimbo = next() < 0.14 ? (next() < 0.5 ? 'l' : 'r') : null;
+    const arm = (s: 'l' | 'r'): ArmPose => (s === akimbo ? { hand: [0, 0.6], mitten: 'fist', bend: -1, turn: 30 } : { hand: [between(0.02, 0.12), between(0.95, 0.975)] });
+    const arms = { armL: arm('l'), armR: arm('r') };
+    const hips: Vec2 = [shift * side, 0.006];
+    // The weight on the right leg for side 1, the left one for -1.
+    return {
+      hips,
+      lean: between(0.8, 2.6) * side,
+      head,
+      ...arms,
+      legL: { foot: [side === 1 ? free : stand, 0] },
+      legR: { foot: [side === 1 ? stand : free, 0] },
+    };
+  }
+  const forward = between(0.05, 0.15);
+  return {
+    hips: [between(-0.025, 0.005), 0.012],
+    lean: between(-0.5, 2.5),
+    head: between(-2, 7),
+    armL: { hand: [between(0, 0.06), between(0.94, 0.965)] },
+    armR: { hand: [between(0.04, 0.14), between(0.925, 0.96)] },
+    legL: { foot: [side === 1 ? between(-0.05, 0) : forward, 0] },
+    legR: { foot: [side === 1 ? forward : between(-0.05, 0), 0] },
+  };
+}
+
 /** A crowd of seeded people, in rows. */
 export function crowd(o: CrowdOptions): Crowd {
   const where = `crowd("${o?.id}")`;
@@ -90,6 +130,8 @@ export function crowd(o: CrowdOptions): Crowd {
   const shoes = o.shoes ?? o.clothes;
   const farFrom = o.far === true ? 0 : o.far === false ? Infinity : num(where, 'far', o.far ?? 1, 0, 12);
   const next = rng(seed);
+  // The poses from a source of their own, so that the people look as they would without them.
+  const nextPose = rng(seed * 7919 + 13);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length) % list.length]!;
   const perRow = Math.ceil(count / rows);
   const people: Person[] = [];
@@ -128,6 +170,7 @@ export function crowd(o: CrowdOptions): Crowd {
         ...(o.ink === undefined ? {} : { ink: o.ink }),
         ...(o.lit === undefined ? {} : { lit: o.lit }),
         far: r >= farFrom,
+        pose: restPose(nextPose, view),
       });
       people.push(p);
       nodes.push(p.node);

@@ -24,6 +24,7 @@ layer({ id: 'stage', depth: 0, nodes: [hero.node] });
 | `hair` | none | a head of hair, over the face and behind the body: `{ style, color, volume?, parting?, spring?, breeze?, seed? }` (see Hair) |
 | `held` | none | what it holds, drawn over its palms and under its thumbs, in the space of its body |
 | `build` | `BUILD` | the sizes of its parts, any of them: `head` 86 (radius), `torso` `{ w: 150, h: 180, radius: 56 }`, `arm` `{ upper: 100, lower: 92, width: 32 }`, `leg` `{ upper: 104, lower: 100, width: 38 }`, `hand` 58, `shoe` `{ length: 84, height: 36, ankle: 24 }`; and its flesh, `muscle` 0 and `fat` 0 (0 to 1.5, see Muscle and fat). About 550 units tall |
+| `line` | none | the colour of the lines of muscle on its chest (the pecs, the abs); none without it |
 | `lit` | `true` | the light of its shapes |
 
 - **The space of the body** (`held`, `grip`'s points): its origin is on the ground under the pelvis of the figure as it stood when it was made, x and y as on screen. A `walk` moves the body, and what it holds goes with it.
@@ -35,7 +36,8 @@ layer({ id: 'stage', depth: 0, nodes: [hero.node] });
 `hero.ids` names them: `figure`, `body` (`hero-body`, what a walk moves), the silhouettes `far`, `trunk` and `near`, `torso` (`hero-torso`, its pivot at the pelvis), `chest` (the shape of the torso), `head` (`hero-head`, a group at the centre of the head that a face mounts on), and per side `arm`, `hand`, `thumb`, `leg`, `shoe`: `hero-arm-l`, `hero-hand-r`, `hero-hand-r-thumb`, `hero-leg-l`, `hero-shoe-r`.
 
 - **`l` and `r`**: from the front, `l` is the limb on the left of the screen. From the side, `r` is the near limb and `l` the far one, whichever way the figure faces.
-- **A limb is one smooth outline** swept along a curve through its root, its joint and its end (shoulder, elbow, wrist; hip, knee, ankle), its width at each point along it fixed by a profile of its flesh: a bent elbow has no seam, and nothing swims as it moves. Its joint is worked out by two-bone inverse kinematics from where its end reaches for. The torso is swept the same way along its spine.
+- **A limb is one smooth outline** swept along a curve through its root, its joint and its end (shoulder, elbow, wrist; hip, knee, ankle), its width at each point along it fixed by a profile of its flesh: a bent elbow has no seam, and nothing swims as it moves. Its joint is worked out by two-bone inverse kinematics from where its end reaches for. The curve of a bend is at least one and a half times as wide as the limb is thick on its inside, and takes up to 60 % of each bone for it, so the inside of a bend never folds over itself; a fold sharper than about 125 degrees on a very muscular arm still cannot be drawn as one outline, and is refused. The torso is swept the same way along its spine.
+- **The shoulders sit on the torso's outline,** at a fixed share of the way across it, so the arms move out as muscle broadens the torso and in as it thins.
 - **A move drives only the parts it changes.** A channel of a part that a move drives takes no key of the scene's (the engine refuses a channel both driven and keyed): turn the head with a pose's `head`, or give the face a group of its own and turn that.
 
 ## Poses
@@ -53,7 +55,7 @@ pose(hero, { hips: [0, 0.1], lean: 8, armR: { hand: [0.9, -0.3], mitten: 'open',
 | `arms`, `armL`, `armR` | both arms, or one over both: `hand` `[forward, down]` in arm lengths from the shoulder (`[0, 1]` hangs straight down), `bend` (1 or -1: which side the elbow bends to), `turn` (degrees the mitten turns from the forearm), `mitten` (its pose) |
 | `legs`, `legL`, `legR` | `foot` `[forward, up]` in leg lengths, from under the hip; `bend`, the side of the knee; `toe`, degrees the shoe turns, its toe down |
 
-What a pose leaves out is the standing pose's. A hand or a foot out of reach is reached for: the limb lies straight toward it.
+What a pose leaves out is the standing pose's: at ease, never at attention. The weight is on one leg, the pelvis over it and the other foot loose; the torso tilts a little against it and the head against the torso; the elbows are a little bent and the hands hang relaxed a little off the hips. From the front a muscular body's hands hang further out (`STAND_SPREAD`, 0.08 arm lengths for each unit of muscle). A hand or a foot out of reach is reached for: the limb lies straight toward it.
 
 `POSES` holds the named ones, each from the side and, where it differs, from the front: `stand`, `reach` (a hand up), `overhead` (both hands up, as for a bar), `punch`, `point`, `sit`, `carry` (both hands in front, as for a load).
 
@@ -89,7 +91,7 @@ The figure is made of these; a scene may use them by themselves.
 
 - **`reach(root, target, upper, lower, bend?)`**: two-bone inverse kinematics by the law of cosines. It returns the `joint`, the `end` (the target itself, or the nearest point the limb reaches) and `clamped`. `bend` 1 puts the joint clockwise of the line from root to target as seen on screen (for a line straight down, to the left); -1 the other side.
 - **`limb({ id, points, width, color, ink?, smooth? })`**: a stroke through the joints, with round ends and `ink` as any stroke takes it. Drive or reshape its points.
-- **`mitten({ id, size, color, ink?, pose?, side?, at?, rotation?, lit? })`**: a palm (the region `id`) and a thumb (the stroke `id-thumb`) at one place, `size` long from the wrist along +x: list the palm, what it holds, then the thumb, and move both alike. `MITTEN_POSES`: `open`, `fist`, `grip`, `point`, `flat`, all outlines of the same points. `m.to(pose, { at })` returns the `swap` keys that change it on a frame; with `dur` (at least 0.1 s), `reshape` keys that turn it over that time. `side` -1 mirrors it (the thumb on the other side).
+- **`mitten({ id, size, color, ink?, pose?, side?, at?, rotation?, lit? })`**: a palm (the region `id`) and a thumb (the stroke `id-thumb`) at one place, `size` long from the wrist along +x: list the palm, what it holds, then the thumb, and move both alike. `MITTEN_POSES`: `relaxed` (the default: a little cupped, the thumb apart), `open` (an open palm), `fist` (the thumb across it), `grip`, `point` (a mitten that narrows to a point), `flat`, all outlines of the same points. `wrist` (`0.56 × size`, 0.2 to 1.2 of it) is how wide its cuff is, so that a hand fits its forearm: a figure and a person give the width of the arm at the wrist. `m.to(pose, { at })` returns the `swap` keys that change it on a frame; with `dur` (at least 0.1 s), `reshape` keys that turn it over that time. `side` -1 mirrors it (the thumb on the other side).
 - **`shoe({ id, length, height, ankle, color, ink?, toe?, at?, rotation?, lit? })`**: a region whose place is the ankle, its sole `ankle` units below it, flat, its toe toward +x (`toe` 1) or -x.
 
 ## The head
@@ -236,7 +238,7 @@ A person is a drawn human, as the secondary people of a scene: runners, judges, 
 | `far` | `false` | seen far away: fewer points, dots for eyes, no nose, no lines in the ears or of muscle |
 
 - **Its head** is an oval with the jaw of its type, a nose and ears, the face on it and the hair over it. From the side the face is drawn toward the front, with the near eye and brow; the far ones are left out.
-- **Its body** is drawn as a figure's: each limb and the torso one swept outline, the mittens, the shoes and the head rigid. Clothes are swept with the part they cover, so a sleeve, a trouser leg or the hem of a jacket bends and moves with it, never apart. Lines of muscle fade in from a muscle of about 0.4.
+- **Its body** is drawn as a figure's: each limb and the torso one swept outline, the mittens, the shoes and the head rigid. Clothes are swept with the part they cover, so a sleeve, a trouser leg or the hem of a jacket bends and moves with it, never apart. A shirt hugs the shoulders, and a sleeve follows the round of the deltoid close over it and flares a little toward its hem on the upper arm. Lines of muscle fade in from a muscle of about 0.4.
 - **It breathes**: its spine lengthens by `BREATH` (a share of its height) and back, slowly, in every move.
 - **`viewTo(p, view, { at, pose? })`** turns it to another of its `views` at once, as an animator swaps a drawing: one body is hidden and the other shown on that frame, standing where it stood, in `pose` (`'stand'`). A walk is for a side view, as on a figure.
 - **`idle(p, { from, to, seed?, claps?, waves?, sway?, blink? })`** makes it wait: it breathes, shifts its weight from foot to foot (`sway`, 0.5), tilts its head now and then, and blinks (toon eyes; `blink`, `true`). `claps` and `waves` are how many of each it makes in the span, on average (0). It is a move like any other: the next starts after `to`.
@@ -252,7 +254,7 @@ layer({ id: 'stands', depth: 0, nodes: [fans.node] });
 const waiting = fans.idle({ from: 0, to: 4, claps: 0.3, waves: 0.1 });
 ```
 
-`crowd` stands `count` people (1 to 200) in `rows` (1) across `width`, the front row with its feet on `at`; each row behind stands `rowGap` higher (a fifth of the front row's height) and `shrink` times smaller (0.9). The `seed` (1) draws each person's type (from `types`, all of them by default), height, muscle and fat, skin, clothes, shoes, hair and beard from the lists given; the last of `hairs` is the old people's. The same seed gives the same crowd. The rows from `far` back (1: all but the front row; `true` all, `false` none) are drawn far, with less detail. `view` ('front'), `ink`, `lit` and `face` are every person's.
+`crowd` stands `count` people (1 to 200) in `rows` (1) across `width`, the front row with its feet on `at`; each row behind stands `rowGap` higher (a fifth of the front row's height) and `shrink` times smaller (0.9). The `seed` (1) draws each person's type (from `types`, all of them by default), height, muscle and fat, skin, clothes, shoes, hair and beard from the lists given, and its way of standing at ease: the leg it stands on, the tilt of its torso and its head, where its hands hang, now and then a fist on the hip; the last of `hairs` is the old people's. The same seed gives the same crowd. The rows from `far` back (1: all but the front row; `true` all, `false` none) are drawn far, with less detail. `view` ('front'), `ink`, `lit` and `face` are every person's.
 
 `fans.people` are the persons, front row first, with ids `fans-1`, `fans-2`, ...: move any of them as any person. `fans.idle({ from, to, claps?, waves?, sway? })` makes everyone wait, each on its own seed, so no two breathe, sway or blink together.
 
@@ -265,7 +267,9 @@ const grow = buildTo(hero, { at: 1, dur: 2, to: { muscle: 1 } });
 
 The flesh of a figure or a person, `muscle` and `fat` (0 to 1.5), sets the profile of each limb and of the torso: muscle swells the shoulders, the upper arms, the forearms, the chest and the calves and narrows the waist; fat rounds the middle, the upper arms and the thighs. The profile keeps its shape: what changes is how wide it is at each point.
 
-`buildTo(fig, { at, dur?, to: { muscle?, fat? } })` changes it from `at` over `dur` (1 s), eased in and out, while the figure holds its pose. It is a move: the widths change only inside its span, and are still outside it.
+At a muscle of 1 the body reads as muscular at a glance, a V from broad shoulders to a narrow waist: the torso widens over the chest and rises in a slope from the neck to the shoulders (the trapezius), the arm roots move out with it and each shoulder is capped by a round deltoid, the biceps and the forearm bulge from the side as well as from the front, and the chest juts forward from the side. Lines of muscle (`line`: the lower edges of the pecs, a line down the abdomen and two pairs across it; from the side the edge of the pec) fade in from a muscle of 0.4 and are fully drawn at 0.72.
+
+`buildTo(fig, { at, dur?, to: { muscle?, fat? } })` changes it from `at` over `dur` (1 s), eased in and out, while the figure holds its pose. It is a move: the widths change only inside its span, and are still outside it. As the shoulders move out, the hands go with them, so the arms keep their pose.
 
 ## The rig check
 

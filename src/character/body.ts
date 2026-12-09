@@ -5,8 +5,10 @@
 // parts. Everything here is a pure function of numbers.
 
 import { DEG, type Vec2 } from '../core/math.ts';
+import { figureFlesh } from './figure-flesh.ts';
 import { reach, type Bend } from './ik.ts';
 import type { MittenPose } from './hands.ts';
+import type { Flesh } from './profile.ts';
 
 /** The sizes of the parts of a figure, in its units. */
 export interface Build {
@@ -90,8 +92,10 @@ export interface Rig {
   readonly facing: 1 | -1;
   /** Per limb, the sign of the x its poses are written in: outward in the front view, forward in a side view. */
   readonly sign: { readonly l: 1 | -1; readonly r: 1 | -1 };
-  /** The shoulders in the space of the torso (origin at the pelvis). */
+  /** The shoulders in the space of the torso (origin at the pelvis), with the muscle and fat of its build. */
   readonly shoulder: { readonly l: Vec2; readonly r: Vec2 };
+  /** A shoulder with other muscle and fat: points of the torso's outline, which move out as it grows. */
+  readonly shoulderOf?: (flesh: Flesh, side: Side) => Vec2;
   /** The hip sockets from the pelvis, in body space. */
   readonly hip: { readonly l: Vec2; readonly r: Vec2 };
   /** The centre of the head in the space of the torso. */
@@ -112,13 +116,14 @@ export function makeRig(build: Build, view: View): Rig {
   const { w, h } = build.torso;
   const facing: 1 | -1 = view === 'left' ? -1 : 1;
   const front = view === 'front';
-  const sy = -h + 0.18 * h;
   const hy = -0.4 * build.leg.width;
   // From the front the shoulders are at the corners of the torso and the hips under it; from the side the near (r)
-  // ones are in the middle, the far (l) ones a little back.
-  const shoulder = front
-    ? { l: [-(w / 2 - 0.4 * build.arm.width), sy] as Vec2, r: [w / 2 - 0.4 * build.arm.width, sy] as Vec2 }
-    : { l: [-0.1 * w * facing, sy] as Vec2, r: [0.02 * w * facing, sy] as Vec2 };
+  // ones are in the middle, the far (l) ones a little back. A shoulder is a point of the torso's outline, so muscle
+  // that widens the torso carries the arms out with it.
+  const meat = figureFlesh(build, view);
+  const shoulderOf = (flesh: Flesh, side: Side): Vec2 => meat.shoulder(flesh, side);
+  const own: Flesh = { muscle: build.muscle, fat: build.fat };
+  const shoulder = { l: shoulderOf(own, 'l'), r: shoulderOf(own, 'r') };
   const hip = front ? { l: [-0.26 * w, hy] as Vec2, r: [0.26 * w, hy] as Vec2 } : { l: [-0.1 * w * facing, hy] as Vec2, r: [0.06 * w * facing, hy] as Vec2 };
   const legLength = build.leg.upper + build.leg.lower;
   return {
@@ -127,6 +132,7 @@ export function makeRig(build: Build, view: View): Rig {
     facing,
     sign: front ? { l: -1, r: 1 } : { l: facing, r: facing },
     shoulder,
+    shoulderOf,
     hip,
     neck: [0, -h - 0.8 * build.head],
     tall: -(build.shoe.ankle + legLength) - hy,
@@ -167,9 +173,9 @@ const turn = (p: Vec2, deg: number): Vec2 => {
   return [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
 };
 
-/** A shoulder in body space, for the pelvis and the lean given. */
-export function shoulderAt(rig: Rig, hips: Vec2, lean: number, side: Side): Vec2 {
-  const p = turn(rig.shoulder[side], lean);
+/** A shoulder in body space, for the pelvis and the lean given, and the flesh (left out: the build's). */
+export function shoulderAt(rig: Rig, hips: Vec2, lean: number, side: Side, flesh?: Flesh): Vec2 {
+  const p = turn(flesh && rig.shoulderOf ? rig.shoulderOf(flesh, side) : rig.shoulder[side], lean);
   return [hips[0] + p[0], hips[1] + p[1]];
 }
 
@@ -178,11 +184,11 @@ export function hipAt(rig: Rig, hips: Vec2, side: Side): Vec2 {
   return [hips[0] + rig.hip[side][0], hips[1] + rig.hip[side][1]];
 }
 
-/** The places of the parts for a state of the rig. */
-export function solve(rig: Rig, st: RigState): Parts {
+/** The places of the parts for a state of the rig, with the flesh given (left out: the build's). */
+export function solve(rig: Rig, st: RigState, flesh?: Flesh): Parts {
   const clamped: string[] = [];
   const arm = (side: Side): { line: [Vec2, Vec2, Vec2]; hand: Placed } => {
-    const root = shoulderAt(rig, st.hips, st.lean, side);
+    const root = shoulderAt(rig, st.hips, st.lean, side, flesh);
     const h = st.hands[side];
     const r = reach(root, h.at, rig.build.arm.upper, rig.build.arm.lower, h.bend);
     if (r.clamped) clamped.push(`arm-${side}`);

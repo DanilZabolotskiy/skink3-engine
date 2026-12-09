@@ -64,6 +64,7 @@ export function walk(
   const leanWalk = num(where, 'lean', opts.lean ?? WALK_DEFAULTS.lean, -30, 30);
 
   const s0 = fig.state;
+  const flesh = fig.flesh;
   const f = rig.facing;
   const L = rig.legLength;
   const A = rig.armLength;
@@ -123,6 +124,21 @@ export function walk(
     return [x, 0, 0];
   };
 
+  /** The highest the hips may be with the feet here: no higher than the legs reach a foot on the ground. */
+  const highest = (fl: [number, number, number], fr: [number, number, number], travel: number, hipsX: number): number => {
+    let most = -Infinity;
+    for (const [side, foot] of [['l', fl], ['r', fr]] as const) {
+      const dx = foot[0] - travel - (hipsX + rig.hip[side][0] * f);
+      const reachY = Math.sqrt(Math.max(0, (REACH * L) ** 2 - dx * dx));
+      // The socket stands rig.hip.y from the pelvis; the ankle `ankle` and the lift above the ground.
+      most = Math.max(most, -ankle - foot[1] - reachY - rig.hip[side][1]);
+    }
+    return most;
+  };
+  // A stand with its feet apart may hold its hips higher than a walk reaches; they keep that height as the walk
+  // starts and come down to its reach over the first step, never at once.
+  const slack = Math.max(0, highest(footAt('l', start), footAt('r', start), 0, s0.hips[0] * f) - s0.hips[1]);
+
   const state = (t: number): RigState => {
     const u = (t - start) / dur;
     // A walk is not one speed: the body is fastest as a foot lands and slowest as it passes over the other one.
@@ -137,20 +153,14 @@ export function walk(
     let hipsY = lerp(s0.hips[1], rig.tall + dip * L, smooth((t - start) / (0.5 * pace)));
     if (t > end - pace) hipsY = lerp(stand.hipsY, hipsY, smooth((end - t) / pace));
     const hipsX = s0.hips[0] * f * (1 - into);
-    for (const [side, foot] of [['l', fl], ['r', fr]] as const) {
-      const dx = foot[0] - travel - (hipsX + rig.hip[side][0] * f);
-      const reachY = Math.sqrt(Math.max(0, (REACH * L) ** 2 - dx * dx));
-      // The socket stands rig.hip.y from the pelvis; the ankle `ankle` and the lift above the ground.
-      const lowest = -ankle - foot[1] - reachY - rig.hip[side][1];
-      if (hipsY < lowest) hipsY = lowest;
-    }
+    hipsY = Math.max(hipsY, highest(fl, fr, travel, hipsX) - slack * (1 - smooth((t - start) / pace)));
     const hips: Vec2 = [hipsX * f, hipsY];
     const lean = lerp(s0.lean, leanWalk * f, into);
     const head = lerp(s0.head, 0, into);
     const hand = (side: Side): HandState => {
       const h0 = s0.hands[side];
-      const sh0 = shoulderAt(rig, s0.hips, s0.lean, side);
-      const sh = shoulderAt(rig, hips, lean, side);
+      const sh0 = shoulderAt(rig, s0.hips, s0.lean, side, flesh);
+      const sh = shoulderAt(rig, hips, lean, side, flesh);
       const keep: Vec2 = [sh[0] + h0.at[0] - sh0[0], sh[1] + h0.at[1] - sh0[1]];
       if (swing === 0) return { ...h0, at: keep };
       // An arm swings forward as the opposite foot does.
