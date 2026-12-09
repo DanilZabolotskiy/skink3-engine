@@ -5,7 +5,7 @@
 // from the middle of the body); the figure mirrors it to its view.
 
 import type { Vec2 } from '../core/math.ts';
-import { moveProgress } from '../motion/curves.ts';
+import { ANTICIPATION_SHARE } from '../motion/curves.ts';
 import { fail } from '../scene/build.ts';
 import { hipAt, shoulderAt, type FootState, type HandState, type Rig, type RigState, type Side } from './body.ts';
 import { MITTEN_POSES, type MittenPose } from './hands.ts';
@@ -185,8 +185,11 @@ const towards = (from: number, to: number): number => {
  * (eased, never past their ends), lifted as they go.
  */
 export function between(rig: Rig, a: RigState, b: RigState, u: number, feet: number): RigState {
-  const hips: Vec2 = [lerp(a.hips[0], b.hips[0], u), lerp(a.hips[1], b.hips[1], u)];
   const lean = lerp(a.lean, b.lean, u);
+  const { upper: U, lower: F } = rig.build.arm;
+  const ft = (side: Side): FootState => foot(a.feet[side], b.feet[side], feet);
+  const ankles = { l: ft('l'), r: ft('r') };
+  const hips = pelvis(rig, a, b, u, ankles);
   const hand = (side: Side): HandState => {
     const ha = a.hands[side];
     const hb = b.hands[side];
@@ -197,23 +200,13 @@ export function between(rig: Rig, a: RigState, b: RigState, u: number, feet: num
     const rb = [hb.at[0] - sb[0], hb.at[1] - sb[1]] as const;
     const angA = Math.atan2(ra[1], ra[0]);
     const ang = angA + towards(angA, Math.atan2(rb[1], rb[0])) * u;
-    const len = lerp(Math.hypot(ra[0], ra[1]), Math.hypot(rb[0], rb[1]), u);
+    // The elbow opens or closes evenly, not the reach: near straight a small change of reach swings the elbow far.
+    const len = spanOf(U, F, lerp(openness(U, F, Math.hypot(ra[0], ra[1])), openness(U, F, Math.hypot(rb[0], rb[1])), u));
     return {
       at: [s[0] + len * Math.cos(ang), s[1] + len * Math.sin(ang)],
       bend: u < 0.5 ? ha.bend : hb.bend,
       turn: lerp(ha.turn, hb.turn, u),
       mitten: u < 0.5 ? ha.mitten : hb.mitten,
-    };
-  };
-  const foot = (side: Side): FootState => {
-    const fa = a.feet[side];
-    const fb = b.feet[side];
-    const step = Math.hypot(fb.at[0] - fa.at[0], fb.at[1] - fa.at[1]);
-    const lift = step > 1e-6 ? 0.3 * step * Math.sin(Math.PI * feet) : 0;
-    return {
-      at: [lerp(fa.at[0], fb.at[0], feet), lerp(fa.at[1], fb.at[1], feet) - lift],
-      bend: feet < 0.5 ? fa.bend : fb.bend,
-      toe: lerp(fa.toe, fb.toe, feet),
     };
   };
   return {
@@ -222,12 +215,96 @@ export function between(rig: Rig, a: RigState, b: RigState, u: number, feet: num
     lean,
     head: lerp(a.head, b.head, u),
     hands: { l: hand('l'), r: hand('r') },
-    feet: { l: foot('l'), r: foot('r') },
+    feet: ankles,
   };
 }
 
-/** The progress of the body and of the feet of a pose move at u in 0..1. */
+function foot(fa: FootState, fb: FootState, feet: number): FootState {
+  const step = Math.hypot(fb.at[0] - fa.at[0], fb.at[1] - fa.at[1]);
+  const lift = step > 1e-6 ? 0.3 * step * Math.sin(Math.PI * feet) : 0;
+  return {
+    at: [lerp(fa.at[0], fb.at[0], feet), lerp(fa.at[1], fb.at[1], feet) - lift],
+    bend: feet < 0.5 ? fa.bend : fb.bend,
+    toe: lerp(fa.toe, fb.toe, feet),
+  };
+}
+
+/**
+ * How open a joint of two bones is whose ends are `d` apart: the angle inside it, pi when straight, and beyond pi
+ * (or below 0) by how far its ends are out of reach (or too near), so that it grows with `d` all the way.
+ */
+function openness(upper: number, lower: number, d: number): number {
+  const long = upper + lower;
+  const short = Math.abs(upper - lower);
+  if (d >= long) return Math.PI + (d - long) / long;
+  if (d <= short) return (d - short) / long;
+  return Math.acos((upper * upper + lower * lower - d * d) / (2 * upper * lower));
+}
+
+/** How far apart the ends of two bones are whose joint is this open (the inverse of openness). */
+function spanOf(upper: number, lower: number, open: number): number {
+  const long = upper + lower;
+  const short = Math.abs(upper - lower);
+  if (open >= Math.PI) return long + (open - Math.PI) * long;
+  if (open <= 0) return Math.max(0, short + open * long);
+  return Math.sqrt(upper * upper + lower * lower - 2 * upper * lower * Math.cos(open));
+}
+
+/** How open the knees are, on the mean, with the pelvis at `hips` and the ankles where they are. */
+function knees(rig: Rig, hips: Vec2, ankles: Readonly<Record<Side, FootState>>): number {
+  const { upper, lower } = rig.build.leg;
+  let sum = 0;
+  for (const side of ['l', 'r'] as const) {
+    const h = hipAt(rig, hips, side);
+    const f = ankles[side].at;
+    sum += openness(upper, lower, Math.hypot(h[0] - f[0], h[1] - f[1]));
+  }
+  return sum / 2;
+}
+
+/**
+ * The pelvis between two poses: across, as the body goes; up and down, as low as makes the knees bend evenly from
+ * the one pose to the other (their mean openness). A knee near straight swings out far for a small drop of the pelvis,
+ * so a pelvis that dropped evenly would kick the knees at the start of the move.
+ */
+function pelvis(rig: Rig, a: RigState, b: RigState, u: number, ankles: Readonly<Record<Side, FootState>>): Vec2 {
+  const x = lerp(a.hips[0], b.hips[0], u);
+  const want = lerp(knees(rig, a.hips, a.feet), knees(rig, b.hips, b.feet), u);
+  // With the hips above the ankles, the knees open as the pelvis rises (less y): find where they are `want`.
+  const legs = rig.build.leg.upper + rig.build.leg.lower;
+  let hi = Math.min(ankles.l.at[1], ankles.r.at[1]) - Math.max(rig.hip.l[1], rig.hip.r[1]); // the hips as high as an ankle
+  let lo = hi - 3 * legs; // both legs far out of reach
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (knees(rig, [x, mid], ankles) >= want) lo = mid;
+    else hi = mid;
+  }
+  return [x, (lo + hi) / 2];
+}
+
+/** Where in its travel a pose's overshoot peaks, as a share of the travel's time. */
+export const POSE_PEAK = 0.55;
+/** An overshoot of this share of the travel, or more, peaks at POSE_PEAK; a smaller one later, and none is a plain ease. */
+const FULL_OVERSHOOT = 0.05;
+
+/** 0 to 1 from rest to rest. */
+const ease = (x: number): number => x * x * (3 - 2 * x);
+
+/**
+ * The progress of the body and of the feet of a pose move at u in 0..1. The body backs away by `anticipation` over
+ * the first ANTICIPATION_SHARE of the time, turns round at rest and eases into its travel, runs past 1 by `overshoot`
+ * and settles back, all from rest to rest whatever the overshoot. The feet stand while the body backs away, then step
+ * from rest to rest.
+ */
 export function poseProgress(u: number, anticipation: number, overshoot: number): { body: number; feet: number } {
-  const x = Math.min(1, Math.max(0, u));
-  return { body: moveProgress(x, anticipation, overshoot), feet: x * x * (3 - 2 * x) };
+  if (u <= 0) return { body: 0, feet: 0 };
+  if (u >= 1) return { body: 1, feet: 1 };
+  const ua = anticipation > 1e-6 ? ANTICIPATION_SHARE : 0;
+  if (u < ua) return { body: -anticipation * (0.5 - 0.5 * Math.cos((Math.PI * u) / ua)), feet: 0 };
+  const v = (u - ua) / (1 - ua);
+  const travel = 1 + anticipation;
+  const over = overshoot / travel;
+  const peak = 1 - (1 - POSE_PEAK) * Math.min(1, over / FULL_OVERSHOOT);
+  const s = v < peak ? (1 + over) * ease(v / peak) : 1 + over - over * ease((v - peak) / (1 - peak));
+  return { body: -anticipation + travel * s, feet: ease(v) };
 }

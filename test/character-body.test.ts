@@ -29,6 +29,7 @@ import {
   type Figure,
   type Ink,
   type Key,
+  type PoseSpec,
   type SceneNode,
   type Vec2,
   type View,
@@ -229,6 +230,34 @@ test('pose: the hand goes past its pose and settles on it; moves of a figure fol
   assert.throws(() => pose(f, 'point', { at: 0.8 }), SceneError, 'a move that starts before the last one ends');
   assert.throws(() => pose(f, 'nap', { at: 2 }), SceneError);
   assert.throws(() => pose({} as Figure, 'point', { at: 2 }), SceneError);
+});
+
+test('pose: from its turnaround the travel eases in at any overshoot, so a leg starts without a jolt, and the body still backs away first', async () => {
+  // A crouch from a stand: the knees, near straight in the stand, swing out far for a small drop of the pelvis.
+  const crouch: PoseSpec = { hips: [0.06, 0.1], lean: -9, head: -4, armL: { hand: [0.78, 0.18], mitten: 'open' }, armR: { hand: [0.58, 0.6], mitten: 'fist', bend: -1 }, legs: { foot: [0.12, 0] } };
+  for (const [anticipation, dur] of [[0.05, 0.6], [0, 0.45]] as const) {
+    for (const overshoot of [0, 0.05, 0.1, 0.15, 0.2]) {
+      const f = figure({ id: 'f', ...LOOK, view: 'front', at: [0, 300], scale: 0.86 });
+      const start = f.parts().hands.l.at;
+      const keys = pose(f, crouch, { at: 0.5, dur, anticipation, overshoot });
+      const end = f.parts().hands.l.at;
+      const { c, at } = await worlds([f.node], keys, ['f-hand-l'], 1.5);
+      const { report } = reviewMotion(c, await bakeShot(c));
+      const jolts = report.findings.filter((x) => x.kind === 'abrupt-start' || x.kind === 'abrupt-stop' || x.kind === 'jump');
+      assert.deepEqual(jolts.map((x) => `${x.kind} ${x.subject}.${x.channel}`), [], `anticipation ${anticipation}, overshoot ${overshoot}`);
+      if (anticipation === 0) continue;
+      // The hand backs away from where it goes before it goes: at least half of the anticipation, and visibly.
+      const s0 = at('f-hand-l', 30);
+      const dir: Vec2 = [(end[0] - start[0]) * 0.86, (end[1] - start[1]) * 0.86];
+      const len = Math.hypot(dir[0], dir[1]);
+      let back = 0;
+      for (let fr = 30; fr <= 30 + Math.ceil(0.24 * dur * FPS); fr++) {
+        const w = at('f-hand-l', fr);
+        back = Math.max(back, -((w.x - s0.x) * dir[0] + (w.y - s0.y) * dir[1]) / len);
+      }
+      assert.ok(back >= Math.max(2, 0.5 * anticipation * len), `overshoot ${overshoot}: the hand backs away ${back.toFixed(1)} px of a travel of ${len.toFixed(0)} px`);
+    }
+  }
 });
 
 test('grip: the middle of the mitten stays on a moving point within half a pixel, the arm worked out at every frame', async () => {

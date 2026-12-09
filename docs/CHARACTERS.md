@@ -62,7 +62,7 @@ A figure's moves are planned in order of time: each starts where the last ended,
 
 ### `pose(fig, to, { at, dur?, anticipation?, overshoot? })`
 
-Into a pose, over `dur` (0.6 s), with an anticipation (0.05) and an overshoot (0.08), shares of the move as in `moveTo`, and a settle. The hands swing round the shoulders on arcs, the feet step to their places with a lift, and the mittens change their pose half-way.
+Into a pose, over `dur` (0.6 s), with an anticipation (0.05) and an overshoot (0.08), shares of the move, and a settle. The body backs away over the first quarter of the time, turns round at rest and eases into its travel, runs past and settles back: from rest to rest at any overshoot, so the review sees no jolt. The elbows and knees open or close evenly, not the reach of the hand or the height of the pelvis, so that a joint near straight does not kick out at the start. The hands swing round the shoulders on arcs; the feet stand while the body backs away, then step to their places with a lift; the mittens change their pose half-way.
 
 ### `walk(fig, { at, to, pace?, stride?, lift?, bob?, swing?, lean? })`
 
