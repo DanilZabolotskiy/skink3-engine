@@ -51,13 +51,14 @@ interface Design {
 
 /** The slots: as many fingers, creases and parts in front as the busiest pose has. */
 const FINGERS = 4;
-const LINES = 2;
+const LINES = 3;
 const FRONT = 4;
 /** The points of a finger's centreline and of a crease, in every pose. */
 const SPINE = 4;
 
-const R = 0.5; // a finger's radius
-const RT = 0.54; // the thumb's
+const RT = 0.54; // the thumb's radius at the root of a closed hand
+const RO = 0.66; // a finger's radius in an open hand: cartoon-thick, its tip round
+const RTO = 0.7; // the thumb's
 
 /** The line between two fingers side by side (centrelines of as many points): from x0 on, `trim` short of their tips. */
 function divide(a: readonly P[], b: readonly P[], x0: number, trim: number): P[] {
@@ -137,37 +138,40 @@ function palmOutline([knuckle, half, front]: readonly [number, number, number], 
   ];
 }
 
-// The fingers of the open poses, as centrelines: ring, middle, index, thumb.
+// The fingers of the open poses, as centrelines: ring, middle, index, thumb. They are thick and nearly parallel,
+// touching at their roots; the creases between them say where one ends and the next begins.
 const RELAXED = {
-  ring: [[2.2, -0.86], [3.4, -0.84], [4.1, -0.62], [4.3, -0.42]] as P[],
-  middle: [[2.3, 0], [3.6, 0.04], [4.35, 0.22], [4.55, 0.42]] as P[],
-  index: [[2.2, 0.86], [3.35, 0.92], [3.95, 0.9], [4.15, 1.05]] as P[],
-  thumb: [[0.55, 0.95], [1.45, 1.42], [2.3, 1.58]] as P[],
+  ring: [[2.2, -0.9], [3.35, -0.9], [4.0, -0.76], [4.2, -0.58]] as P[],
+  middle: [[2.3, 0], [3.55, 0.03], [4.25, 0.18], [4.45, 0.36]] as P[],
+  index: [[2.2, 0.9], [3.3, 0.94], [3.9, 0.98], [4.1, 1.1]] as P[],
+  thumb: [[0.55, 0.98], [1.45, 1.48], [2.25, 1.66]] as P[],
 };
 const OPEN = {
-  ring: [[2.3, -0.9], [3.4, -1.35], [4.35, -1.85]] as P[],
-  middle: [[2.4, 0], [3.7, 0.02], [4.75, 0.05]] as P[],
-  index: [[2.3, 0.9], [3.4, 1.35], [4.35, 1.85]] as P[],
-  thumb: [[0.5, 0.9], [1.4, 1.75], [2.1, 2.55]] as P[],
+  ring: [[2.3, -0.95], [3.35, -1.15], [4.2, -1.42]] as P[],
+  middle: [[2.4, 0], [3.6, 0.02], [4.55, 0.04]] as P[],
+  index: [[2.3, 0.95], [3.35, 1.15], [4.2, 1.42]] as P[],
+  thumb: [[0.5, 0.95], [1.35, 1.8], [1.95, 2.45]] as P[],
 };
 const WAVE = {
-  ring: [[2.3, -0.88], [3.4, -1.12], [4.35, -1.32]] as P[],
-  middle: [[2.4, 0], [3.7, 0], [4.75, 0.02]] as P[],
-  index: [[2.3, 0.88], [3.4, 1.12], [4.35, 1.32]] as P[],
-  thumb: [[0.5, 0.9], [1.35, 1.75], [1.85, 2.5]] as P[],
+  ring: [[2.3, -0.92], [3.4, -1.04], [4.25, -1.22]] as P[],
+  middle: [[2.4, 0], [3.65, 0], [4.6, 0.02]] as P[],
+  index: [[2.3, 0.92], [3.4, 1.04], [4.25, 1.22]] as P[],
+  thumb: [[0.5, 0.95], [1.3, 1.72], [1.75, 2.32]] as P[],
 };
 const FLAT = {
-  ring: [[2.25, -0.88], [3.5, -0.9], [4.45, -0.9]] as P[],
-  middle: [[2.35, 0], [3.7, 0], [4.75, 0]] as P[],
-  index: [[2.25, 0.88], [3.5, 0.9], [4.45, 0.9]] as P[],
-  thumb: [[0.55, 0.95], [1.5, 1.45], [2.45, 1.62]] as P[],
+  ring: [[2.25, -0.9], [3.5, -0.92], [4.4, -0.92]] as P[],
+  middle: [[2.35, 0], [3.7, 0], [4.7, 0]] as P[],
+  index: [[2.25, 0.9], [3.5, 0.92], [4.4, 0.92]] as P[],
+  thumb: [[0.55, 0.98], [1.5, 1.5], [2.4, 1.7]] as P[],
 };
-const spread = (f: typeof RELAXED): Finger[] => [{ c: f.ring, r: R }, { c: f.middle, r: R }, { c: f.index, r: R }, { c: f.thumb, r: RT }];
+const spread = (f: typeof RELAXED): Finger[] => [{ c: f.ring, r: RO }, { c: f.middle, r: RO }, { c: f.index, r: RO }, { c: f.thumb, r: RTO }];
+/** The creases between the three fingers of an open pose, from `x0` on, `trim` short of where they part. */
+const divides = (f: typeof RELAXED, x0: number, trim: number): P[][] => [divide(f.ring, f.middle, x0, trim), divide(f.middle, f.index, x0, trim)];
 // The thumb of a closed hand: its root joins the palm, the rest lies across the front or stands out of it.
 const THUMB_ROOT: Finger = { c: [[0.35, 0.85], [1, 1.32]], r: RT };
 const THUMB_ACROSS: Finger = { c: [[0.7, 1.32], [1.3, 1.12], [1.52, 0.3], [1.52, -0.75]], r: 0.53, tip: 0.8 };
 const THUMB_OVER_INDEX: Finger = { c: [[0.7, 1.25], [1.25, 0.95], [1.45, 0.2], [1.45, -0.6]], r: 0.5, tip: 0.8 };
-const THUMB_UP: Finger = { c: [[0.45, 0.9], [0.72, 1.75], [0.82, 2.75]], r: RT };
+const THUMB_UP: Finger = { c: [[0.45, 0.92], [0.74, 1.8], [0.84, 2.75]], r: 0.64 };
 const KNUCKLES: Finger[] = [
   { c: [[1.55, -0.95], [2.5, -0.95]], r: 0.53 },
   { c: [[1.55, 0], [2.6, 0]], r: 0.53 },
@@ -178,7 +182,8 @@ const crease = (t: readonly P[]): P[] => [[t[0]![0] + 0.55, t[0]![1] - 0.2], [t[
 /**
  * The poses:
  * - relaxed: as a hand hangs, the fingers together and curling a little, the thumb loose beside them;
- * - open: the fingers spread, the thumb out; wave: open, the fingers a little closer; flat: straight, together, the thumb along them;
+ * - open: the fingers thick and nearly parallel, parting a little at their tips, the thumb out; wave: open, the fingers
+ *   closer; flat: straight, together, the thumb along them;
  * - fist: the knuckles in front, the thumb across them; thumbsup: a fist, the thumb standing out of it;
  * - grip: the fingers and the thumb round what it holds, in front of it;
  * - point: the index finger out, the others curled, the thumb over them.
@@ -187,16 +192,16 @@ const DESIGNS: Record<HandPose, Design> = {
   relaxed: {
     palm: [2.4, 1.38, 0.25],
     fingers: spread(RELAXED),
-    lines: [divide(RELAXED.ring, RELAXED.middle, 2.55, 0.15), divide(RELAXED.middle, RELAXED.index, 2.55, 0.15)],
+    lines: divides(RELAXED, 2.55, 0.2),
     front: [],
     hold: 2.4,
   },
-  open: { palm: [2.5, 1.45, 0.25], fingers: spread(OPEN), lines: [crease(OPEN.thumb)], front: [], hold: 2.5 },
-  wave: { palm: [2.5, 1.45, 0.25], fingers: spread(WAVE), lines: [[[0.9, 0.55], [1.5, 0.1], [2, -0.55]]], front: [], hold: 2.5 },
+  open: { palm: [2.5, 1.48, 0.25], fingers: spread(OPEN), lines: [crease(OPEN.thumb), ...divides(OPEN, 2.6, 0.75)], front: [], hold: 2.5 },
+  wave: { palm: [2.5, 1.48, 0.25], fingers: spread(WAVE), lines: [[[0.9, 0.55], [1.5, 0.1], [2, -0.55]], ...divides(WAVE, 2.6, 0.3)], front: [], hold: 2.5 },
   flat: {
     palm: [2.45, 1.4, 0.25],
     fingers: spread(FLAT),
-    lines: [divide(FLAT.ring, FLAT.middle, 2.6, 0.15), divide(FLAT.middle, FLAT.index, 2.6, 0.15)],
+    lines: divides(FLAT, 2.6, 0.2),
     front: [],
     hold: 2.5,
   },
@@ -216,7 +221,7 @@ const DESIGNS: Record<HandPose, Design> = {
   },
   point: {
     palm: [2.5, 1.42, 0.45],
-    fingers: [{ c: [[2.2, 0.88], [3.6, 0.95], [4.95, 1]], r: R }, THUMB_ROOT],
+    fingers: [{ c: [[2.2, 0.9], [3.6, 0.96], [4.9, 1]], r: RO }, THUMB_ROOT],
     lines: [],
     front: [{ c: [[1.5, -0.9], [2.6, -0.9]], r: 0.5 }, { c: [[1.5, 0], [2.75, 0]], r: 0.5 }, THUMB_OVER_INDEX],
     hold: 2,
