@@ -113,8 +113,9 @@ export { acquirePlace, placesConfig, placesState, placeWaitingLine, DEFAULT_MAC_
 export { startMasterGpuJob, type MasterGpuJob, type MasterGpuRequest } from './render/master-gpu.ts';
 export { cameraAt, layerView, type CameraState, type LayerView } from './camera/camera.ts';
 export { layoutText, measureText, type TextLayout, type TextStyle } from './text/layout.ts';
-export { FONT_FAMILY, BUNDLED_FONTS, type BundledFont } from './text/fonts.ts';
-export { fontOf, missingGlyphs } from './text/glyphs.ts';
+export { FONT_FAMILY, BUNDLED_FONTS, HAND_FONT, type BundledFont } from './text/fonts.ts';
+export { fontOf, missingGlyphs, missingInFace } from './text/glyphs.ts';
+export { writeOn } from './text/write-on.ts';
 export { cuesFromWords, formatSrt, formatVtt, formatYtt, shiftWords, wrapCue, type Cue, type CueOptions, type SpokenWord, type YttStyle } from './text/subtitles.ts';
 export { sceneEvents, EVENT_KINDS, PEAK_BAND, type EventKind, type EventsOptions, type SceneEvent } from './audio/events.ts';
 export { loadBank, parseBank, curveAt, BankError, SOUND_RULES, SOUND_CURVES, SOUND_ANCHORS, type BankSound, type Curve, type SoundAnchor, type SoundBank, type SoundCurves, type SoundOwnRules, type SoundRules } from './audio/bank.ts';

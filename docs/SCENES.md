@@ -201,6 +201,7 @@ Text is drawn with three bundled typefaces and with no font of the machine, so a
 - **A character that none of them has fails the checks** (see Checks), with the key, the language and the character. It would be drawn with whatever font the machine offers for it, or as an empty box, and the frame would depend on the machine.
 - Every kind of space needs no glyph, and neither do the characters that are not drawn by themselves (a joiner, a soft hyphen).
 - All three are under the SIL Open Font License 1.1 and lie in `assets/fonts/` with their licences. `fontOf(char)` says which of them draws a character, `missingGlyphs(text)` which characters of a text none of them has.
+- **A handwritten face,** Caveat 2.000 (`assets/fonts/caveat/`, SIL Open Font License 1.1, weights 400 to 700), sets a `text` with `face: 'hand'`. It has all of Latin with Latin-1 and Latin Extended-A, so every letter of English, German, French and Spanish, and Cyrillic: Russian and the other languages of the basic Cyrillic block. It has no Greek. A character it lacks would be drawn in the sans among its letters: on a handwritten text the glyph check fails on it. `missingInFace(text, 'hand')` lists them.
 
 ## `shot({ ... })`
 
@@ -1074,7 +1075,7 @@ widthTo('tie', { at: 6, to: 3, dur: 1 }),     // and it is a hair again
 - A stroke that is scaled (`scale`, `scaleTo`, a parent) scales its width with it, keyed or not. `widthTo` is for a line that changes its width and not its size.
 - A `widthTo` makes no event. The motion review judges it on a channel of its own, `width` (the travel of the edge of the line): a width that changes within a frame or two is a `jump`, and a large, quick change with `overshoot: 0` an `abrupt-start`. While its width changes, a line counts as life in the frame.
 
-### `stroke({ id, points, color, width?, least?, closed?, smooth?, dash?, solid?, flow?, drawn?, at?, rotation?, scale?, opacity?, glow?, pulseColor?, clipTo?, rise?, side?, ink?, sound?, depth? })`
+### `stroke({ id, points, color, width?, least?, closed?, smooth?, dash?, solid?, flow?, drawn?, at?, rotation?, scale?, opacity?, glow?, pulseColor?, clipTo?, rise?, side?, ink?, chalk?, sound?, depth? })`
 
 A line with round ends along a free-form path: a route, a chart line, an outline, a ring. It is placed like a shape (`at`, `rotation`, `scale`, a parent) and its `points` are in its own space. It can be drawn on over time, and it can be dashed.
 
@@ -1096,6 +1097,7 @@ A line with round ends along a free-form path: a route, a chart line, an outline
 | `clipTo` | none | id of a shape of the same layer: the stroke is drawn only inside it |
 | `rise`, `side` | none | 0 to 2000 units: the stroke is the top of a wall that stands this high, and the colour of the side of that wall (see A height: bodies that stand on the ground) |
 | `ink` | none | `true` or `{ width?, color? }`: an outline along both sides and round the ends, as wide on screen at any zoom; not on a wall (see Ink: outlines) |
+| `chalk` | none | `true` or `{ dry?, seed? }`: a dry chalk line (see Chalk) |
 | `sound` | none | key of the stroke's voice: what its `drawOn` sounds like (see Sound) |
 
 ```ts
@@ -1116,6 +1118,21 @@ drawOn('share', { at: 2, dur: 1.6, to: 0.62 }),        // 62 % of the way round
 - **`arcPoints(center, r, from, to, { step? })`** returns the points of an arc of a circle: from the angle `from` to the angle `to` in degrees (0 is right of the centre, 90 below it; a larger `to` runs clockwise), a point every `step` degrees (15). A smooth stroke through them is the arc; with `closed: true` and the last point left out it is a ring. A share of a ring is an arc drawn on with `to`.
 - A stroke moves, turns, grows, pops and fades like a shape (`moveTo`, `turnTo`, `scaleTo`, `popIn`, `fadeTo` and the rest), and may be the child of a shape or a group. It has no children, no light and no physics. Its width scales with it; `widthTo` changes its width alone (see A line whose width changes).
 - The motion review knows a stroke as a node: a move of it is judged like any move, and a line that is being drawn, or whose dashes close, keeps its part of the frame alive.
+
+#### Chalk
+
+A stroke or a text with `chalk` is drawn in dry chalk: a line as fibres side by side, letters as fine slanted streaks inside their outlines, both broken by small gaps where the board shows through, more of them at the edges of a line.
+
+```ts
+stroke({ id: 'under', points: [[-260, 120], [0, 132], [270, 112]], width: 16, color: 'light.cream', chalk: true }),
+text({ id: 'sum', text: 'board.sum', ink: 'light.cream', size: 300, face: 'hand', chalk: { dry: 0.5 } }),
+// timeline
+drawOn('under', { at: 1.4, dur: 0.5 }), writeOn('sum', { at: 0.3, dur: 1 }),
+```
+
+- **`dry`,** 0 to 0.9 (`0.35`), is how much of the board shows through. **`seed`** grains it; left out, the node's id does, so two lines differ and one line is the same at every render.
+- **The grain holds still:** it is laid along the line from its first point, in the node's own space, so it does not crawl while the line is drawn on, moves or the camera pushes in.
+- A chalk line is flat and solid: it takes no `dash`, `rise`, `least` or `curveSteps`, and no points of a space. Chalk letters have one ink (no `runInk`) and do not roll.
 
 #### A light that runs along a stroke
 
@@ -1232,7 +1249,7 @@ text({ id: 'peak', text: 'tag.peak', ink: 'light.cream', runInk: 'mid.mist', at:
 - **The contrast review holds the runs as a part of their own** (`run`), against the box of the label or of the text, or against what lies under the letters of a text without a box.
 - A counter takes no `runInk`: its line is set anew at every value. Put the words of the second ink in a text of their own.
 
-### `text({ id, text, ink, runInk?, at?, rotation?, scale?, opacity?, size?, minSize?, maxWidth?, maxLines?, weight?, align?, box?, count?, clipTo?, sound?, depth? })`
+### `text({ id, text, ink, runInk?, at?, rotation?, scale?, opacity?, size?, minSize?, maxWidth?, maxLines?, weight?, align?, box?, count?, face?, chalk?, clipTo?, sound?, depth? })`
 
 Free-standing text: a title, a caption, a source line in a corner, a quotation, words on a card. It is a block of lines without a pointer. A `label` points at a thing; a `text` belongs to the frame, or to the shape it lies on.
 
@@ -1248,6 +1265,8 @@ Free-standing text: a title, a caption, a source line in a corner, a quotation, 
 | `align` | `'center'` | where `at` is in the block, sideways, and how the lines are set: `'center'`: its middle; `'left'`: the lines start at `at`; `'right'`: they end there. Up and down the block is centred on `at` |
 | `box` | none | palette reference: a rounded box of that colour behind the lines, with the padding and the corners of a label |
 | `count` | none | makes the text a counter: a number, or `{ from, decimals?, grouping? }` (see A counter) |
+| `face` | `'sans'` | `'hand'`: the handwritten face (see Fonts, and Handwriting). Not on a counter |
+| `chalk` | none | `true` or `{ dry?, seed? }`: letters of dry chalk (see Chalk) |
 | `clipTo` | none | id of a shape of the same layer: the text is drawn only inside it |
 | `sound` | none | key of the text's voice (see Sound) |
 
@@ -1267,6 +1286,20 @@ rect({ id: 'card', at: [560, 300], w: 240, h: 150, fill: 'dark.indigo', children
 - **The text-fit checks hold it** in every language: a string that does not fit its lines, a text that leaves the frame while it is shown, and a text that lies over another text or over a label are errors. A text that lies on a shape is what it is for and is not reported.
 - A text on something that turns is turned with it; the check takes the upright box round it.
 - Its `popIn` is a `label` event (see Sound).
+
+#### Handwriting
+
+`face: 'hand'` sets a text in the handwritten face; `writeOn(id, { at, dur?, sound? })` writes it on.
+
+```ts
+text({ id: 'note', text: 'board.note', ink: 'light.cream', size: 64, face: 'hand', weight: 500 }),
+// timeline
+writeOn('note', { at: 1.6, dur: 1.2 }),   // letter by letter, line by line, at an even pace
+```
+
+- **It is laid out as itself:** the hand is measured, wrapped and fitted in every language as the sans is; its weight runs from 400 to 700, a heavier one is drawn at 700.
+- **Writing on** shows nothing before `at`, then the letters one after another, each in the same time (`dur`, default 1 s, over all of them; a space takes none), swept from left to right along an edge that leans as handwriting does. It is `drawOn` on a text with a `'steady'` profile; `drawOn` with `to` or another profile writes it on the same way. Its event is a `draw` (see Sound).
+- It works on any text, in either face and in chalk; a translation is written on in the same time.
 
 #### A counter
 
@@ -1461,6 +1494,7 @@ A key says what should happen to a node and when. The engine supplies the curve.
 | `colorTo(lineId, { at, to, ... })` | stroke, link | `dur` (0.6), `profile` (`'ease'`), `ramp` (0.3) | eases the colour of the line to the palette colour `to` (on a stroke, or a gradient), as `fillTo` does a fill (see A colour key) |
 | `bump(id, { at, ... })` | placed, label | `amount` (0.14) | a quick swell that rings out in about 0.7 s: a reaction, a beat |
 | `drawOn(id, { at, ... })` | link, stroke | `dur` (0.6); a stroke also `to` (1), `profile` (`'ease'`), `ramp` (0.3) | draws the link on from its `from` end, or the stroke from its first point. **It is hidden before `at`**. Once per link; the keys of a stroke chain (see `stroke`) |
+| `writeOn(id, { at, dur?, sound? })` | text | `dur` (1) | writes the text on, letter by letter at an even pace. **It is hidden before `at`** (see Handwriting) |
 | `countTo(id, { at, to, ... })` | a text or a label with `count` | `dur` (1), `profile` (`'ease'`), `ramp` (0.3), `ratio` (false) | runs the number of a counter to `to`; keys chain (see A counter) |
 | `cameraTo({ at, ... })` | the camera | `dur` (1.2), `zoom`, `to`, `profile` (`'ease'`), `ramp` (0.3) | moves the camera at a moment: to a zoom, to a place, or both; keys chain (see Camera keys) |
 | `zoomTo({ at, to, ... })` | the camera | `dur` (3), `profile` (`'ease'`), `ramp` (0.3) | changes the zoom of the camera at a moment and nothing else: its drift and its path run on under the key; keys chain (see Zoom keys) |

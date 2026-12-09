@@ -6,7 +6,7 @@
 import type { CNode, CompiledShot } from '../scene/compile.ts';
 import type { LabelNode, TextNode } from '../scene/types.ts';
 import { formatCount } from '../text/count.ts';
-import { describeChar, missingGlyphs } from '../text/glyphs.ts';
+import { describeChar, missingGlyphs, missingInFace } from '../text/glyphs.ts';
 import { parseRuns } from '../text/runs.ts';
 
 export interface GlyphIssue {
@@ -42,6 +42,18 @@ export function checkGlyphs(c: CompiledShot, langs: readonly string[]): GlyphIss
         if ((n.node.type !== 'text' && n.node.type !== 'label') || n.node.text !== key || !n.node.count || !n.count) continue;
         shown += '0123456789';
         for (const value of [n.count.base, ...n.count.segs.map((s) => s.to)]) shown += formatCount(value, n.node.count.decimals, lang, n.node.count.grouping !== false);
+      }
+      // A handwritten text is one hand: a character its face lacks would be drawn in the sans among its letters.
+      if (c.nodes.some((n) => n.node.type === 'text' && n.node.text === key && n.node.face === 'hand')) {
+        const plain = missingInFace(shown, 'hand').filter((ch) => !missingGlyphs(ch).length);
+        if (plain.length > 0) {
+          issues.push({
+            lang,
+            key,
+            chars: plain,
+            message: `"${key}" [${lang}]: the handwritten face has no ${plain.map(describeChar).join(', ')}; it would be drawn in the sans among the handwritten letters. Write the string without it, or set the text in the sans`,
+          });
+        }
       }
       const chars = missingGlyphs(shown);
       if (chars.length === 0) continue;

@@ -366,6 +366,11 @@ export function sceneEvents(c: CompiledShot, bake: Bake, opts: EventsOptions = {
         placed('squash', n, key.at, key.dur, key.sound);
         break;
       case 'drawOn':
+        // A text written on: one event where it is, as long as the writing.
+        if (n.node.type === 'text') {
+          placed('draw', n, key.at, key.dur, key.sound);
+          break;
+        }
         if (n.node.type === 'stroke') {
           drawn('draw', n, key.at, key.dur, key.at, key.dur, key.sound);
           drawn('connect', n, key.at + key.dur, 0, key.at, key.dur, after);

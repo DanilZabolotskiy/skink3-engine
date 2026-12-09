@@ -125,7 +125,7 @@ export interface CNode {
   readonly axis: AxisTrack | null;
   /** Counters: the number over time. */
   readonly count: CountTrack | null;
-  /** Strokes: how much of the line is drawn and how far its dashes are closed, over time. */
+  /** Strokes: how much of the line is drawn and how far its dashes are closed, over time; a text written on: how much of it is written. */
   readonly stroke: StrokeTrack | null;
   /** Regions and strokes with a reshape: their outline over time; null for a node that keeps the outline it was given. */
   readonly outline: OutlineTrack | null;
@@ -632,7 +632,8 @@ export function compileShot(spec: ShotSpec): CompiledShot {
         push(bumps, index, { at: (key as BumpKey).at, amount: (key as BumpKey).amount });
         break;
       case 'drawOn':
-        need(node.type === 'link' || node.type === 'stroke', 'links and strokes');
+        // A text is written on (writeOn): its letters appear one after another.
+        need(node.type === 'link' || node.type === 'stroke' || node.type === 'text', 'links, strokes and texts');
         if (node.type === 'link' && (key.to !== undefined || key.profile !== undefined || key.ramp !== undefined)) {
           fail(`${where}: drawOn("${node.id}"): to, profile and ramp are for a stroke; a link is drawn on whole`);
         }
@@ -1201,7 +1202,12 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       stretch: squashes.has(d.index) ? buildStretchTrack(squashes.get(d.index)!) : null,
       axis: axisScales.has(d.index) ? buildAxisTrack(axisScales.get(d.index)!) : null,
       count: (node.type === 'text' || node.type === 'label') && node.count ? countTrackOf(node.id, node.count.from, counts.get(d.index) ?? []) : null,
-      stroke: node.type === 'stroke' ? buildStrokeTrack(node.drawn, node.solid, draws.get(d.index) ?? [], solids.get(d.index) ?? [], strokePulses.get(d.index) ?? []) : null,
+      stroke:
+        node.type === 'stroke'
+          ? buildStrokeTrack(node.drawn, node.solid, draws.get(d.index) ?? [], solids.get(d.index) ?? [], strokePulses.get(d.index) ?? [])
+          : node.type === 'text' && draws.has(d.index)
+            ? buildStrokeTrack(undefined, 1, draws.get(d.index)!, [])
+            : null,
       outline,
       // A line without a widthTo has no track: it is as wide as it was made.
       width: (node.type === 'link' || node.type === 'stroke') && widths.has(d.index) ? buildWidthTrack(node.width, widths.get(d.index)!) : null,

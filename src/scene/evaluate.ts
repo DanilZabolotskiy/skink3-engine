@@ -796,6 +796,8 @@ export interface TextItem {
   readonly number?: string;
   /** How far its pops and its lasting size have grown it: 1 at its authored size. */
   readonly grown: number;
+  /** A text that is written on (writeOn): the share of its letters written by this frame, 0..1. Left out: all of it. */
+  readonly written?: number;
 }
 
 export interface LabelItem {
@@ -1109,7 +1111,7 @@ export function textLayout(c: CompiledShot, n: CNode, lang: string): { layout: T
   let hit = cache.get(key);
   if (!hit) {
     const node = n.node;
-    const style = { size: node.size, minSize: node.minSize, weight: node.weight, maxWidth: node.maxWidth, maxLines: node.maxLines };
+    const style = { size: node.size, minSize: node.minSize, weight: node.weight, maxWidth: node.maxWidth, maxLines: node.maxLines, ...(node.face ? { face: node.face } : {}) };
     let words = resolveString(c.spec.strings, lang, node.text);
     // With a second ink the marks of the runs are taken out first (a counter has none): it is laid out as the text without them.
     const marked = node.runInk ? parseRuns(words) : null;
@@ -2305,13 +2307,15 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
           if (xf.scale <= HIDDEN) break;
           const { layout, block, slot } = textLayout(c, n, lang);
           const grown = n.scale ? sampleScale(n.scale, t) : 1;
+          // A text that is written on: how much of it the pen has reached.
+          const written = n.stroke ? { written: Math.min(1, Math.max(0, sampleDrawn(n.stroke, t))) } : {};
           if (slot && n.count && node.count) {
             // A counter: the line of the number is set anew for the number it shows now; one that rolls, for where its wheels are.
             const { runs, number } = counterLine(n, node.count, layout, slot, node.align, lang, frame);
             const y = block.lines[slot.line]!.y;
             const lines = [...block.lines.filter((_, i) => i !== slot.line), ...runs.map((r) => ({ ...r, y }))];
-            items.push({ kind: 'text', node: n, xf, alpha: a, block, layout, lines, number, grown });
-          } else items.push({ kind: 'text', node: n, xf, alpha: a, block, layout, lines: block.lines, grown });
+            items.push({ kind: 'text', node: n, xf, alpha: a, block, layout, lines, number, grown, ...written });
+          } else items.push({ kind: 'text', node: n, xf, alpha: a, block, layout, lines: block.lines, grown, ...written });
           break;
         }
         case 'stroke': {

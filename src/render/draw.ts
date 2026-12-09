@@ -27,6 +27,10 @@ import { drawGlobe } from './globe.ts';
 import { framePath } from './fresh.ts';
 import { drawRelief } from './relief.ts';
 import { drawShapedParticles } from './particle-shapes.ts';
+import { chalkLetters, chalkStroke } from './chalk.ts';
+import { writtenRegion } from '../text/write-on.ts';
+import { measureText } from '../text/layout.ts';
+import type { TextFace, TextNode } from '../scene/types.ts';
 import { canvasGradient, pathBox, shapeBox } from './paint.ts';
 import { drawBokeh } from '../fx/bokeh.ts';
 import { drawXrayShape, xrayLine } from '../fx/xray.ts';
@@ -1439,7 +1443,8 @@ export function drawStroke(ctx: CanvasRenderingContext2D, item: StrokeItem, pain
     xrayLine(ctx, paint.tone('base', itemColor(item)));
     strokeLine(ctx, item);
     ctx.restore();
-  } else strokeLine(ctx, item);
+  } else if ((item.node.node as StrokeNode).chalk && !item.runs && !item.part) chalkStroke(ctx, item, (item.node.node as StrokeNode).chalk!);
+  else strokeLine(ctx, item);
   if (item.pulses) {
     const width = itemWidth(item);
     const pulse = item.node.colors['pulseColor'] ?? itemColor(item);
@@ -1663,13 +1668,13 @@ function drawIris(ctx: CanvasRenderingContext2D, px: number, py: number, ri: num
 const textPathCache = new Map<string, Path2D | null>();
 
 /** A line of text as a path centred on x = 0 with its baseline at y = 0. */
-function textPath(ctx: CanvasRenderingContext2D, text: string, size: number, weight: number): Path2D | null {
-  const key = `${weight}|${size}|${text}`;
+function textPath(ctx: CanvasRenderingContext2D, text: string, size: number, weight: number, face?: TextFace): Path2D | null {
+  const key = `${face === 'hand' ? 'hand|' : ''}${weight}|${size}|${text}`;
   let p = textPathCache.get(key);
   if (p === undefined) {
     ensureFonts();
     ctx.save();
-    ctx.font = fontString(size, weight);
+    ctx.font = fontString(size, weight, face);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     p = ctx.outlineText(text);
@@ -1692,9 +1697,10 @@ function fillRunLines(
   weight: number,
   ink: string,
   runInk: string,
+  face?: TextFace,
 ): void {
   for (const line of lines) {
-    const p = textPath(ctx, line.text, size, weight);
+    const p = textPath(ctx, line.text, size, weight, face);
     if (!p) continue;
     ctx.save();
     ctx.translate(line.x, line.y);
@@ -1702,7 +1708,7 @@ function fillRunLines(
       ctx.fillStyle = ink;
       ctx.fill(framePath(p));
     } else {
-      const key = `${weight}|${size}|${line.runs.map((r) => r.join(',')).join(';')}|${line.text}`;
+      const key = `${face === 'hand' ? 'hand|' : ''}${weight}|${size}|${line.runs.map((r) => r.join(',')).join(';')}|${line.text}`;
       let parts = runPathCache.get(key);
       if (!parts) {
         parts = splitRuns(p, line.runs);
@@ -1733,14 +1739,32 @@ export function drawText(ctx: CanvasRenderingContext2D, item: TextItem, paint: P
     ctx.fillStyle = paint.tone('base', item.node.colors['box']!);
     ctx.fill(framePath(b.path));
   }
+  const face = item.layout.face;
+  if (item.written !== undefined && item.written < 1) {
+    // Written on: only what the pen has reached.
+    const region = new Path2D();
+    for (const q of writtenRegion(item.lines, item.written, b.size, b.weight, face)) {
+      region.moveTo(q[0]!, q[1]!);
+      for (let i = 2; i < q.length; i += 2) region.lineTo(q[i]!, q[i + 1]!);
+      region.closePath();
+    }
+    ctx.clip(framePath(region));
+  }
   const runInk = item.node.colors['runInk'];
   if (runInk) {
-    fillRunLines(ctx, item.lines, b.size, b.weight, paint.tone('base', item.node.colors['ink']!), paint.tone('base', runInk));
+    fillRunLines(ctx, item.lines, b.size, b.weight, paint.tone('base', item.node.colors['ink']!), paint.tone('base', runInk), face);
     ctx.restore();
     return;
   }
   ctx.fillStyle = paint.tone('base', item.node.colors['ink']!);
-  for (const line of item.lines) fillLine(ctx, line, b.size, b.weight);
+  const chalk = (item.node.node as TextNode).chalk;
+  // Chalk letters are streaks of the ink.
+  if (chalk) ctx.strokeStyle = ctx.fillStyle;
+  item.lines.forEach((line, i) => {
+    const glyphs = chalk && !line.roll ? textPath(ctx, line.text, b.size, b.weight, face) : null;
+    if (glyphs) chalkLetters(ctx, glyphs, line.x, line.y, measureText(line.text, b.size, b.weight, face), b.size, chalk!, i);
+    else fillLine(ctx, line, b.size, b.weight, face);
+  });
   ctx.restore();
 }
 
@@ -1748,10 +1772,10 @@ export function drawText(ctx: CanvasRenderingContext2D, item: TextItem, paint: P
  * One piece of a line, in the fill style that is set. A digit of a counter on its way to the next is drawn in the
  * window of its cell: the digit it leaves moved up by its share of the pitch, the next one coming up under it.
  */
-function fillLine(ctx: CanvasRenderingContext2D, line: { readonly text: string; readonly x: number; readonly y: number; readonly roll?: TextItem['lines'][number]['roll'] }, size: number, weight: number): void {
+function fillLine(ctx: CanvasRenderingContext2D, line: { readonly text: string; readonly x: number; readonly y: number; readonly roll?: TextItem['lines'][number]['roll'] }, size: number, weight: number, face?: TextFace): void {
   const roll = line.roll;
   if (!roll) {
-    const p = textPath(ctx, line.text, size, weight);
+    const p = textPath(ctx, line.text, size, weight, face);
     if (!p) return;
     ctx.save();
     ctx.translate(line.x, line.y);

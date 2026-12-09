@@ -1622,6 +1622,8 @@ export function text(o: {
   const chalk = chalkOf(where, o.id, o.chalk);
   if (chalk && o.runInk !== undefined) fail(where, 'chalk letters are drawn in one ink: leave runInk out');
   if (chalk && typeof o.count === 'object' && o.count !== null && (o.count as { roll?: unknown }).roll === true) fail(where, 'the rolling digits of a meter are clean print: leave chalk out, or roll');
+  // A counter sets its digits in cells measured in the engine's sans.
+  if (o.face === 'hand' && o.count !== undefined) fail(where, 'a counter is set in the engine\'s sans: leave face out, or count');
   if (typeof o.text !== 'string' || !isStringKey(o.text)) {
     fail(where, `text must be a string-table key such as "title.main", got ${JSON.stringify(o.text)}. On-screen text never appears in scene code: put the words in the shot's string tables`);
   }

@@ -257,7 +257,7 @@ test('stroke: what it refuses', () => {
   // In a shot.
   bad(() => make([stroke(s)], [solidTo('s', { at: 0 })]), /solidTo cannot target "s": the stroke has no dash to close/);
   bad(() => make([circle({ id: 'c', r: 10, fill: 'accent.aqua' })], [solidTo('c', { at: 0 })]), /solidTo cannot target shape "c"; it applies to strokes/);
-  bad(() => make([circle({ id: 'c', r: 10, fill: 'accent.aqua' })], [drawOn('c', { at: 0 })]), /drawOn cannot target shape "c"; it applies to links and strokes/);
+  bad(() => make([circle({ id: 'c', r: 10, fill: 'accent.aqua' })], [drawOn('c', { at: 0 })]), /drawOn cannot target shape "c"; it applies to links, strokes and texts/);
   const linked = [link({ id: 'l', from: 'a', to: 'b', color: 'mid.mist' }), group({ id: 'a' }), group({ id: 'b', at: [100, 0] })];
   bad(() => make(linked, [drawOn('l', { at: 0, to: 0.5 })]), /drawOn\("l"\): to, profile and ramp are for a stroke; a link is drawn on whole/);
   bad(() => make([stroke({ ...s, clipTo: 'nope' })]), /clipTo refers to "nope", which does not exist/);

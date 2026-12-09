@@ -8,7 +8,8 @@
 // (4: the basic plane as segments; 12: all planes as groups).
 
 import { readFileSync } from 'node:fs';
-import { BUNDLED_FONTS, fontFile, type BundledFont } from './fonts.ts';
+import type { TextFace } from '../scene/types.ts';
+import { BUNDLED_FONTS, fontFile, HAND_FONT, type BundledFont } from './fonts.ts';
 
 /** The code points a TrueType file has a glyph for. */
 export function fontCodePoints(file: string): Set<number> {
@@ -102,6 +103,23 @@ export function missingGlyphs(text: string): string[] {
   for (const char of text) {
     if (NO_GLYPH.test(char) || out.includes(char)) continue;
     if (fontOf(char) === null) out.push(char);
+  }
+  return out;
+}
+
+let hand: ReadonlySet<number> | null = null;
+
+/**
+ * The characters of a text that the font of its face lacks, each once, in the order they come: for the handwritten
+ * face, those its own font has not (the sans would draw them among its letters); for the sans, those no bundled font has.
+ */
+export function missingInFace(text: string, face: TextFace): string[] {
+  if (face !== 'hand') return missingGlyphs(text);
+  hand ??= fontCodePoints(fontFile(HAND_FONT));
+  const out: string[] = [];
+  for (const char of text) {
+    if (NO_GLYPH.test(char) || out.includes(char)) continue;
+    if (!hand.has(char.codePointAt(0)!)) out.push(char);
   }
   return out;
 }
