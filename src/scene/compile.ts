@@ -86,6 +86,7 @@ import { COUNT_MARK, rollRefusal } from '../text/count.ts';
 import { isRegion } from '../shape/geometry.ts';
 import { buildBackgroundTrack, type BackgroundTrack } from './background.ts';
 import { buildFillTrack, type FillTrack } from './fill.ts';
+import { buildGradientTrack, gradientColor, paintGradient, uniformLike, type GradientSpec, type GradientTrack, type PaintGradient } from './gradient.ts';
 import type { FormTrack } from './form.ts';
 import { buildOutlineTrack, type OutlineTrack } from './outline.ts';
 import { buildPerspTrack, type PerspTrack } from './space.ts';
@@ -137,6 +138,11 @@ export interface CNode {
    * fill or a line's colour; null for a node that keeps the colour it was given.
    */
   readonly fill: FillTrack | null;
+  /**
+   * A shape whose fill, or a stroke whose colour, is a gradient, or is keyed to one (fillTo, colorTo): the gradient
+   * over time; `fill` then carries the colour that stands for it. Left out: one colour.
+   */
+  readonly gradient?: GradientTrack;
   /** Shapes with a haze: its amount over time (hazeTo), and the noise of its ripples; null for every other node. */
   readonly haze: { readonly amount: RiseTrack; readonly noise: Noise } | null;
   /** An emitter with a rateTo: its rate over time, in particles per second. Left out: it keeps the rate it was given. */
@@ -170,6 +176,8 @@ export interface CNode {
   readonly persp: PerspTrack | null;
   /** Index of the group that lies in a plane and holds this node (its own index for that group), or -1. */
   readonly plane: number;
+  /** A node in a group with the look of an x-ray (look: 'xray'), the group's own included. Left out: drawn as it is. */
+  readonly xray?: true;
   /** A group that lies in a plane and turns on a hinge: its turn about its own x axis and about its own y axis; null for any other node. */
   readonly hinge: { readonly x: RotTrack | null; readonly y: RotTrack | null } | null;
   /** A node whose place in the draw order of its layer is driven: its depth over time; null for a node that keeps the depth it was given. */
@@ -249,7 +257,7 @@ export interface CompiledShot {
   /** Unit vector toward the light, in screen space. */
   readonly light: Vec2;
   readonly cameraNoise: Noise;
-  readonly background: { readonly inner: string; readonly outer: string };
+  readonly background: { readonly inner: string; readonly outer: string; readonly vignetteColor?: string; readonly vignetteFrom?: number };
   readonly atmosphere: string;
   /** The hues the automatic light leans to: those of the palette, or the engine's default lean. */
   readonly tones: ToneHues;
@@ -300,6 +308,12 @@ function ordersChildren(node: SceneNode): boolean {
 /** True for the nodes that have a place of their own: a position, a rotation and a size in their parent's space. */
 export function isPlaced(node: SceneNode): node is Placed {
   return node.type === 'shape' || node.type === 'group' || node.type === 'eye' || node.type === 'stroke' || node.type === 'text';
+}
+
+/** The colour a key of colour gives, where only a colour is taken (a layer of a globe). */
+function plainTo(where: string, to: string | GradientSpec): string {
+  if (typeof to !== 'string') fail(`${where}: to is a gradient; a layer of a globe takes a palette colour`);
+  return to;
 }
 
 function fail(message: string): never {
@@ -492,6 +506,20 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       if (li < 0) fail(`${where}: perspectiveTo names the layer "${key.layer}", which does not exist (layers: ${spec.layers.map((layer) => layer.id).join(', ')})`);
       if (!spec.layers[li]!.perspective) fail(`${where}: perspectiveTo("${key.layer}"): the layer is flat; give it the option perspective to make it a perspective layer`);
       push(perspKeys, li, key);
+      continue;
+    }
+    if (key.kind === 'blurTo' && key.focus !== undefined) {
+      // A pull of the focus of the whole shot: a pull of every layer whose blur comes from its depth, to the blur it has
+      // with the focus at that depth.
+      if (key.at > spec.seconds) fail(`${where}: focusTo starts at ${key.at} s, after the shot ends (${spec.seconds} s)`);
+      const focus = key.focus;
+      const pulled = spec.layers.map((layer, li) => ({ layer, li })).filter(({ layer }) => layer.blur === null && layer.sampledBackdrop === undefined);
+      if (pulled.length === 0) fail(`${where}: focusTo at ${key.at} s: no layer takes its blur from its depth (every one has a blur of its own, or samples a backdrop); pull them one by one with blurTo`);
+      for (const { layer, li } of pulled) {
+        const away = layer.depth - focus;
+        const to = Math.min(200, away >= 0 ? spec.camera.focus.far * away : spec.camera.focus.near * -away);
+        push(blurKeys, li, { ...key, layer: layer.id, to, focus: undefined });
+      }
       continue;
     }
     if (key.kind === 'blurTo') {
@@ -707,6 +735,9 @@ export function compileShot(spec: ShotSpec): CompiledShot {
   const perspTracks: (PerspTrack | null)[] = spec.layers.map((layer, li) => (layer.perspective ? buildPerspTrack(layer.perspective, perspKeys.get(li) ?? []) : null));
   const planeOf: number[] = [];
   for (const d of drafts) planeOf.push(d.node.type === 'group' && d.node.plane ? d.index : d.parent >= 0 ? planeOf[d.parent]! : -1);
+  // The nodes inside a group with the look of an x-ray, which draw themselves as one.
+  const xrayOf: boolean[] = [];
+  for (const d of drafts) xrayOf.push((d.node.type === 'group' && d.node.look === 'xray') || (d.parent >= 0 && xrayOf[d.parent]!));
   /** The track of one channel of the drives of a node, or null when none of them sets it. */
   const driveTrack = (id: string, channel: string, stride: number, keys: readonly DriveKey[], pick: (k: DriveKey) => readonly number[] | undefined): DriveTrack | null => {
     const segs: DriveSeg[] = [];
@@ -790,6 +821,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
     switch (node.type) {
       case 'shape':
         colors['fill'] = col(node, 'fill', node.fill);
+        node.bokeh?.colors.forEach((ref, k) => (colors[`bokeh${k}`] = col(node, `colors[${k}]`, ref)));
         if (node.rimLight) colors['rimLight'] = col(node, 'rimLight', node.rimLight);
         if (node.side) colors['side'] = col(node, 'side', node.side);
         if (node.haze) {
@@ -1077,6 +1109,30 @@ export function compileShot(spec: ShotSpec): CompiledShot {
     }
 
     // A globe whose layers are keyed carries their tracks; any other is the data it was.
+    // A gradient, and the keys of colour that change it: every one of them goes to the gradient's track, and the colour
+    // that stands for each to the plain track, which the light, the glow and the reviews read.
+    const paintKeys = node.type === 'shape' ? fills.get(d.index) : node.type === 'stroke' || node.type === 'link' ? lineColours.get(d.index) : undefined;
+    const ownGradient = node.type === 'shape' || node.type === 'stroke' ? node.gradient : undefined;
+    let gradient: GradientTrack | undefined;
+    if (ownGradient || paintKeys?.some((k) => typeof k.to !== 'string')) {
+      if (node.type === 'link') fail(`${where}: colorTo cannot give the link "${node.id}" a gradient; draw the line as a stroke`);
+      const keyName = node.type === 'shape' ? 'fillTo' : 'colorTo';
+      const resolve = (prop: string) => (ref: string): string => col(node, prop, ref);
+      const plain = colors[node.type === 'shape' ? 'fill' : 'color']!;
+      // A plain fill keyed to a gradient starts as that gradient's form, in its one colour.
+      const first = paintKeys?.find((k) => typeof k.to !== 'string');
+      const start: PaintGradient = ownGradient
+        ? paintGradient(ownGradient, resolve(node.type === 'shape' ? 'fill' : 'color'))
+        : uniformLike(paintGradient(first!.to as GradientSpec, () => plain), plain);
+      try {
+        gradient = buildGradientTrack(`${where}: ${keyName}("${node.id}")`, start, (paintKeys ?? []).map((k) => ({
+          at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp,
+          to: typeof k.to === 'string' ? col(node, `${keyName} at ${k.at} s: to`, k.to) : paintGradient(k.to, resolve(`${keyName} at ${k.at} s: to`)),
+        })));
+      } catch (e) {
+        fail((e as Error).message);
+      }
+    }
     let globeLayers: (GlobeLayerTrack | null)[] | null = null;
     if (node.type === 'shape' && node.globe && node.globe.layers.some((l) => l.id !== undefined && (layerFades.has(l.id) || layerFills.has(l.id)))) {
       globeLayers = node.globe.layers.map((l, k) => {
@@ -1085,7 +1141,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
         return {
           id: l.id,
           opacity: buildOpacityTrack(l.opacity, layerFades.get(l.id) ?? []),
-          fill: fills ? buildFillTrack(colors[`globe.layer${k}`]!, fills.map((f) => ({ at: f.at, dur: f.dur, profile: f.profile, ramp: f.ramp, to: col(node, `fillTo("${l.id}") at ${f.at} s: to`, f.to) }))) : null,
+          fill: fills ? buildFillTrack(colors[`globe.layer${k}`]!, fills.map((f) => ({ at: f.at, dur: f.dur, profile: f.profile, ramp: f.ramp, to: col(node, `fillTo("${l.id}") at ${f.at} s: to`, plainTo(`fillTo("${l.id}")`, f.to)) }))) : null,
         };
       });
     }
@@ -1118,17 +1174,20 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       sun: node.type === 'shape' && node.relief && suns.has(d.index) ? buildSunTrack(node.relief.from, node.relief.high, suns.get(d.index)!) : null,
       // A shape without a fillTo, and a line without a colorTo, have no track: each keeps the colour it was given.
       fill:
-        node.type === 'shape' && fills.has(d.index)
-          ? buildFillTrack(
-              colors['fill']!,
-              fills.get(d.index)!.map((k) => ({ at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp, to: col(node, `fillTo at ${k.at} s: to`, k.to) })),
-            )
-          : (node.type === 'stroke' || node.type === 'link') && lineColours.has(d.index)
+        gradient && gradient.segs.length > 0
+          ? buildFillTrack(gradientColor(gradient.base), gradient.segs.map((g) => ({ at: g.at, dur: g.dur, profile: g.profile, ramp: g.ramp, to: gradientColor(g.to) })))
+          : node.type === 'shape' && fills.has(d.index)
             ? buildFillTrack(
-                colors['color']!,
-                lineColours.get(d.index)!.map((k) => ({ at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp, to: col(node, `colorTo at ${k.at} s: to`, k.to) })),
+                colors['fill']!,
+                fills.get(d.index)!.map((k) => ({ at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp, to: col(node, `fillTo at ${k.at} s: to`, k.to as string) })),
               )
-            : null,
+            : (node.type === 'stroke' || node.type === 'link') && lineColours.has(d.index)
+              ? buildFillTrack(
+                  colors['color']!,
+                  lineColours.get(d.index)!.map((k) => ({ at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp, to: col(node, `colorTo at ${k.at} s: to`, k.to as string) })),
+                )
+              : null,
+      ...(gradient ? { gradient } : {}),
       // A shape without a haze has none: it moves nothing.
       haze: node.type === 'shape' && node.haze ? { amount: buildRiseTrack(node.haze.amount, hazes.get(d.index) ?? []), noise: new Noise(spec.seed, `haze/${node.id}`) } : null,
       // An emitter without a rateTo has no track: it sends out the rate it was given.
@@ -1152,6 +1211,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       away,
       persp: away ? perspTracks[d.layer]! : null,
       plane: planeOf[d.index]!,
+      ...(xrayOf[d.index] ? { xray: true as const } : {}),
       hinge,
       depth,
       form,
@@ -1312,6 +1372,9 @@ export function compileShot(spec: ShotSpec): CompiledShot {
   const background = {
     inner: resolveColorOrFail(palette, spec.background.inner, `${where} background.inner`),
     outer: resolveColorOrFail(palette, spec.background.outer, `${where} background.outer`),
+    // A vignette of a colour of its own, or that starts elsewhere: written only when the shot says so.
+    ...(spec.vignetteColor === undefined ? {} : { vignetteColor: resolveColorOrFail(palette, spec.vignetteColor, `${where} vignette.color`) }),
+    ...(spec.vignetteFrom === undefined ? {} : { vignetteFrom: spec.vignetteFrom }),
   };
   const atmosphere = resolveColorOrFail(palette, spec.atmosphere, `${where} atmosphere`);
   // The keys of the background, with their colours resolved. A shot without any has no track.
@@ -1321,7 +1384,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       : buildBackgroundTrack(
           { ...background, center: spec.background.center, radius: spec.background.radius, atmosphere, vignette: spec.vignette },
           backgroundKeys.map((k) => {
-            const colour = (name: 'inner' | 'outer' | 'atmosphere'): Record<string, string> =>
+            const colour = (name: 'inner' | 'outer' | 'atmosphere' | 'vignetteColor'): Record<string, string> =>
               k[name] === undefined ? {} : { [name]: resolveColorOrFail(palette, k[name], `${where}: backgroundTo at ${k.at} s: ${name}`) };
             return {
               at: k.at,
@@ -1332,6 +1395,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
                 ...colour('inner'),
                 ...colour('outer'),
                 ...colour('atmosphere'),
+                ...colour('vignetteColor'),
                 ...(k.center === undefined ? {} : { center: k.center }),
                 ...(k.radius === undefined ? {} : { radius: k.radius }),
                 ...(k.vignette === undefined ? {} : { vignette: k.vignette }),

@@ -29,19 +29,20 @@ shot({ ...scene, camera: { path: { points: loopPoints([0, -10], [84, 30]), close
 shot({ ...scene, camera: { drift: { speeds: [[0, 30], [4, 30], [6, 240]] } } }); // units/s; or path.speeds
 cameraTo({ at: 2, zoom: 1.6, to: [200, 0], /**/ dur: 1.2, profile: 'ease' }); // zoom, to, or both
 zoomTo({ at: 6, to: 1.15, /**/ dur: 3 }); // zoom alone
-backgroundTo({ at: 3, inner: 'deep.night', /**/ dur: 2, profile: 'ease' }); // + outer, center, radius, atmosphere, vignette
+backgroundTo({ at: 3, inner: 'deep.night', /**/ dur: 2, profile: 'ease' }); // + outer, center, radius, atmosphere, vignette, vignetteColor
 layer({ id: 'far', depth: 1.5, nodes: [] }); // + blur, parallax, tint
-layer({ id: 'room', depth: 0, nodes: [], perspective: { aim: [0, 0, 0], distance: 1600, tilt: 0, turn: 0, focus: { far: 4 } } }); // or true: a space, z away, own camera; + lens; focus: blur by depth (+ near, at: aim)
-perspectiveTo('room', { at: 2, tilt: 50, /**/ dur: 1.6 }); // + aim, distance (a dolly), turn, lens (a zoom)
+layer({ id: 'room', depth: 0, nodes: [], perspective: { aim: [0, 0, 0], distance: 1600, tilt: 0, turn: 0, focus: { far: 4 } } }); // or true: a space, z away; + lens; focus: blur by depth (+ near, at)
+perspectiveTo('room', { at: 2, tilt: 50, /**/ dur: 1.6 }); // + aim, distance, turn, lens
 blurTo('far', { at: 2, to: 0, /**/ dur: 1.2 }); // a focus pull
-cut({ at: 4 }); cameraTo({ at: 4, zoom: 2, dur: 0 }); // dur 0 on a cut: cameraTo, zoomTo, backgroundTo, perspectiveTo, blurTo, fadeTo
+focusTo({ at: 2, depth: -0.5 }); // layers blurred by depth
+cut({ at: 4 }); cameraTo({ at: 4, zoom: 2, dur: 0 }); // dur 0 on a cut: any camera, background, focus or fade key
 ```
 
-- `drift.speed`: units/frame along `heading` (0.3-0.7 px). `wander`: units; `period`: s; `focus`: blur per unit of depth.
-- A `path` replaces `at`, `drift.speed`, `drift.heading`: a closed one with `speed` (units/frame) loops (`loopPoints(center, r | [rx, ry])`), else runs once.
+- `drift.speed`: units/frame along `heading` (0.3-0.7). `wander`: units; `period`: s; `focus`: blur per unit of depth. `vignette: { amount, color, from }`.
+- A `path` replaces `at` and the drift: closed, with `speed` (units/frame), it loops (`loopPoints(center, r | [rx, ry])`).
 - Keys chain. `cameraTo`: `zoom` times the view, `to` its aim; path and drift wait. Under `zoomTo` they run on.
 - A `cut` restarts the push-in and springs.
-- `depth` 0: in focus; positive: far (less parallax, blurred, tinted); to -0.9: near. Far first, then list order, parents first.
+- `depth` 0: in focus; positive: far (less parallax, blurred, tinted); to -0.9: near. Drawn far first, then as listed.
 - A listed node's `depth` (larger: behind) orders a layer. Perspective: `at: [x, y, z]` faces the camera; `region`, `stroke`: `points` of three; a `plane` group lies in it.
 - Dense maps: `sampledBackdrop: { group, frames }`.
 
@@ -54,10 +55,12 @@ polygon({ id: 'hex', fill: 'mid.mist', sides: 6, r: 50, /**/ radius: 8 }); // 0.
 rect({ id: 'tray', fill: 'mid.mist', w: 240, h: 50, /**/ radius: 11 }); // 0.22 of the short side
 blob({ id: 'buddy', fill: 'mid.mist', r: 50, /**/ points: 9, wobble: 0.14, seed: 1 });
 region({ id: 'isle', fill: 'mid.mist', points: [[-200, 0], [0, -120], [200, 0], [0, 40]], /**/ smooth: 1 }); // free-form, no body; <=600 points, lit: false <=4000
-group({ id: 'face', /**/ upright: false, children: [] }); // upright: not turned by its parent; plane: 'floor' | 'wall' | 'side' | { x, y }, back, tall, fog, ground; screen: { size, least, most | keep }
+group({ id: 'face', /**/ upright: false, children: [] }); // upright: not turned by its parent; look: 'xray'; plane: 'floor' | 'wall' | 'side' | { x, y }, back, tall, fog, ground; screen: { size, least, most | keep }
+rect({ id: 'sky', w: 900, h: 600, fill: linear(['deep.night', 'accent.amber']) }); // radial(); strokes, fillTo
+bokeh({ id: 'b', w: 800, h: 400, colors: ['accent.amber'] });
 link({ id: 'wire', from: 'hex', to: 'buddy', color: 'mid.mist', /**/ pulseColor: 'mid.mist', bend: 0.12, width: 7, glow: 0 });
 stroke({ id: 'route', points: [[-300, 0], [0, -80], [300, 0]], color: 'mid.mist', /**/ width: 7, closed: false, smooth: 1, glow: 0 }); // + dash [length,gap], flow (units/s), drawn, pulseColor, least, curveSteps
-label({ id: 'note', text: 'label.dot', target: 'c', fill: 'light.cream', ink: 'deep.night', /**/ side: 'top', size: 38, maxWidth: 420, maxLines: 3 }); // + count; runInk: '2.0 · [Aug 2026]': runs in that ink
+label({ id: 'note', text: 'label.dot', target: 'c', fill: 'light.cream', ink: 'deep.night', /**/ side: 'top', size: 38, maxWidth: 420, maxLines: 3 }); // + count, runInk
 text({ id: 'title', text: 'label.dot', ink: 'light.cream', /**/ size: 38, maxWidth: 600, maxLines: 3, weight: 800, align: 'center' }); // + box: a colour, count, runInk
 circle({ id: 'hut', fill: 'mid.mist', r: 50, rise: 70, roof: { kind: 'cone', height: 40 }, openings: { width: 12, height: 34 } }); // or 'gable', 'hip' (+ ridge; region: run), 'dome'; + contrast, step, rows, shape: 'arch', sill, inset, color
 group({ id: 'town', sort: 'depth', cast: { color: 'deep.night' }, detail: { min: 10 } }); // far to near; shadows (+ opacity, length, dir, soft, over: 'flat', ground: true), plain under min px
@@ -69,8 +72,8 @@ fabric({ id: 'town', blocks: [[[0, 0], [9, 0], [9, 9]]], fills: 'mid.mist' }).no
 ```
 
 - Shape options: `rimLight`, `idle: { amp, period }`, `follow`, `body`, `highlight: false`, `lift`, `soft` (groups too), `rise` (+ `side`; strokes too), `stands` (a sail). `relief`: `reliefHeight`, `samplePixels`, `picture`, `backdrop`, `smooth`, `shadows: true | { color, amount, soft }`.
-- `stroke`: `smooth: 0`: straight; `arcPoints(center, r, from, to)`: arc or ring (degrees).
-- `globe`: layer `drift` (deg/s), `soft`, `id` (`fadeTo`, `fillTo`); `light`: `from`, `lit`, `night`. Children at `[lon, lat, height?]` ride it, hidden behind, heading `rotation`; a `[lon, lat]` `stroke` lies on it.
+- `stroke`: `smooth: 0`: straight; `arcPoints(center, r, from, to)`: arc or ring.
+- `globe`: layer `drift` (deg/s), `soft`, `id` (`fadeTo`, `fillTo`); `light`: `from`, `lit`, `night`. Children at `[lon, lat, height?]` ride it, hidden behind; a `[lon, lat]` `stroke` lies on it.
 - `label`: tail at `target`'s edge on `side`; wraps, then shrinks, never cut. `text`: free-standing; a shape's child: on it; in a `parallax: 0` layer: the frame's.
 
 ## Springs and rigid bodies
@@ -79,7 +82,7 @@ fabric({ id: 'town', blocks: [[[0, 0], [9, 0], [9, 9]]], fills: 'mid.mist' }).no
 capsule({ id: 'tail', fill: 'mid.mist', length: 46, r: 8, origin: 'start', sway: 'springy' }); // swings about its first end; or 'heavy', 'light', 'viscous'
 circle({ id: 'moon', fill: 'light.cream', r: 9, follow: { f: 2.4, z: 0.26, r: 0 } }); // Hz, damping, response: its place lags; groups, labels too
 rect({ id: 'floor', fill: 'mid.mist', at: [0, 400], w: 600, h: 36, body: { kind: 'fixed' } }); // or 'kinematic': keyed, pushes bodies
-circle({ id: 'ball', fill: 'mid.mist', r: 30, body: { kind: 'dynamic', release: 2, velocity: [0, 0], spin: 0, density: 1, appear: 'always' } }); // waits till release (s); velocity units/s, spin deg/s: defaults; 'release': undrawn till then
+circle({ id: 'ball', fill: 'mid.mist', r: 30, body: { kind: 'dynamic', release: 2, velocity: [0, 0], spin: 0, density: 1, appear: 'always' } }); // waits till release (s); units/s, deg/s; 'release': undrawn till then
 shot({ ...scene, /**/ physics: { gravity: 540, linearDamping: 0.35, angularDamping: 0.6, restitution: 0.12, friction: 0.7, prewarm: 0 } });
 ```
 
@@ -165,10 +168,10 @@ common  --lang tag (first table) --width px (1920) --cpu --out file --cache dir
 - `abrupt-start`, `abrupt-stop`: no ease at that end: `'ease'`, `'in'`, `'out'`, or `anticipation`, `overshoot`; speed keys: longer.
 - `mechanical`: one speed between two rests in view: `'ease'`, or enter or leave.
 - `too-fast`: over half its size per frame: slower, larger, a `streak` (1/30 s); a haze: larger `scale`; `flow`: slower; `lens`: lower `zoom`.
-- `spring-ringing`: swings 2.5 s after its target stops: raise `z` or `f`. `spring-no-overshoot`: only lags: lower `f` or `z`, or drop it.
+- `spring-ringing`: swings 2.5 s after its target stops: raise `z` or `f`. `spring-no-overshoot`: only lags: lower `f`, `z`.
 - `dead-area`: only the camera moves for 4 s: add `idle`, a pulse, particles, haze.
-- `overlap`, `energy-spike`: bodies released in each other or a wall, or poured too fast. `tunnelling`: thicker walls, less load. `escape`: below all fixed bodies: widen the ground.
-- `jitter`, `unsettled`: trembling at rest, a pile moving at the end: more `friction`, `angularDamping`; pour earlier. `unseen-hit`: off an undrawn body. `not-finite`: extreme velocity, size or spring `f`.
+- `overlap`, `energy-spike`: bodies released inside each other, or poured too fast. `tunnelling`: thicker walls. `escape`: widen the ground.
+- `jitter`, `unsettled`: trembling, or moving at the end: more `friction`, `angularDamping`. `unseen-hit`: off an undrawn body. `not-finite`: extreme values.
 - `low-contrast` (with `contrast`): a node or its `run` blends in: recolour it.
 
 Not reported: hidden, off frame, behind a `cover`, outside its clip, across a `cut`. Mark what is meant:

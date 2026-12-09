@@ -19,6 +19,7 @@ import { sampleAxis, sampleBend, sampleCount, sampleDrawn, sampleLevel, sampleLi
 import { PARTICLE_STRIDE, PARTICLE_TAIL_STRIDE, PARTICLE_VELOCITY_STRIDE, type Bake } from '../physics/cache.ts';
 import { backgroundStep } from '../scene/background.ts';
 import { fillStep } from '../scene/fill.ts';
+import { gradientStep } from '../scene/gradient.ts';
 import type { CNode, CompiledShot } from '../scene/compile.ts';
 import {
   castFall,
@@ -898,7 +899,8 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
         s.outline[f] = formWay[i]!;
       }
       if (s.width && n.width) s.width[f] = sampleWidth(n.width, t) * xf.scale;
-      if (s.fill && n.fill && f > 0) s.fill[f] = fillStep(n.fill, (f - 1) / FPS, t);
+      // A gradient that changes: as fast as the stop of it that changes most.
+      if (s.fill && n.fill && f > 0) s.fill[f] = n.gradient ? Math.max(fillStep(n.fill, (f - 1) / FPS, t), gradientStep(n.gradient, (f - 1) / FPS, t)) : fillStep(n.fill, (f - 1) / FPS, t);
       if (s.light && n.sun && f > 0) s.light[f] = sunStep(n.sun, (f - 1) / FPS, t);
 
       if (drawn[i]) {

@@ -25,6 +25,7 @@ import { atmosphereTone, hexToLab, mix } from '../look/color.ts';
 import { pathAt, pathTable } from '../motion/paths.ts';
 import type { Bake } from '../physics/cache.ts';
 import type { CompiledShot } from '../scene/compile.ts';
+import { VIGNETTE_FROM } from '../scene/background.ts';
 import { evaluate, itemColor, itemFill, itemPath, itemShape, stretchPoint, type ClipShape, type FrameState, type Item, type LeafItem } from '../scene/evaluate.ts';
 import { planePoint } from '../scene/space.ts';
 import { STAGE_H, STAGE_W, type ContrastSpec, type IntendedSpec } from '../scene/types.ts';
@@ -154,13 +155,14 @@ function leavesOf(state: FrameState): Leaf[] {
 
 /** The background of a frame at a place of the screen: its gradient, and the vignette over it. */
 function backgroundAt(c: CompiledShot, state: FrameState, x: number, y: number): string {
-  const bg = state.background ?? { inner: c.background.inner, outer: c.background.outer, center: c.spec.background.center, radius: c.spec.background.radius, vignette: c.spec.vignette };
+  const bg = state.background ?? { ...c.background, center: c.spec.background.center, radius: c.spec.background.radius, vignette: c.spec.vignette };
   const t = Math.min(1, Math.hypot(x - bg.center[0] * STAGE_W, y - bg.center[1] * STAGE_H) / (bg.radius * STAGE_W));
   const sky = mix(bg.inner, bg.outer, t);
   if (bg.vignette <= 0) return sky;
   const half = Math.hypot(STAGE_W / 2, STAGE_H / 2);
-  const g = Math.min(1, Math.max(0, (Math.hypot(x - STAGE_W / 2, y - STAGE_H / 2) / half - 0.45) / 0.55));
-  return mix(sky, bg.outer, g * bg.vignette);
+  const from = bg.vignetteFrom ?? VIGNETTE_FROM;
+  const g = Math.min(1, Math.max(0, (Math.hypot(x - STAGE_W / 2, y - STAGE_H / 2) / half - from) / (1 - from)));
+  return mix(sky, bg.vignetteColor ?? bg.outer, g * bg.vignette);
 }
 
 interface Probe {

@@ -5,7 +5,7 @@
 // Opacity is not applied here: a faded node arrives wrapped in a group, and the
 // compositor fades the whole group as one picture.
 
-import { DOMMatrix, Path2D, type CanvasRenderingContext2D } from 'skia-canvas';
+import { DOMMatrix, Path2D, type CanvasGradient, type CanvasRenderingContext2D } from 'skia-canvas';
 import { quadAt, TAU, vrot, type Quad, type Vec2, type Xf } from '../core/math.ts';
 import { atmosphereTone, HIGHLIGHT_HUE, lightTone, mix, SHADOW_HUE, shadowTone, withAlpha } from '../look/color.ts';
 import { litParts } from '../look/light.ts';
@@ -24,6 +24,9 @@ import { projectedLine } from './projected-line.ts';
 import { drawGlobe } from './globe.ts';
 import { framePath } from './fresh.ts';
 import { drawRelief } from './relief.ts';
+import { canvasGradient, pathBox, shapeBox } from './paint.ts';
+import { drawBokeh } from '../fx/bokeh.ts';
+import { drawXrayShape, xrayLine } from '../fx/xray.ts';
 import { ROLL_MIDDLE, ROLL_PITCH } from '../text/count.ts';
 import { ensureFonts, fontString } from '../text/fonts.ts';
 import { splitRuns, type RunSpan } from '../text/runs.ts';
@@ -744,6 +747,11 @@ export function drawShape(ctx: CanvasRenderingContext2D, item: ShapeItem, paint:
     drawGlobe(ctx, item, (hex) => paint.tone('base', hex));
     return;
   }
+  const field = (item.node.node as ShapeNode).bokeh;
+  if (field) {
+    drawBokeh(ctx, field, item.xf, item.time ?? 0, field.colors.map((_, k) => item.node.colors[`bokeh${k}`]!), (hex) => paint.tone('base', hex));
+    return;
+  }
   const lift = item.foot?.lift;
   if (lift) {
     // A body taller than the camera is high: at its whole height, every point mapped by itself (liftedContext).
@@ -811,6 +819,8 @@ function fillShape(ctx: CanvasRenderingContext2D, item: ShapeItem, paint: Paint)
   const base = itemFill(item);
   const shape = itemShape(item);
   const path = shapePath(shape);
+  // A gradient fill is drawn in every tone of the light as a gradient of that tone, stop by stop.
+  const tone = (kind: ToneKind): string | CanvasGradient => (item.gradient ? canvasGradient(ctx, item.gradient, shapeBox(shape), (hex) => paint.tone(kind, hex)) : paint.tone(kind, base));
   ctx.save();
   if (item.upon && item.upon[2] !== 0) standUp(ctx, xf, item.upon);
   else {
@@ -818,26 +828,32 @@ function fillShape(ctx: CanvasRenderingContext2D, item: ShapeItem, paint: Paint)
     ctx.rotate(xf.rot);
     ctx.scale(xf.scale, xf.scale);
   }
-  ctx.fillStyle = paint.tone('base', base);
+  if (item.node.xray) {
+    // In a group with the look of an x-ray: a glowing, translucent body with a bright rim, and no light of its own.
+    drawXrayShape(ctx, framePath(path), tone('base'), paint.tone('base', base), xf.scale);
+    ctx.restore();
+    return;
+  }
+  ctx.fillStyle = tone('base');
   ctx.fill(framePath(path));
   if (node.lit) {
     // The light direction in the shape's own space: the crescents stay on the
     // correct side however the shape is turned.
     const parts = litParts(shape, vrot(paint.light, -xf.rot));
-    ctx.fillStyle = paint.tone('shadow1', base);
+    ctx.fillStyle = tone('shadow1');
     ctx.fill(framePath(parts.shadow));
-    ctx.fillStyle = paint.tone('shadow2', base);
+    ctx.fillStyle = tone('shadow2');
     ctx.fill(framePath(parts.deepShadow));
     const rimLight = item.node.colors['rimLight'];
     if (rimLight) {
       ctx.fillStyle = paint.tone('base', rimLight);
       ctx.fill(framePath(parts.rimLight));
     }
-    ctx.fillStyle = paint.tone('rim', base);
+    ctx.fillStyle = tone('rim');
     ctx.fill(framePath(parts.rim));
     // highlight: false keeps the crescents alone: on a long outline with deep bays the stroke would cut across it.
     if (node.highlight !== false) {
-      ctx.strokeStyle = paint.tone('highlight', base);
+      ctx.strokeStyle = tone('highlight');
       ctx.lineWidth = parts.highlightWidth;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -1380,8 +1396,17 @@ function sideEdges(points: readonly Vec2[], closed: boolean, foot: Foot): Path2D
 /** A stroke: a line along a path, solid or dashed, as far as it is drawn, and the lights that run along it. A wall that stands up is drawn over its side. */
 export function drawStroke(ctx: CanvasRenderingContext2D, item: StrokeItem, paint: Paint): void {
   if (item.foot) strokeSide(ctx, item, item.foot, paint);
-  ctx.strokeStyle = paint.tone('base', itemColor(item));
-  strokeLine(ctx, item);
+  if (item.gradient) {
+    // A gradient along the line, from its first point to its last unless it says otherwise.
+    const path = itemPath(item);
+    ctx.strokeStyle = canvasGradient(ctx, item.gradient, pathBox(path), (hex) => paint.tone('base', hex), [path.points[0]!, path.points[path.points.length - 1]!]);
+  } else ctx.strokeStyle = paint.tone('base', itemColor(item));
+  if (item.node.xray) {
+    ctx.save();
+    xrayLine(ctx, paint.tone('base', itemColor(item)));
+    strokeLine(ctx, item);
+    ctx.restore();
+  } else strokeLine(ctx, item);
   if (item.pulses) {
     const width = itemWidth(item);
     const pulse = item.node.colors['pulseColor'] ?? itemColor(item);

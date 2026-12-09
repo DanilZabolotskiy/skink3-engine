@@ -9,7 +9,7 @@ export { shot, layer, circle, capsule, polygon, rect, blob, region, fillRings, r
 export { SceneError, CAMERA_DEFAULTS, PHYSICS_DEFAULTS, type ShapeOptions } from './scene/build.ts';
 export { moveTo, popIn, popOut, turnTo, scaleTo, fadeTo, bump, drawOn, pulse, openTo, blink, stagger } from './motion/intents.ts';
 export { hop, travel, levelTo, squash, moveTimes, sfx, solidTo, cameraTo, zoomTo, countTo, bendTo, widthTo, riseTo, sunTo, hazeTo, fillTo, colorTo, backgroundTo, reshape } from './motion/intents.ts';
-export { drive, perspectiveTo, blurTo, rateTo, cut, type Driven, type DriveSamples } from './motion/intents.ts';
+export { drive, perspectiveTo, blurTo, focusTo, rateTo, cut, type Driven, type DriveSamples } from './motion/intents.ts';
 export { IntentError, type Key, type SfxKey, type StaggerOrder } from './motion/intents.ts';
 export { MOVE_PROFILES, DEFAULT_RAMP, rampProgress, profilePeak, type MoveProfile, type SpeedKeys } from './motion/curves.ts';
 export { arcPoints, loopPoints, pathLength, pathTable, pathAt, pathHeightAt, type PathSpec, type PathPoint } from './motion/paths.ts';
@@ -18,6 +18,8 @@ export { water, woods, trees, flecks, parcels, houses, logRoad, locator, inside,
 export { fabric, type Fabric, type FabricOptions } from './scene/fabric.ts';
 export type { WaterOptions, WoodsOptions, TreesOptions, FlecksOptions, ParcelsOptions, HousesOptions, LogRoadOptions, LocatorOptions, ScatterOptions } from './scene/map.ts';
 export { reliefHeight } from './scene/ground.ts';
+export { linear, radial, type GradientSpec } from './scene/gradient.ts';
+export { bokeh, type BokehSpec } from './fx/bokeh.ts';
 export { definePalette, checkPalette, resolveColor, PaletteError, ROLES } from './look/palette.ts';
 export type { ColorRef, HueBand, Palette, PaletteIssue, PaletteRule, PaletteSpec, PaletteTones, Role } from './look/palette.ts';
 export { hsv, hexToHsv, lightness, mix } from './look/color.ts';

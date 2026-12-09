@@ -29,6 +29,7 @@ import { TEXT_ALIGNS, type TextAlign } from '../text/block.ts';
 import { rollRefusal } from '../text/count.ts';
 import { isStringKey, type StringTables } from '../text/strings.ts';
 import { compileShot } from './compile.ts';
+import { checkGradient, gradientColor, isGradient, type GradientSpec } from './gradient.ts';
 import { RELIEF_SMOOTH_MAX, smoothHeights } from './ground.ts';
 import { flatten as seenStraightOn, PLANES, type PerspFocus, type PerspSpec, type PlaneAxes } from './space.ts';
 import { CAST_MAX_LENGTH, DETAIL_MAX, EYE_MAX_REACH, FINDING_KINDS_ALL, HAZE_MAX, LINK_MAX_WIDTH, OPENING_SHAPES, RISE_MAX, ROOF_CONTRAST_MAX, ROOF_KINDS, STREAK_MAX } from './types.ts';
@@ -204,6 +205,14 @@ function range(where: string, name: string, value: unknown, min: number, max: nu
   return [lo, hi];
 }
 
+/** A fill or a line's colour: a palette reference, or a gradient (linear(), radial()) and the colour that stands for it. */
+function paintOf(where: string, name: string, value: unknown): { colour: ColorRef; gradient?: GradientSpec } {
+  if (!isGradient(value)) return { colour: color(where, name, value) };
+  // Made by linear() or radial(), or written by hand: checked again either way.
+  const again = wrapShape(where, () => checkGradient(value));
+  return { colour: gradientColor(again), gradient: again };
+}
+
 function color(where: string, name: string, value: unknown): ColorRef {
   if (typeof value !== 'string' || !ROLES.some((r) => value.startsWith(`${r}.`))) {
     fail(where, `${name} must be a palette reference "role.name" with role one of ${ROLES.join(', ')}; got ${JSON.stringify(value)}. Raw colour values are not accepted in scenes`);
@@ -267,8 +276,8 @@ function children(where: string, value: readonly SceneNode[] | undefined): reado
 /** Options every shape factory accepts. */
 export interface ShapeOptions {
   id: string;
-  /** Palette reference, e.g. "mid.violet". */
-  fill: ColorRef;
+  /** Palette reference, e.g. "mid.violet"; or a gradient, linear() or radial(), of palette colours. */
+  fill: ColorRef | GradientSpec;
   /** Position in the parent's space; default [0, 0]. */
   /** [x, y]; listed in a perspective layer, [x, y, z]: the third number is how far away it is. */
   at?: Vec2 | Vec3;
@@ -594,7 +603,10 @@ function shapeNode(where: string, o: ShapeOptions, shape: ShapeSpec, sway: Sprin
     type: 'shape',
     id: idOf(where, o.id),
     shape,
-    fill: color(where, 'fill', o.fill),
+    ...(() => {
+      const p = paintOf(where, 'fill', o.fill);
+      return p.gradient ? { fill: p.colour, gradient: p.gradient } : { fill: p.colour };
+    })(),
     ...place(where, o.at),
     rotation: o.rotation === undefined ? 0 : num(where, 'rotation', o.rotation, -1e5, 1e5),
     scale: o.scale === undefined ? 1 : num(where, 'scale', o.scale, 0.01, 100),
@@ -1133,6 +1145,12 @@ export function group(o: {
   /** Units, up to 200: the group is drawn as one picture, blurred this far: soft shadows, a haze, a cloud. */
   soft?: number;
   /**
+   * 'xray': what is in it is drawn as on an x-ray, as one picture: every shape a translucent body of its own fill that
+   * adds up where shapes overlap, with a bright rim inside its outline, every line in a light tone of its colour, and a
+   * glow round it all. For a ground of a deep colour (a dark navy inset); the ground is the scene's own shape.
+   */
+  look?: 'xray';
+  /**
    * 'depth': the children are drawn far to near at every frame, whatever order they were listed in: bodies that stand
    * in a plane of a perspective layer hide each other rightly from every side the camera turns to, and in a flat layer
    * what stands lower on the screen is drawn over what stands higher. A stroke with a rise among them (a wall, a
@@ -1166,7 +1184,9 @@ export function group(o: {
   sound?: string;
 }): GroupNode {
   const where = `group("${o?.id}")`;
-  checkKeys(where, o, ['id', 'at', 'rotation', 'scale', 'opacity', 'upright', 'children', 'follow', 'idle', 'clipTo', 'sound', 'depth', 'plane', 'back', 'tall', 'ground', 'fog', 'soft', 'sort', 'cast', 'detail', 'screen']);
+  checkKeys(where, o, ['id', 'at', 'rotation', 'scale', 'opacity', 'upright', 'children', 'follow', 'idle', 'clipTo', 'sound', 'depth', 'plane', 'back', 'tall', 'ground', 'fog', 'soft', 'sort', 'cast', 'detail', 'screen', 'look']);
+  if (o.look !== undefined && o.look !== 'xray') fail(where, `look must be "xray", got ${JSON.stringify(o.look)}; leave it out to draw the group as it is`);
+  if (o.look !== undefined && o.plane !== undefined) fail(where, 'look is for a flat group: a group that lies in a plane is drawn through its perspective');
   if (o.sort !== undefined && o.sort !== 'depth') fail(where, `sort must be "depth" (the children are drawn far to near), got ${JSON.stringify(o.sort)}; leave it out to draw them as listed`);
   if (o.upright !== undefined && typeof o.upright !== 'boolean') fail(where, `upright must be true or false, got ${JSON.stringify(o.upright)}`);
   if (o.back !== undefined && o.plane === undefined) fail(where, 'back is for a group that lies in a plane of a perspective layer: give plane');
@@ -1182,6 +1202,7 @@ export function group(o: {
     ...softness(where, o.soft),
     // Written only when they are given: a group without them is the data it always was.
     ...(o.sort === undefined ? {} : { sort: o.sort }),
+    ...(o.look === undefined ? {} : { look: o.look }),
     ...castOf(where, o.cast),
     ...detailOf(where, o.detail),
     ...screenOf(where, o.screen, o.plane !== undefined),
@@ -1198,6 +1219,21 @@ export function group(o: {
     children: children(where, o.children),
     follow: spring(where, 'follow', o.follow),
     idle: idle(where, o.idle),
+  };
+}
+
+/** The vignette of a shot: how far its corners darken, and, only when they are given, toward what and from where. */
+function vignetteOf(where: string, value: unknown): { vignette: number; vignetteColor?: ColorRef; vignetteFrom?: number } {
+  if (value === undefined) return { vignette: 0.5 };
+  if (typeof value === 'number') return { vignette: num(where, 'vignette', value, 0, 1) };
+  if (typeof value !== 'object' || value === null) fail(where, `vignette must be a number 0..1 or { amount, color?, from? }, got ${JSON.stringify(value)}`);
+  const w = `${where} vignette`;
+  checkKeys(w, value, ['amount', 'color', 'from']);
+  const v = value as { amount?: unknown; color?: unknown; from?: unknown };
+  return {
+    vignette: num(w, 'amount', v.amount, 0, 1),
+    ...(v.color === undefined ? {} : { vignetteColor: color(w, 'color', v.color) }),
+    ...(v.from === undefined ? {} : { vignetteFrom: num(w, 'from', v.from, 0, 0.95) }),
   };
 }
 
@@ -1279,7 +1315,8 @@ export function stroke(o: {
   id: string;
   /** The points of the line: [x, y] each; listed in a perspective layer, [x, y, z] each: points of its space. */
   points: readonly Vec2[] | readonly Vec3[];
-  color: ColorRef;
+  /** Palette reference; or a gradient, linear() (default: from its first point to its last) or radial(). */
+  color: ColorRef | GradientSpec;
   /** Default 7. */
   width?: number;
   /** Back to the first point after the last; default false. */
@@ -1369,7 +1406,10 @@ export function stroke(o: {
     id: idOf(where, o.id),
     path,
     width,
-    color: color(where, 'color', o.color),
+    ...(() => {
+      const p = paintOf(where, 'color', o.color);
+      return p.gradient ? { color: p.colour, gradient: p.gradient } : { color: p.colour };
+    })(),
     dash,
     solid: o.solid === undefined ? 0 : num(where, 'solid', o.solid, 0, 1),
     ...place(where, o.at),
@@ -1892,8 +1932,12 @@ export function shot(o: {
   timeline?: Nested<Key>;
   /** Default { from: 'top-left' }. */
   light?: LightSpec;
-  /** 0..1; default 0.5. */
-  vignette?: number;
+  /**
+   * 0..1, how far the corners darken toward the outer colour of the background; default 0.5. Or { amount, color?,
+   * from? }: the colour they darken toward (a palette reference), and where the darkening starts, as a share of the
+   * way from the middle of the frame to a corner (0 to 0.95, default 0.45).
+   */
+  vignette?: number | { amount: number; color?: ColorRef; from?: number };
   camera?: {
     at?: Vec2;
     /** speeds: keys [seconds from the start of the shot, units per second] in place of the one speed (units per frame). */
@@ -2071,7 +2115,7 @@ export function shot(o: {
     light,
     background,
     atmosphere: color(where, 'atmosphere', o.atmosphere),
-    vignette: o.vignette === undefined ? 0.5 : num(where, 'vignette', o.vignette, 0, 1),
+    ...vignetteOf(where, o.vignette),
     camera,
     physics,
     layers: o.layers,

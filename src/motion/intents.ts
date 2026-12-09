@@ -7,6 +7,7 @@ import { FPS } from '../core/time.ts';
 import { DEFAULT_RAMP, MOVE_PROFILES, profileRamps, settleMoments, speedDistance, speedDuration, type MoveProfile, type SpeedKeys } from './curves.ts';
 import { pathLength, type PathSpec } from './paths.ts';
 import { HAZE_MAX, RISE_MAX } from '../scene/types.ts';
+import { checkGradient, isGradient, type GradientSpec } from '../scene/gradient.ts';
 import { MAX_ANTICIPATION_UNITS, MAX_OVERSHOOT_UNITS } from './tracks.ts';
 
 /**
@@ -248,8 +249,8 @@ export interface FillToKey extends Voiced {
   readonly kind: 'fillTo';
   readonly target: string;
   readonly at: number;
-  /** Palette reference: the fill when the key ends. */
-  readonly to: string;
+  /** Palette reference, or a gradient: the fill when the key ends. */
+  readonly to: string | GradientSpec;
   readonly dur: number;
   readonly profile: Exclude<MoveProfile, 'settle'>;
   readonly ramp: number;
@@ -260,8 +261,8 @@ export interface ColorToKey extends Voiced {
   readonly kind: 'colorTo';
   readonly target: string;
   readonly at: number;
-  /** Palette reference: the colour of the line when the key ends. */
-  readonly to: string;
+  /** Palette reference, or a gradient: the colour of the line when the key ends. */
+  readonly to: string | GradientSpec;
   readonly dur: number;
   readonly profile: Exclude<MoveProfile, 'settle'>;
   readonly ramp: number;
@@ -433,6 +434,8 @@ export interface BackgroundToKey extends Voiced {
   readonly atmosphere?: string;
   /** How far the corners darken toward the outer colour when the key ends, 0..1. */
   readonly vignette?: number;
+  /** Palette reference: the colour the corners darken toward when the key ends. */
+  readonly vignetteColor?: string;
   readonly profile: Exclude<MoveProfile, 'settle'>;
   readonly ramp: number;
 }
@@ -496,6 +499,11 @@ export interface BlurToKey extends Voiced {
   readonly at: number;
   /** The blur radius it ends at, in units, as a layer's own `blur`. */
   readonly to: number;
+  /**
+   * A pull of the focus of the whole shot (focusTo, `layer` FOCUS_ALL): the depth it ends at, from which every layer
+   * whose blur comes from its depth takes the blur it ends at; `to` is then not read. Left out: a pull of one layer.
+   */
+  readonly focus?: number;
   readonly dur: number;
   readonly profile: Exclude<MoveProfile, 'settle'>;
   readonly ramp: number;
@@ -1358,20 +1366,28 @@ export function fillTo(id: string, opts: ColourKeyOptions): FillToKey {
 }
 
 /** The options of a colour key (fillTo, colorTo). */
-type ColourKeyOptions = { at: number; to: string; dur?: number; profile?: Exclude<MoveProfile, 'settle'>; ramp?: number };
+type ColourKeyOptions = { at: number; to: string | GradientSpec; dur?: number; profile?: Exclude<MoveProfile, 'settle'>; ramp?: number };
 
 /** A colour key's options, checked, with their defaults. */
 function colourKey(w: string, id: string, opts: ColourKeyOptions): Omit<FillToKey, 'kind'> {
   only(w, opts, ['at', 'to', 'dur', 'profile', 'ramp']);
-  if (typeof opts.to !== 'string' || !/^[a-z]+\.\S+$/.test(opts.to)) {
-    throw new IntentError(`${w}: to must be a palette reference "role.name" such as "accent.amber", got ${JSON.stringify(opts.to)}. Raw colour values are not accepted in scenes`);
-  }
+  let to: string | GradientSpec;
+  if (isGradient(opts.to)) {
+    // A gradient (linear(), radial()): every stop eases to its own colour, opacity and place.
+    try {
+      to = checkGradient(opts.to);
+    } catch (e) {
+      throw new IntentError(`${w}: to: ${(e as Error).message}`);
+    }
+  } else if (typeof opts.to !== 'string' || !/^[a-z]+\.\S+$/.test(opts.to)) {
+    throw new IntentError(`${w}: to must be a palette reference "role.name" such as "accent.amber", or a gradient (linear(), radial()), got ${JSON.stringify(opts.to)}. Raw colour values are not accepted in scenes`);
+  } else to = opts.to;
   const profile = profileOf(w, opts.profile, RAMPED, 'ease');
   if (opts.ramp !== undefined && profile === 'steady') throw new IntentError(`${w}: ramp applies to the profiles ease, in and out`);
   return {
     target: target(w, id),
     at: num(w, 'at', opts.at, MIN_T, MAX_T),
-    to: opts.to,
+    to,
     dur: num(w, 'dur', opts.dur ?? 0.6, 0.05, 600),
     profile,
     ramp: num(w, 'ramp', opts.ramp ?? DEFAULT_RAMP, 0.02, 0.5),
@@ -1848,6 +1864,36 @@ export function blurTo(
   };
 }
 
+/** The layer a pull of the focus of the whole shot (focusTo) names: every layer whose blur comes from its depth. */
+export const FOCUS_ALL = '*';
+
+/**
+ * Pull the focus of the whole shot to another depth at a moment, as a lens is pulled from what is near to what is far:
+ * every layer that takes its blur from its depth (one without a `blur` of its own) runs to the blur it would have if the
+ * camera's focus lay at `depth`: the camera's `focus.far` for every unit of depth behind it, `focus.near` for every
+ * unit in front, so the layer at `depth` comes sharp. It runs as `blurTo` does, on each of those layers, and chains
+ * with their keys.
+ *
+ *   focusTo({ at: 2, depth: 1.2 })    // the far layer comes sharp, the stage softens
+ */
+export function focusTo(opts: { at: number; depth: number; dur?: number; profile?: Exclude<MoveProfile, 'settle'>; ramp?: number }): BlurToKey {
+  const w = 'focusTo';
+  only(w, opts, ['at', 'depth', 'dur', 'profile', 'ramp']);
+  const profile = profileOf(w, opts.profile, RAMPED, 'ease');
+  if (opts.ramp !== undefined && profile === 'steady') throw new IntentError(`${w}: ramp applies to the profiles ease, in and out`);
+  return {
+    kind: 'blurTo',
+    target: null,
+    layer: FOCUS_ALL,
+    at: num(w, 'at', opts.at, MIN_T, MAX_T),
+    to: 0,
+    focus: num(w, 'depth', opts.depth, -0.9, 100),
+    dur: durOrCut(w, opts.dur ?? 1.2, 0.05, 600),
+    profile,
+    ramp: num(w, 'ramp', opts.ramp ?? DEFAULT_RAMP, 0.02, 0.5),
+  };
+}
+
 /**
  * Change the background of the shot at a moment, while everything in it goes
  * on: one sky turns into another. `inner` and `outer` are the colours of its
@@ -1870,16 +1916,17 @@ export function backgroundTo(opts: {
   radius?: number;
   atmosphere?: string;
   vignette?: number;
+  vignetteColor?: string;
   profile?: Exclude<MoveProfile, 'settle'>;
   ramp?: number;
 }): BackgroundToKey {
   const w = 'backgroundTo';
-  only(w, opts, ['at', 'dur', 'inner', 'outer', 'center', 'radius', 'atmosphere', 'vignette', 'profile', 'ramp']);
-  const given = (['inner', 'outer', 'center', 'radius', 'atmosphere', 'vignette'] as const).filter((name) => opts[name] !== undefined);
-  if (given.length === 0) throw new IntentError(`${w}: give what changes: inner, outer, center, radius, atmosphere or vignette`);
+  only(w, opts, ['at', 'dur', 'inner', 'outer', 'center', 'radius', 'atmosphere', 'vignette', 'vignetteColor', 'profile', 'ramp']);
+  const given = (['inner', 'outer', 'center', 'radius', 'atmosphere', 'vignette', 'vignetteColor'] as const).filter((name) => opts[name] !== undefined);
+  if (given.length === 0) throw new IntentError(`${w}: give what changes: inner, outer, center, radius, atmosphere, vignette or vignetteColor`);
   const profile = profileOf(w, opts.profile, RAMPED, 'ease');
   if (opts.ramp !== undefined && profile === 'steady') throw new IntentError(`${w}: ramp applies to the profiles ease, in and out`);
-  const ref = (name: 'inner' | 'outer' | 'atmosphere'): string => {
+  const ref = (name: 'inner' | 'outer' | 'atmosphere' | 'vignetteColor'): string => {
     const value = opts[name];
     if (typeof value !== 'string' || !/^[a-z]+\.\S+$/.test(value)) {
       throw new IntentError(`${w}: ${name} must be a palette reference "role.name" such as "deep.night", got ${JSON.stringify(value)}. Raw colour values are not accepted in scenes`);
@@ -1898,6 +1945,7 @@ export function backgroundTo(opts: {
     ...(opts.radius === undefined ? {} : { radius: num(w, 'radius', opts.radius, 0.05, 5) }),
     ...(opts.atmosphere === undefined ? {} : { atmosphere: ref('atmosphere') }),
     ...(opts.vignette === undefined ? {} : { vignette: num(w, 'vignette', opts.vignette, 0, 1) }),
+    ...(opts.vignetteColor === undefined ? {} : { vignetteColor: ref('vignetteColor') }),
     profile,
     ramp: num(w, 'ramp', opts.ramp ?? DEFAULT_RAMP, 0.02, 0.5),
   };

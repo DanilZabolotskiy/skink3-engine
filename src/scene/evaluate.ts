@@ -43,6 +43,7 @@ import { resolveString } from '../text/strings.ts';
 import { sampleBackground, type BackgroundState } from './background.ts';
 import { BLINK, type CLayer, type CNode, type CompiledShot } from './compile.ts';
 import { sampleFill } from './fill.ts';
+import { sampleGradient, type PaintGradient } from './gradient.ts';
 import { formAt } from './form.ts';
 import { globeFade, globePlace, globeView, surfaceLine, surfacePath, surfaceRuns } from './globe.ts';
 import { regionAt, strokePathAt } from './outline.ts';
@@ -639,6 +640,10 @@ export interface ShapeItem {
   readonly lens?: { readonly look: Vec2; readonly layer: number };
   /** A shape whose fill is keyed (fillTo): the fill it has at this frame (#RRGGBB). Left out: the fill of its node. */
   readonly fill?: string;
+  /** A shape whose fill is a gradient: the gradient at this frame. Left out: one colour. */
+  readonly gradient?: PaintGradient;
+  /** A field of bokeh: the moment, in seconds, its discs are drawn at. Left out: any other shape. */
+  readonly time?: number;
   /** A globe: the moment, in seconds, its turn and the drift of its layers are drawn at. Left out: any other shape. */
   readonly globeAt?: number;
   /**
@@ -719,6 +724,8 @@ export interface StrokeItem {
   readonly width?: number;
   /** A stroke whose colour is keyed (colorTo): the colour it has at this frame (#RRGGBB). Left out: the colour of its node. */
   readonly color?: string;
+  /** A stroke whose colour is a gradient: the gradient at this frame. Left out: one colour. */
+  readonly gradient?: PaintGradient;
   /** A wall that stands up at this frame (a rise above 0): `xf` is its top, and this is where its foot stands. Left out: it lies flat. */
   readonly foot?: Foot;
   /**
@@ -1986,10 +1993,16 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
     return { path: projected };
   };
   // A shape without a fillTo is the item it always was.
-  const filled = (n: CNode): { fill?: string } => (n.fill ? { fill: sampleFill(n.fill, t) } : {});
+  const filled = (n: CNode): { fill?: string; gradient?: PaintGradient } => {
+    const g = n.gradient ? { gradient: sampleGradient(n.gradient, t) } : {};
+    return n.fill ? { fill: sampleFill(n.fill, t), ...g } : g;
+  };
   const sunlit = (n: CNode): { sun?: ShapeItem['sun'] } => (n.sun ? { sun: { ...sampleSun(n.sun, t), least: n.sun.least, most: n.sun.most } } : {});
   // So is a line without a colorTo.
-  const coloured = (n: CNode): { color?: string } => (n.fill ? { color: sampleFill(n.fill, t) } : {});
+  const coloured = (n: CNode): { color?: string; gradient?: PaintGradient } => {
+    const g = n.gradient ? { gradient: sampleGradient(n.gradient, t) } : {};
+    return n.fill ? { color: sampleFill(n.fill, t), ...g } : g;
+  };
   // Where an item is drawn: in its plane for a node that lies in one, else in its layer.
   const placeOf = (index: number): Xf => places?.flat[index] ?? world[index]!;
   // A body that stands up carries where its foot stands; any other item is what it always was.
@@ -2230,7 +2243,7 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
             }
           }
           // A body of a group that says what detail its bodies are worth is plain while it is small: its top alone, where its top is.
-          items.push({ kind: 'shape', node: n, xf, alpha: a, ...reshaped(n), ...filled(n), ...(looks?.has(index) ? { lens: looks.get(index)! } : {}), ...(worth?.plain ? {} : standing(index)), ...(worth ? { detail: worth } : {}), ...upon(n), ...raised(n), ...sunlit(n), ...(node.globe ? { globeAt: t, ...globeLayersAt(n, t) } : {}) });
+          items.push({ kind: 'shape', node: n, xf, alpha: a, ...reshaped(n), ...filled(n), ...(looks?.has(index) ? { lens: looks.get(index)! } : {}), ...(worth?.plain ? {} : standing(index)), ...(worth ? { detail: worth } : {}), ...upon(n), ...raised(n), ...sunlit(n), ...(node.globe ? { globeAt: t, ...globeLayersAt(n, t) } : {}), ...(node.bokeh ? { time: t } : {}) });
           break;
         case 'eye': {
           if (xf.scale <= HIDDEN) break;

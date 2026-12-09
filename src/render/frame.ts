@@ -10,6 +10,7 @@ import { withAlpha } from '../look/color.ts';
 import { GLOW } from '../look/light.ts';
 import type { Bake } from '../physics/cache.ts';
 import type { CNode, CompiledShot } from '../scene/compile.ts';
+import { VIGNETTE_FROM } from '../scene/background.ts';
 import { evaluate, flatItems, itemFill, itemPath, itemShape, itemWidth, type ClipItem, type ClipShape, type FrameState, type GroupItem, type HazeItem, type Item, type LayerState, type LeafItem, type PlaneItem, type ShapeItem, type StretchItem, type StrokeItem } from '../scene/evaluate.ts';
 import { STAGE_H, STAGE_W, type GroupNode, type LinkNode, type ShapeNode, type StrokeNode } from '../scene/types.ts';
 import { containsPoint, transformOutline, outlineOf, shapeExtent, unionOutline } from '../shape/geometry.ts';
@@ -1121,7 +1122,7 @@ function drawStateWith(scratch: Scratch, c: CompiledShot, state: FrameState, opt
   const retainedLayers = new Set<number>();
   for (const index of retained?.keys() ?? []) retainedLayers.add(c.nodes[index]!.layer);
   // The background of this frame: what the shot says, or what its keys have made of it by now.
-  const bg = state.background ?? { inner: c.background.inner, outer: c.background.outer, center: spec.background.center, radius: spec.background.radius, atmosphere: c.atmosphere, vignette: spec.vignette };
+  const bg = state.background ?? { ...c.background, center: spec.background.center, radius: spec.background.radius, atmosphere: c.atmosphere, vignette: spec.vignette };
 
   // In a shot with covers or clips, a glowing shape lights its surroundings only as far as it can be seen.
   const hides = c.covers.length > 0 || c.clips;
@@ -1216,15 +1217,16 @@ function drawStateWith(scratch: Scratch, c: CompiledShot, state: FrameState, opt
     }
   }
 
-  // 4. Vignette toward the background's outer colour (never toward gray or black).
+  // 4. Vignette toward the background's outer colour, or a colour of its own (never toward gray or black).
   if (bg.vignette > 0) {
     ctx.save();
     const cx = width / 2;
     const cy = height / 2;
     const half = Math.hypot(cx, cy);
-    const g = ctx.createRadialGradient(cx, cy, half * 0.45, cx, cy, half);
-    g.addColorStop(0, withAlpha(bg.outer, 0));
-    g.addColorStop(1, withAlpha(bg.outer, bg.vignette));
+    const toward = bg.vignetteColor ?? bg.outer;
+    const g = ctx.createRadialGradient(cx, cy, half * (bg.vignetteFrom ?? VIGNETTE_FROM), cx, cy, half);
+    g.addColorStop(0, withAlpha(toward, 0));
+    g.addColorStop(1, withAlpha(toward, bg.vignette));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, width, height);
     ctx.restore();

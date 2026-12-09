@@ -17,6 +17,8 @@ import type { PathSpec } from '../motion/paths.ts';
 import type { ShapeSpec } from '../shape/geometry.ts';
 import type { TextAlign } from '../text/block.ts';
 import type { StringTables } from '../text/strings.ts';
+import type { BokehSpec } from '../fx/bokeh.ts';
+import type { GradientSpec } from './gradient.ts';
 import type { PerspSpec, PlaneAxes } from './space.ts';
 
 /** Design size of the stage in units. */
@@ -109,7 +111,12 @@ interface NodeBase {
 export interface ShapeNode extends NodeBase {
   readonly type: 'shape';
   readonly shape: ShapeSpec;
+  /** With a gradient: the colour that stands for it (its light, its glow, the reviews). */
   readonly fill: ColorRef;
+  /** A fill that runs from colour to colour across the shape (linear(), radial()). Left out: one colour. */
+  readonly gradient?: GradientSpec;
+  /** Soft discs of light that drift (bokeh()): the shape is the rect they lie in, and it is not drawn. Left out: a plain shape. */
+  readonly bokeh?: BokehSpec;
   /** 0..1 at the start; fadeTo animates it. The shape and its children fade as one picture. */
   readonly opacity: number;
   /** Automatic light: shadow crescent, lit rim and highlight stroke. */
@@ -417,6 +424,8 @@ export const SHADOW_REACH = 2;
 
 export interface GroupNode extends NodeBase {
   readonly type: 'group';
+  /** 'xray': what is in it is drawn as glowing, translucent forms with a bright rim, as on an x-ray. Left out: as it is. */
+  readonly look?: 'xray';
   /** 0..1 at the start; the whole group fades as one picture. */
   readonly opacity: number;
   /**
@@ -542,6 +551,8 @@ export interface StrokeNode extends NodeBase {
   /** Subdivisions of each authored curve span for the visible stroke. Motion uses the full path table. */
   readonly curveSteps?: 1 | 2 | 4 | 8 | 16;
   readonly type: 'stroke';
+  /** A colour that runs along the line or across it (linear(), radial()); `color` then stands for it. Left out: one colour. */
+  readonly gradient?: GradientSpec;
   /** The points the line runs through, open or closed, joined as the path of a travel is. */
   readonly path: PathSpec;
   readonly width: number;
@@ -985,6 +996,10 @@ export interface ShotSpec {
   readonly atmosphere: ColorRef;
   /** 0..1 darkening of the frame's corners toward the background's outer colour. */
   readonly vignette: number;
+  /** The colour the corners darken toward. Left out: the outer colour of the background. */
+  readonly vignetteColor?: ColorRef;
+  /** Where the darkening starts, as a share of the way from the middle of the frame to a corner. Left out: 0.45. */
+  readonly vignetteFrom?: number;
   readonly camera: CameraSpec;
   readonly physics: PhysicsSpec;
   readonly layers: readonly LayerSpec[];

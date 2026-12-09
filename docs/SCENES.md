@@ -215,7 +215,7 @@ Text is drawn with three bundled typefaces and with no font of the machine, so a
 | `layers` | `layer()[]` | required | in any order; drawn farthest first |
 | `timeline` | keys | `[]` | in any order; nested arrays are flattened |
 | `light` | `{ from }` | `{ from: 'top-left' }` | `'top-left'`, `'top'`, `'top-right'`, `'left'`, `'right'`, `'bottom-left'`, `'bottom'`, `'bottom-right'`, or an angle in degrees |
-| `vignette` | 0..1 | `0.5` | darkening of the corners toward `background.outer` |
+| `vignette` | 0..1, or `{ amount, color?, from? }` | `0.5` | darkening of the corners toward `background.outer`; as an object, `amount` (0..1) toward `color` (a palette reference, default the outer colour), starting `from` (0 to 0.95, default 0.45) of the way from the middle of the frame to a corner |
 | `camera` | see below | see below | drift or a path, push-in, depth of field; the timeline moves it (`cameraTo`) and zooms it (`zoomTo`) at a moment |
 | `physics` | see below | see below | style of the rigid-body world |
 | `intended` | `intended()[]` | `[]` | findings of the motion review, of the physics review or of the contrast review that are what you want, each with a reason (see Motion review, Physics review, Contrast review) |
@@ -377,11 +377,12 @@ shot({
 | `center`, `radius` | as they are | the centre of the gradient in fractions of the frame, and its radius in frame widths, when the key ends |
 | `atmosphere` | as it is | palette reference: the colour far layers fade toward when the key ends |
 | `vignette` | as it is | 0..1: how far the corners darken when the key ends |
+| `vignetteColor` | as it is | palette reference: the colour the corners darken toward when the key ends |
 | `profile`, `ramp` | `'ease'`, `0.3` | how the change is spread, as for a move: `'ease'` from rest to rest, `'steady'`, `'in'`, `'out'` |
 
-- Give at least one of the six; what a key leaves out stays as it is. **Keys chain:** each takes over from what the background is at its moment, also when the key before it is still under way.
+- Give at least one of the seven; what a key leaves out stays as it is. **Keys chain:** each takes over from what the background is at its moment, also when the key before it is still under way.
 - **Colours run round the colour wheel:** hue along the short way, saturation and value straight, as the tint of a layer does. A warm sky that turns cold never passes through gray; it passes through the hues between.
-- **The vignette follows `outer`:** on every frame the corners darken toward the outer colour of that frame.
+- **The vignette follows `outer`:** on every frame the corners darken toward the outer colour of that frame, unless the vignette has a colour of its own (`vignette: { color }` on the shot, or `vignetteColor` on a key); a key that gives one runs from the colour the corners had, round the colour wheel.
 - **The tint of every layer follows `atmosphere`:** far layers are tinted toward the atmosphere of each frame, so the whole depth of the picture turns with the sky. Nodes of the stage (tint 0) keep their colours.
 - A shot without a `backgroundTo` is drawn as it always was. Before the first key the background is exactly what the shot says.
 - A background key is no node's intent: it has no target, no sound and makes no event. Like every key it may start before the shot (a negative `at`): the change is then under way at frame 0.
@@ -403,7 +404,7 @@ cameraTo({ at: 4.2, dur: 0, zoom: 2.4, to: [600, -80] }),                     //
 perspectiveTo('ground', { at: 4.2, dur: 0, tilt: 70 }), blurTo('far', { at: 4.2, dur: 0, to: 12 }),
 ```
 
-- **Keys of no time.** On the frame of a cut, and there alone, six keys may take `dur: 0`: `cameraTo`, `zoomTo`, `backgroundTo`, `perspectiveTo`, `blurTo` and `fadeTo` (of a node, a label, a link, an emitter or a layer of a globe). Each takes its value on that frame and keeps it; keys chain from it as ever. A key of no time at any other moment is refused, with the moment of the cut it would need; so is one shorter than its least duration (0.05 s, 0.1 s for `backgroundTo`). A fade of no time is part of the cut: it makes no sound and takes no `sound`.
+- **Keys of no time.** On the frame of a cut, and there alone, seven keys may take `dur: 0`: `cameraTo`, `zoomTo`, `backgroundTo`, `perspectiveTo`, `blurTo`, `focusTo` and `fadeTo` (of a node, a label, a link, an emitter or a layer of a globe). Each takes its value on that frame and keeps it; keys chain from it as ever. A key of no time at any other moment is refused, with the moment of the cut it would need; so is one shorter than its least duration (0.05 s, 0.1 s for `backgroundTo`). A fade of no time is part of the cut: it makes no sound and takes no `sound`.
 - **Two sets in one shot.** Put each set in a group: the second at `opacity: 0`, faded in on the cut, the first faded out. An emitter of the second set runs from the start of the shot at `opacity: 0` (with its `prewarm`), so that it is full on the cut. A match cut puts the new thing at the place and the size of the old one.
 - **The camera starts again.** The push-in starts again from its `from` at each cut, at the speed it has over the shot, so the picture before a cut is what it would be without it; a camera key of no time puts the camera where the second picture needs it, and the drift goes on from there. The keys of the camera's speed (`drift.speeds`, `path.speeds`) may step at a cut: two keys at its moment, the speed before it and the speed after it.
 - **Springs start again** at rest on the frame of a cut: what swung in the first picture does not swing into the second.
@@ -443,6 +444,14 @@ timeline: [blurTo('near', { at: 1.5, to: 14, dur: 1.6 }), blurTo('far', { at: 1.
 ```
 
 A pull makes no sound and moves nothing. The motion review judges it under the subject `(focus:<layer id>)` (see Motion review). A layer that samples a backdrop (`sampledBackdrop`) draws its pictures at one blur, so a pull of its focus is refused.
+
+**A pull of the focus of the whole shot.** `focusTo({ at, depth, dur?, profile?, ramp? })` moves the focus of the camera to a depth: every layer that takes its blur from its depth (one with no `blur` of its own and no `sampledBackdrop`) runs to the blur it would have with the focus there, `camera.focus.far` units for every unit of depth behind it and `camera.focus.near` for every unit in front, so the layer at `depth` comes sharp. `depth` is -0.9 to 100; the rest is as for `blurTo` (1.2 s, `'ease'`, 0 on the frame of a cut), and it is a `blurTo` of each of those layers, chaining with their keys. A shot in which every layer has a blur of its own is refused: pull them one by one.
+
+```ts
+camera: { focus: { far: 6, near: 60 } },        // the defaults
+// a near layer at depth -0.4: blurred by 24 until the pull, then sharp; the stage softens by 2.4, the far layer by 8.4
+timeline: [focusTo({ at: 2, depth: -0.4, dur: 1 })],
+```
 
 **A `depth` on a node changes the draw order.** Every placed node listed directly in a layer's `nodes` (a shape, a group, an eye, a stroke, a text) takes `depth`, a number, 0 when left out. The node with the larger depth is drawn first, behind the others; nodes of one depth keep the order of the list. A `drive` may set it over time (see A node that follows a function of time), so that a thing passes in front of another and then behind it. A link is drawn at the mean of the depths of the two nodes it joins; a label and an emitter keep their place in the list, among the nodes of depth 0. Inside a parent the order of the children is the draw order, and a `depth` there is refused. A layer in which no node has a depth is drawn exactly as listed.
 
@@ -532,6 +541,32 @@ All shape factories take these options:
 | `region` | `points`, `smooth?` (1), `back?` | a free-form closed outline through its points, concave allowed (see below); not a rigid body. Listed in a perspective layer, its points may be points of the space, `[x, y, z]` (see A perspective layer) |
 
 A concave form is a `region`, or several shapes composed in a `group`.
+
+#### Gradients
+
+`fill` of a shape, and `color` of a `stroke`, may be a gradient of palette colours instead of one colour: `linear(stops, { angle? | from?, to? })` or `radial(stops, { center?, r? })`. A stop is a palette reference (the stops are then spread evenly from 0 to 1), or `[at, colour]`, or `[at, colour, opacity]`; 2 to 16 stops, in order of `at`.
+
+```ts
+rect({ id: 'sky', w: 1920, h: 560, radius: 0, lit: false, fill: linear(['dark.navy', 'mid.rose', 'accent.amber']) }), // top to bottom
+rect({ id: 'wall', w: 600, h: 400, fill: linear(['dark.plum', 'mid.rose'], { angle: 0 }) }),                           // left to right
+circle({ id: 'pool', r: 500, lit: false, fill: radial([[0, 'accent.amber', 0.45], [1, 'accent.coral', 0]]) }),         // a soft pool of light
+stroke({ id: 'road', points: [[-900, 480], [900, 480]], width: 30, color: linear(['accent.aqua', 'accent.pink']) }),   // first point to last
+```
+
+- **Where it runs, in the node's own units.** A linear gradient runs across the box of the outline at its `angle` (degrees, clockwise from right; 90, top to bottom, when left out), through its middle, from edge to edge; `from` and `to` give its two ends instead. On a stroke with neither, it runs from the line's first point to its last. A radial one runs from `center` (the middle of the box) out to `r` (the farthest side of the box: a circle's own edge). It turns and scales with the node.
+- **The light follows it.** Every tone of the automatic light (the crescents, the rim, the highlight) is the same gradient in that tone; with `lit: false` the shape is the gradient alone. A stop with an opacity below 1 lets what lies behind through: a soft pool of light on a wall is a large circle with `lit: false` and a radial gradient out to opacity 0.
+- **One colour stands for it:** the stop nearest the middle. The halo of a glow, the lift of the background, the reviews and a `fillTo` to a plain colour read that one.
+- **It is keyed.** `fillTo` and `colorTo` take a gradient as `to` (see A colour key).
+
+#### Bokeh
+
+`bokeh({ id, w, h, colors, count?, size?, alpha?, drift?, heading?, wander?, twinkle?, ring?, edge?, seed?, at?, depth?, opacity?, clipTo? })` is a field of soft discs of light, as lights far out of focus are: `count` (24, at most 400) discs of the palette `colors` (1 to 8), each a radius of `size` (`[18, 60]` units) and an opacity of `alpha` (`[0.25, 0.6]`), scattered in the rect `w` by `h` by `seed` (1). They drift together at `drift` (8 units/s) toward `heading` (-90: up), each wandering `wander` (12 units) about its way and breathing by `twinkle` (0.3 of its opacity); a disc that leaves the rect comes back in at the other side, faded across its own diameter, so nothing pops. A disc is brighter at its rim by `ring` (0.35) and soft over `edge` (0.2 of its radius), and it is added to what lies behind as light is (screen).
+
+```ts
+bokeh({ id: 'city', at: [-430, -150], w: 640, h: 280, clipTo: 'window', colors: ['accent.amber', 'accent.pink', 'light.cream'], count: 34, size: [14, 40], seed: 3 }),
+```
+
+The same seed gives the same discs on every frame of every render. It is a shape that is not drawn as one: the rect is its place, its clip and its fade (`fadeTo`, `opacity`), and it has no light, glow or body. The motion review does not count its drift as life.
 
 How a glow is drawn, so that its reach can be planned: a halo around the shape, blurred by 0.2 and by 0.9 of the shape's outer radius (at least 5 and 18 units, at most 14 and 64), and a lift of the background in a soft disc 5.5 outer radii wide. Both grow with the shape, so a long glowing capsule lights a wide part of the sky; both are scaled by `glow` and by the opacity. A shape that waits outside the frame still lifts the part of the frame its disc reaches. `lift` scales the lift alone: `lift: 0` leaves the background as it is and keeps the halo, which a clip or a cover bounds (see Covers, Clipping). The lift takes the colour the fill has at the frame, so a fill keyed with `fillTo` lifts the sky in its new colour.
 
@@ -827,7 +862,7 @@ It also takes `at`, `rotation`, `scale`, `opacity`, `depth` and `sound`, and it 
 - The motion review judges the lens as a shape, and the picture in it as it slides: when the node it looks at moves over its layer, what is round it slides through the lens `zoom` times as fast, and half the width of the lens or more in a frame is `too-fast`, on the channel `lens` (see Motion review).
 - **Its cost** is that of drawing again what it shows, and of a second evaluation of the frame where the frame holds or samples a part of it: on a map of a sea that draws in 17 to 20 ms a frame at 1080p, a lens of 300 px at zoom 3 adds 7 to 10 ms; it does not grow with the size of the map, only with what is in the lens.
 
-### `group({ id, at?, rotation?, scale?, opacity?, upright?, children?, follow?, idle?, clipTo?, sound?, depth?, plane?, back?, tall?, ground?, fog?, soft?, sort?, cast?, detail?, screen? })`
+### `group({ id, at?, rotation?, scale?, opacity?, upright?, children?, follow?, idle?, clipTo?, sound?, depth?, plane?, back?, tall?, ground?, fog?, soft?, sort?, cast?, detail?, screen?, look? })`
 
 An invisible parent. Its children move, turn and scale with it. Like every node it takes `sound`, the key of its voice (see Sound). A group with no children is useful as an anchor: something for a label to point at or for eyes to look at, which the timeline can move.
 
@@ -840,6 +875,13 @@ Its `scale` may be 0.002 to 500, where every other node takes 0.01 to 100: a gro
 `sort`, `cast` and `detail` are for the bodies in the group, the shapes and strokes with a `rise`: the order they are drawn in, their shadows, and how small ones are drawn (see Bodies in a group: shadows, depth order, detail).
 
 `screen: { size, least?, most? }` or `screen: { size, keep }` makes the group a symbol that keeps a size on screen (see A symbol that keeps its size on screen).
+
+`look: 'xray'` draws everything in the group as on an x-ray: every shape a translucent body of its own fill (0.3 opaque) with a band of light inside its edge and a bright rim lifted toward the light, glowing; every line a glowing line in a lighter tone; all of it added to what lies behind as light is, so where parts overlap they glow brighter. The automatic light is not drawn. It reads on a deep, dark ground: an inset is a rect of a deep colour, with the group clipped to it (`clipTo`). A group that lies in a plane takes no `look`.
+
+```ts
+rect({ id: 'inset', at: [610, -330], w: 420, h: 330, radius: 16, lit: false, fill: radial([[0, 'dark.navy'], [1, 'deep.abyss']]) }),
+group({ id: 'clock', at: [610, -330], look: 'xray', clipTo: 'inset', children: [/* its case, face, gears, hand */] }),
+```
 
 `upright: true` makes the group keep its own rotation in the layer's space instead of turning with its parent. It still follows the parent's position and size. Use it for a face on something that rolls or tumbles, such as a rigid body: the eyes stay level while the body turns under them.
 
@@ -1292,19 +1334,20 @@ A key says what should happen to a node and when. The engine supplies the curve.
 | `scaleTo(id, { at, to: [sx, sy], ... })` | placed | `pivot` (`[0, 0]`), `dur` (0.6), `overshoot` (0.15), `profile`, `ramp` (0.3) | changes the width and the height along the node's own axes, for good, about `pivot` (see Size along one axis) |
 | `scaleTo(id, { at, to, ... })` | placed, label | `dur` (0.6), `overshoot` (0.15), `profile`, `ramp` (0.3) | a lasting change of size: grows or shrinks to `to` times the authored size, shoots past it and settles. For things that grow in steps. With a `profile` it has no overshoot and runs as a move with that profile does: for a thing that comes nearer or falls away (see Size on a profile) |
 | `fadeTo(id, { at, to, ... })` | placed, label, link, emitter, a layer of a globe | `dur` (0.5; 0 on the frame of a cut) | fades to the opacity `to` (0..1), smoothly. For things that switch on or off softly, and for translucent shapes; an emitter's particles fade as one picture (see Particles that fade); a layer of a globe by its `id` (see A globe) |
-| `fillTo(shapeId, { at, to, ... })` | shape, a layer of a globe | `dur` (0.6), `profile` (`'ease'`), `ramp` (0.3) | eases the fill to the palette colour `to`, round the colour wheel; keys chain (see A colour key); a layer of a globe by its `id` |
-| `colorTo(lineId, { at, to, ... })` | stroke, link | `dur` (0.6), `profile` (`'ease'`), `ramp` (0.3) | eases the colour of the line to the palette colour `to`, as `fillTo` does a fill (see A colour key) |
+| `fillTo(shapeId, { at, to, ... })` | shape, a layer of a globe | `dur` (0.6), `profile` (`'ease'`), `ramp` (0.3) | eases the fill to the palette colour or the gradient `to`, round the colour wheel; keys chain (see A colour key); a layer of a globe by its `id` |
+| `colorTo(lineId, { at, to, ... })` | stroke, link | `dur` (0.6), `profile` (`'ease'`), `ramp` (0.3) | eases the colour of the line to the palette colour `to` (on a stroke, or a gradient), as `fillTo` does a fill (see A colour key) |
 | `bump(id, { at, ... })` | placed, label | `amount` (0.14) | a quick swell that rings out in about 0.7 s: a reaction, a beat |
 | `drawOn(id, { at, ... })` | link, stroke | `dur` (0.6); a stroke also `to` (1), `profile` (`'ease'`), `ramp` (0.3) | draws the link on from its `from` end, or the stroke from its first point. **It is hidden before `at`**. Once per link; the keys of a stroke chain (see `stroke`) |
 | `countTo(id, { at, to, ... })` | a text or a label with `count` | `dur` (1), `profile` (`'ease'`), `ramp` (0.3), `ratio` (false) | runs the number of a counter to `to`; keys chain (see A counter) |
 | `cameraTo({ at, ... })` | the camera | `dur` (1.2), `zoom`, `to`, `profile` (`'ease'`), `ramp` (0.3) | moves the camera at a moment: to a zoom, to a place, or both; keys chain (see Camera keys) |
 | `zoomTo({ at, to, ... })` | the camera | `dur` (3), `profile` (`'ease'`), `ramp` (0.3) | changes the zoom of the camera at a moment and nothing else: its drift and its path run on under the key; keys chain (see Zoom keys) |
-| `backgroundTo({ at, ... })` | the background | `dur` (2), `inner`, `outer`, `center`, `radius`, `atmosphere`, `vignette`, `profile` (`'ease'`), `ramp` (0.3) | changes the gradient of the shot, the colour far layers fade toward and the vignette at a moment; keys chain (see A background that changes) |
+| `backgroundTo({ at, ... })` | the background | `dur` (2), `inner`, `outer`, `center`, `radius`, `atmosphere`, `vignette`, `vignetteColor`, `profile` (`'ease'`), `ramp` (0.3) | changes the gradient of the shot, the colour far layers fade toward and the vignette at a moment; keys chain (see A background that changes) |
 | `solidTo(strokeId, { at, ... })` | dashed stroke | `to` (1), `dur` (0.6) | closes the gaps of the dashes (`to: 1`) or opens them again (`to: 0`) |
 | `reshape(id, { at, points, ... })` | region, stroke | `dur` (1.2), `smooth`, `profile` (`'ease'`), `ramp` (0.3) | runs every point of the outline to a new place: one form turns into another (see An outline that changes) |
 | `drive(id, { dur, by })` | any node but an emitter | `at` (0), `by` or `samples` | the node follows a function of time that the scene computes: its place, rotation, scale, opacity, depth, and the points of a region or a stroke (see A node that follows a function of time) |
 | `cut({ at })` | the whole picture | | a hard cut inside the shot: on its frame keys may take no time, the push-in and springs start again, and the reviews judge each side on its own (see A hard cut inside a shot) |
 | `blurTo(layerId, { at, to, ... })` | the focus of a layer | `dur` (1.2), `profile` (`'ease'`), `ramp` (0.3) | changes the blur of the layer to `to` (units): a pull of focus; keys chain (see A pull of focus, under `layer`) |
+| `focusTo({ at, depth, ... })` | the focus of the shot | `dur` (1.2), `profile` (`'ease'`), `ramp` (0.3) | moves the focus to `depth`: every layer blurred by its depth runs to its blur there (see A pull of the focus of the whole shot, under `layer`) |
 | `perspectiveTo(layerId, { at, ... })` | the camera of a perspective layer | `dur` (1.6), `aim`, `distance`, `tilt`, `turn`, `lens`, `profile` (`'ease'`), `ramp` (0.3) | moves the camera of that layer: it tilts, goes round, moves in, looks elsewhere; keys chain (see A perspective layer) |
 | `bendTo(linkId, { at, to, ... })` | link | `dur` (0.8), `overshoot` (0.25) | changes the bend of the link: it sags, pulls taut, swings (see A link that sags and pulls taut) |
 | `widthTo(id, { at, to, ... })` | link, stroke | `dur` (0.6), `overshoot` (0.15) | changes the width of the line where it lies: it grows thick or thins, shoots past the new width and settles (see A line whose width changes) |
@@ -1662,6 +1705,7 @@ fillTo('lamp', { at: 5, to: 'accent.coral', dur: 1.2, profile: 'steady' }),
 - Everything drawn from the fill follows it: the shadow crescent, the rim, the highlight, the halo of its glow and the lift of the background. A shape keyed to a colour is drawn exactly as a shape made in that colour.
 - It targets a shape. A group and a text have no fill of their own and are refused; a stroke and a link have a colour, which `colorTo` keys.
 - The contrast review judges the shape by the fill it has at each frame. The motion review flags a fill that pops: one that changes a channel by a third of its range in one frame (see Motion review). A changing fill is life in the frame. A colour key makes no sound.
+- **Gradients.** `to` may be a gradient (`linear()`, `radial()`; see Gradients): every stop eases to its new colour and opacity, round the colour wheel, and the geometry eases too. A gradient runs only to one of its own kind and number of stops; one given by `from` and `to` only to one given so, a radial one with `center` or `r` only to one that gives them too, and a key that gives no geometry keeps the one there is. A plain fill keyed to a gradient starts as that gradient in its one colour; a gradient keyed to a plain colour runs to that colour at every stop. `colorTo` takes them on a stroke alike; a link and a layer of a globe take colours only.
 
 #### The colour of a line
 
@@ -2629,4 +2673,4 @@ For sound, `sceneEvents(c, bake)` returns the events of a shot, `loadBank(file)`
 
 ## What is not there yet
 
-No dissolves or wipes between shots (a hard cut inside one shot is `cut`), no narration, no music and no mix of a film's sound, no keys anchored to words, no bubbles, no scripts beyond Latin, Cyrillic and Greek, no right-to-left text, no double arrows or geometric shapes in the bundled fonts, no soft bodies, ropes with weight, flocks or fluids, no motion blur (particles can be drawn as streaks), no blending of overlapping moves, no size that follows a move which settles, a hop or keys of speed (a size on a profile follows the plain profiles), no corners with different radii, no bodies that are keyed until they are let go (a kinematic body is keyed throughout) and none that can be retired, no way for a scene to follow a baked quantity (the height of a pile), no solid bodies with faces that hide each other (a body with a `rise` is a top over one flat side, drawn in the order of the list), no cast shadows and no light in the space of a perspective layer, no globe seen from close by (a globe is seen from far away, its things on it keep their size), no heights on a globe, and no fabric of a city that changes its level of detail by itself through a deep zoom (two fabrics, faded one into the other, do it). See the roadmap in the README.
+No dissolves or wipes between shots (a hard cut inside one shot is `cut`), no narration, no music and no mix of a film's sound, no keys anchored to words, no bubbles, no scripts beyond Latin, Cyrillic and Greek, no right-to-left text, no double arrows or geometric shapes in the bundled fonts, no soft bodies, ropes with weight, flocks or fluids, no motion blur (particles can be drawn as streaks), no blending of overlapping moves, no size that follows a move which settles, a hop or keys of speed (a size on a profile follows the plain profiles), no corners with different radii, no bodies that are keyed until they are let go (a kinematic body is keyed throughout) and none that can be retired, no way for a scene to follow a baked quantity (the height of a pile), no solid bodies with faces that hide each other (a body with a `rise` is a top over one flat side, drawn in the order of the list), no cast shadows and no light in the space of a perspective layer, no shadow of a group cast onto a wall, no texture or grain on a fill, no globe seen from close by (a globe is seen from far away, its things on it keep their size), no heights on a globe, and no fabric of a city that changes its level of detail by itself through a deep zoom (two fabrics, faded one into the other, do it). See the roadmap in the README.

@@ -98,6 +98,7 @@ function plan(c: CompiledShot, lo: number, hi: number): HeldRange[] {
     n.emitterSlot >= 0 ||
     n.haze ||
     n.globe ||
+    (n.node.type === 'shape' && n.node.bokeh !== undefined) ||
     n.axis ||
     n.stretch;
   const ranges: HeldRange[] = [];
