@@ -62,9 +62,15 @@ export interface CameraTrack {
   readonly zooms?: readonly ZoomSeg[];
   /**
    * The frames of the hard cuts of the shot (cut), in order: the first frame of each picture after the first. The
-   * push-in starts again from its `from` at each, at the speed it has over the shot. Left out in a shot without any.
+   * push-in starts again from its `from` at each, at the speed it has over the shot, or over the picture's own length
+   * (pushIn.span). Left out in a shot without any.
    */
   readonly cuts?: readonly number[];
+  /**
+   * The push-ins the cuts give the pictures after them (cut with push), [from, to], in the order of `cuts`; null
+   * for a cut that gives none. Left out in a shot whose cuts give none.
+   */
+  readonly pushes?: readonly (readonly [number, number] | null)[];
   /** The shakes of the shot (shake), in order of time. Left out in a shot without any. */
   readonly shakes?: readonly ShakeSeg[];
 }
@@ -168,6 +174,7 @@ export function buildCameraTrack(
   zoomKeys: readonly ZoomToKey[] = [],
   cuts: readonly number[] = [],
   shakes: readonly ShakeSeg[] = [],
+  pushes: readonly (readonly [number, number] | null)[] = [],
 ): CameraTrack {
   const segs: CameraSeg[] = [];
   for (const k of keys.slice().sort((p, q) => p.at - q.at)) {
@@ -175,7 +182,11 @@ export function buildCameraTrack(
     segs.push({ at: k.at, dur: k.dur, profile: k.profile, ramp: k.ramp, zoomFrom: now.zoom, zoomTo: k.zoom ?? now.zoom, from: [now.x, now.y], to: k.to ?? [now.x, now.y] });
   }
   // A shot without zoom keys, cuts and shakes has the track it always had.
-  const parts = { ...(cuts.length === 0 ? {} : { cuts: [...cuts] }), ...(shakes.length === 0 ? {} : { shakes: [...shakes] }) };
+  const parts = {
+    ...(cuts.length === 0 ? {} : { cuts: [...cuts] }),
+    ...(pushes.some((p) => p !== null) ? { pushes: [...pushes] } : {}),
+    ...(shakes.length === 0 ? {} : { shakes: [...shakes] }),
+  };
   if (zoomKeys.length === 0) return { segs, ...parts };
   const zooms: ZoomSeg[] = [];
   for (const k of zoomKeys.slice().sort((p, q) => p.at - q.at)) {
@@ -262,11 +273,19 @@ function cameraStill(spec: CameraSpec, noise: Noise, frame: number, frames: numb
   const wx = spec.drift.wander * noise.n1(t / spec.drift.period + 3.1);
   const wy = spec.drift.wander * 0.6 * noise.n1(t / spec.drift.period + 57.9);
   let u = frames > 1 ? frame / (frames - 1) : 0;
-  // A hard cut starts the push-in again from `from`, at the speed it has over the shot: what comes before the cut is
-  // as it would be without it.
-  if (track?.cuts && frames > 1) u = (frame - cutPart(track.cuts, frame, frames).from) / (frames - 1);
+  let push: { readonly from: number; readonly to: number } = spec.pushIn;
+  if (track?.cuts && frames > 1) {
+    const part = cutPart(track.cuts, frame, frames);
+    const own = part.from === 0 ? null : (track.pushes?.[track.cuts.indexOf(part.from)] ?? null);
+    if (own) push = { from: own[0], to: own[1] };
+    // A picture with a push of its own, or a shot that pushes each picture, runs it over the picture's own length.
+    if (own || spec.pushIn.span === 'picture') u = part.to - part.from > 1 ? (frame - part.from) / (part.to - part.from - 1) : 0;
+    // Otherwise a hard cut starts the push-in again from `from`, at the speed it has over the shot: what comes before
+    // the cut is as it would be without it.
+    else u = (frame - part.from) / (frames - 1);
+  }
   // Exponential interpolation: the push-in has a constant apparent speed.
-  const zoom = spec.pushIn.from * (spec.pushIn.to / spec.pushIn.from) ** u;
+  const zoom = push.from * (push.to / push.from) ** u;
   // The zoom keys: a factor of the zoom, on top of whatever places the view.
   const lens = track?.zooms ? zoomKeyed(track.zooms, t) : null;
   if (track && track.segs.length > 0) {

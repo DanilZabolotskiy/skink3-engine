@@ -6,6 +6,7 @@ import {
   backgroundTo,
   bakeShot,
   blurTo,
+  cameraAt,
   cameraTo,
   capsule,
   circle,
@@ -111,7 +112,7 @@ async function findings(spec: ShotSpec): Promise<string[]> {
 test('cut: a key of the timeline without a node; what it refuses', () => {
   assert.deepEqual(cut({ at: 2.5 }), { kind: 'cut', target: null, at: 2.5 });
   assert.throws(() => cut({ at: 0 }), (e: unknown) => e instanceof IntentError && /at must be after the start of the shot/.test(e.message));
-  assert.throws(() => cut({ at: 1, dur: 0 } as never), /cut: unknown option "dur" \(allowed: at\)/);
+  assert.throws(() => cut({ at: 1, dur: 0 } as never), /cut: unknown option "dur" \(allowed: at, push\)/);
   // Six keys may take no time; the others keep their least duration, and none takes one shorter than its least.
   assert.equal(cameraTo({ at: 1, zoom: 2, dur: 0 }).dur, 0);
   assert.equal(zoomTo({ at: 1, to: 2, dur: 0 }).dur, 0);
@@ -188,6 +189,52 @@ test('cut: on its frame the second picture is there whole: camera, background, f
   assert.ok(puck[0] > puck[2] && ball[2] > ball[0], `${puck} ${ball}`);
   // A cut, and what takes no time on it, makes no event of the sound track.
   assert.deepEqual(sceneEvents(c, bake).map((e) => e.kind), []);
+});
+
+test('cut: a push of its own runs over its picture; span picture pushes every picture over its own length', async () => {
+  assert.deepEqual(cut({ at: 2.5, push: [1.1, 1.2] }), { kind: 'cut', target: null, at: 2.5, push: [1.1, 1.2] });
+  assert.throws(() => cut({ at: 1, push: [1.1] as never }), /cut: push is \[from, to\]/);
+  assert.throws(() => cut({ at: 1, push: [1, 30] }), /cut: push\[1\] must be a number in 0\.1\.\.20/);
+  const drift = { speed: 0.5, wander: 0 };
+  assert.throws(() => make([], { camera: { drift, pushIn: { from: 1, to: 1.1, span: 'cut' as never } } }), /span must be "shot" or "picture", got "cut"/);
+  const zooms = (spec: ShotSpec): number[] => {
+    const c = compileShot(spec);
+    return Array.from({ length: c.frames }, (_, f) => cameraAt(c.spec.camera, c.cameraNoise, f, c.frames, c.cameraTrack).zoom);
+  };
+  const near = (got: number, want: number, what: string): void => assert.ok(Math.abs(got - want) < 1e-12, `${what}: ${got} against ${want}`);
+  const L = 239; // the last frame of the shot; each picture of a cut at F lasts 120 frames
+  // Opt-in: the data of a shot without span or a push of its own is what it was, and span 'picture' without a cut
+  // pushes in over the whole shot as before.
+  assert.equal('span' in compileShot(make([cut({ at: AT })])).spec.camera.pushIn, false);
+  assert.equal('pushes' in compileShot(make([cut({ at: AT })])).cameraTrack!, false);
+  assert.deepEqual(zooms(make([], { camera: { drift, pushIn: { from: 1, to: 1.04, span: 'picture' } } })), zooms(make([])));
+
+  // A cut with a push of its own: its picture runs it from `from` on the cut to `to` on its last frame, and the first
+  // picture runs the camera's pushIn over its own length too.
+  const own = zooms(make([cut({ at: AT, push: [1.1, 1.2] })]));
+  near(own[0]!, 1, 'first frame');
+  near(own[F - 1]!, 1.04, 'last frame of the first picture');
+  near(own[F]!, 1.1, 'frame of the cut');
+  near(own[180]!, 1.1 * (1.2 / 1.1) ** (60 / 119), 'middle of the second picture');
+  near(own[L]!, 1.2, 'last frame');
+  // span 'shot' keeps the first picture at the speed of the whole shot; the cut's push is still its own.
+  const mixed = zooms(make([cut({ at: AT, push: [1.1, 1.2] })], { camera: { drift, pushIn: { from: 1, to: 1.04, span: 'shot' } } }));
+  near(mixed[F - 1]!, 1.04 ** (119 / L), 'span shot: the first picture as without a cut');
+  near(mixed[L]!, 1.2, 'span shot: the cut keeps its own push');
+  // span 'picture' with a plain cut: the second picture runs the pushIn again over its own 120 frames.
+  const each = zooms(make([cut({ at: AT })], { camera: { drift, pushIn: { from: 1, to: 1.04, span: 'picture' } } }));
+  near(each[F - 1]!, 1.04, 'span picture: the end of the first picture');
+  near(each[F]!, 1, 'span picture: the start of the second');
+  near(each[L]!, 1.04, 'span picture: the end of the second');
+  // Three pictures of different lengths, one cut with a push and one without: each reaches its own `to` on its last frame.
+  const three = zooms(make([cut({ at: 1.5, push: [1.3, 1.25] }), cut({ at: 2.5 })], { seconds: 4 }));
+  near(three[89]!, 1.04, 'three: first picture');
+  near(three[90]!, 1.3, 'three: a push may pull out');
+  near(three[149]!, 1.25, 'three: second picture');
+  near(three[150]!, 1, 'three: the third picture runs the pushIn');
+  near(three[L]!, 1.04, 'three: third picture');
+  // The motion review judges each side as a shot of its own: the step of the zoom on the cut is no finding.
+  assert.deepEqual(await findings(make([cut({ at: AT, push: [1.1, 1.2] })])), []);
 });
 
 test('cut: a perspective layer and a zoom key take their values at once, and the speed of the camera steps', async () => {

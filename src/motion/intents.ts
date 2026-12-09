@@ -525,6 +525,11 @@ export interface CutKey {
   /** A cut has no node. */
   readonly target: null;
   readonly at: number;
+  /**
+   * The push-in of the picture that starts at the cut, [from, to]: it runs over that picture's own length, from
+   * `from` on the frame of the cut to `to` on its last frame. Left out: the camera's pushIn.
+   */
+  readonly push?: readonly [number, number];
   readonly sound?: undefined;
 }
 
@@ -1569,14 +1574,24 @@ export function cameraTo(opts: { at: number; dur?: number; zoom?: number; to?: V
  * judges each side as a shot of its own: nothing that changes across the cut
  * is a jump or an abrupt start or stop. A cut makes no sound.
  *
+ * `push: [from, to]` gives the picture after the cut a push-in of its own: from
+ * `from` on the frame of the cut to `to` on the last frame of the picture,
+ * whatever its length (each in 0.1..20, as the camera's pushIn). A shot that
+ * gives one pushes every picture over its own length: the first one, and those
+ * after a cut without push, with the camera's pushIn (camera.pushIn.span).
+ *
  *   cut({ at: 4.2 }), cameraTo({ at: 4.2, dur: 0, zoom: 3, to: [600, 0] }), fadeTo('room', { at: 4.2, to: 0, dur: 0 })
+ *   cut({ at: 7, push: [1.1, 1.18] })
  */
-export function cut(opts: { at: number }): CutKey {
+export function cut(opts: { at: number; push?: readonly [number, number] }): CutKey {
   const w = 'cut';
-  only(w, opts, ['at']);
+  only(w, opts, ['at', 'push']);
   const at = num(w, 'at', opts.at, 0, MAX_T);
   if (at <= 0) throw new IntentError(`${w}: at must be after the start of the shot; a shot starts with its first picture`);
-  return { kind: 'cut', target: null, at };
+  if (opts.push === undefined) return { kind: 'cut', target: null, at };
+  if (!Array.isArray(opts.push) || opts.push.length !== 2) throw new IntentError(`${w}: push is [from, to], the zoom of the push-in on the frame of the cut and on the last frame of its picture, e.g. [1, 1.08]`);
+  const push: readonly [number, number] = [num(w, 'push[0]', opts.push[0], 0.1, 20), num(w, 'push[1]', opts.push[1], 0.1, 20)];
+  return { kind: 'cut', target: null, at, push };
 }
 
 /**

@@ -236,7 +236,7 @@ camera: {
 
 - `drift.speed` is the steady travel in units per frame along `heading` (degrees; 0 moves the camera right, so the picture slides left). The norm for the measured drift is 0.3–0.7 px per frame; because far layers move less, a speed of 0.6–0.7 measured about 0.4 on the demo.
 - `drift.wander` adds a slow wobble on top of the travel: up to `wander` units sideways and 0.6 of that up and down, each along its own smooth noise line that changes about once per `period` seconds. It is too slow to carry a drift by itself: 14 units over 6 s add a few hundredths of a pixel per frame to the median speed.
-- `pushIn` zooms from `from` to `to` over the whole shot, at a constant apparent speed.
+- `pushIn` zooms from `from` to `to` over the whole shot, at a constant apparent speed. With `span: 'picture'` it runs over each picture between hard cuts instead: from `from` on the picture's first frame to `to` on its last, whatever its length (see A hard cut inside a shot).
 - `focus` sets the blur per unit of depth behind (`far`) and in front of (`near`) the focus plane.
 - Over a shot the camera travels `speed × 60 × seconds` units. Lay the scene out along that path and check a contact sheet.
 
@@ -408,7 +408,18 @@ perspectiveTo('ground', { at: 4.2, dur: 0, tilt: 70 }), blurTo('far', { at: 4.2,
 
 - **Keys of no time.** On the frame of a cut, and there alone, seven keys may take `dur: 0`: `cameraTo`, `zoomTo`, `backgroundTo`, `perspectiveTo`, `blurTo`, `focusTo` and `fadeTo` (of a node, a label, a link, an emitter or a layer of a globe). Each takes its value on that frame and keeps it; keys chain from it as ever. A key of no time at any other moment is refused, with the moment of the cut it would need (a node that changes at once at any frame: see An instant change); so is one shorter than its least duration (0.05 s, 0.1 s for `backgroundTo`). A fade of no time is part of the cut: it makes no sound and takes no `sound`.
 - **Two sets in one shot.** Put each set in a group: the second at `opacity: 0`, faded in on the cut, the first faded out. An emitter of the second set runs from the start of the shot at `opacity: 0` (with its `prewarm`), so that it is full on the cut. A match cut puts the new thing at the place and the size of the old one.
-- **The camera starts again.** The push-in starts again from its `from` at each cut, at the speed it has over the shot, so the picture before a cut is what it would be without it; a camera key of no time puts the camera where the second picture needs it, and the drift goes on from there. The keys of the camera's speed (`drift.speeds`, `path.speeds`) may step at a cut: two keys at its moment, the speed before it and the speed after it.
+- **The camera starts again.** By default the push-in starts again from its `from` at each cut, at the speed it has over the shot, so the picture before a cut is what it would be without it.
+- **A push for each setup.** `cut({ at, push: [from, to] })` gives the picture after the cut a slow push of its own, from `from` on the frame of the cut to `to` on the last frame of that picture, whatever its length; `to` below `from` pulls out. A shot with such a cut pushes every picture over its own length: the first one, and those after a cut without `push`, run the camera's `pushIn`. `camera.pushIn.span` says it outright: `'picture'` pushes each picture over its own length even without a cut's `push`, and `'shot'` keeps the first picture, and the cuts without `push`, at the speed of the whole shot. The push multiplies the zoom of the camera keys and the zoom keys, as ever.
+
+  ```ts
+  camera: { drift: { speed: 0.4 }, pushIn: { from: 1, to: 1.06 } },  // the first setup: 1 -> 1.06 over its own 3 s
+  timeline: [
+    cut({ at: 3, push: [1.1, 1.18] }),                               // the second: 1.1 -> 1.18 over 2.5 s
+    cameraTo({ at: 3, dur: 0, to: [400, 0] }),
+    cut({ at: 5.5 }),                                                // the third: the pushIn again, over its own length
+  ],
+  ```
+- **The camera is where its keys put it.** A camera key of no time puts the camera where the second picture needs it, and the drift goes on from there. The keys of the camera's speed (`drift.speeds`, `path.speeds`) may step at a cut: two keys at its moment, the speed before it and the speed after it.
 - **Springs start again** at rest on the frame of a cut: what swung in the first picture does not swing into the second.
 - **The reviews.** The motion review judges each side of a cut as a shot of its own: nothing that changes across it is a `jump`, an `abrupt-start` or an `abrupt-stop`, a move that runs into it or out of it is a flow, as at the ends of a shot, and a hold of the frame ends there. The steps across a cut are left out of the life of the background, and `skink3 motion` says where the cuts are; `skink3 graph` draws each as a dashed line. The physics is not cut: bodies go on across it, and a body faded out on a cut is not seen after it.
 - **A sampled backdrop** (`sampledBackdrop`) takes the frames on both sides of a cut as anchors of its own, so it never blends across one.
@@ -1525,7 +1536,7 @@ A key says what should happen to a node and when. The engine supplies the curve.
 | `solidTo(strokeId, { at, ... })` | dashed stroke | `to` (1), `dur` (0.6) | closes the gaps of the dashes (`to: 1`) or opens them again (`to: 0`) |
 | `reshape(id, { at, points, ... })` | region, stroke | `dur` (1.2), `smooth`, `profile` (`'ease'`), `ramp` (0.3) | runs every point of the outline to a new place: one form turns into another (see An outline that changes) |
 | `drive(id, { dur, by })` | any node but an emitter | `at` (0), `by` or `samples` | the node follows a function of time that the scene computes: its place, rotation, scale, opacity, depth, and the points of a region or a stroke (see A node that follows a function of time) |
-| `cut({ at })` | the whole picture | | a hard cut inside the shot: on its frame keys may take no time, the push-in and springs start again, and the reviews judge each side on its own (see A hard cut inside a shot) |
+| `cut({ at, push? })` | the whole picture | `push` [from, to] | a hard cut inside the shot: on its frame keys may take no time, the push-in and springs start again, and the reviews judge each side on its own; `push` gives the picture after it a push-in of its own over its own length (see A hard cut inside a shot) |
 | `swap(id, { at, fill?, points?, smooth? })` | a shape's fill; a stroke's or link's colour; a region's or stroke's outline | | changes the fill, the colour or the outline at once, on the first frame at or after `at`, at any frame: a drawing that changes, as an animator's does; the motion review takes it as intended (see An instant change) |
 | `show(id, { at, to? })`, `hide(id, { at })` | placed, label, link | `to` (1) | shows or hides the node at once, on the first frame at or after `at` (see An instant change) |
 | `shake({ at, amp, ... })` | the picture of the layers | `dur` (0.6), `freq` (8), `decay` (5), `seed` (1), `layers` | trembles the picture about its place by up to `amp` px, dying away; seeded, so a repeat gives the same pixels; the camera is judged without it (see A shake) |

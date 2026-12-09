@@ -42,7 +42,7 @@ shake({ at: 2, amp: 12, /**/ dur: 0.6, freq: 8, decay: 5, seed: 1 }); // px on s
 - `drift.speed`: units/frame along `heading` (0.3-0.7). `wander`: units; `period`: s; `focus`: blur per unit of depth. `vignette: { amount, color, from }`.
 - A `path` replaces `at` and the drift: closed, with `speed` (units/frame), it loops (`loopPoints(center, r | [rx, ry])`).
 - Keys chain. `cameraTo`: `zoom` times the view, `to` its aim; path and drift wait. Under `zoomTo` they run on.
-- A `cut` restarts the push-in and springs.
+- A `cut` restarts the push-in and springs. `cut({ at, push: [from, to] })`: that picture's own push over its own length; then every picture is pushed over its own (`pushIn.span: 'picture' | 'shot'`).
 - `depth` 0: in focus; positive: far (less parallax, blurred, tinted); to -0.9: near. Drawn far first, then as listed.
 - A listed node's `depth` (larger: behind) orders a layer. Perspective: `at: [x, y, z]` faces the camera; `region`, `stroke`: `points` of three; a `plane` group lies in it.
 - Dense maps: `sampledBackdrop: { group, frames }`.
@@ -184,7 +184,7 @@ render  [--workers n] [--chunk f] [--from f] [--to f] [--encoder x264|nvenc] [--
 motion  [--pictures [--top 3]]
 physics as motion
 trail   --node id[,id] [--from f] [--to f] | [--time s,s] [--every k] [--space stage|screen]
-graph   --node id | --camera [--from f] [--to f] | [--time s,s]
+graph   --node id [--point n|centroid] | --camera [--from f] [--to f] | [--time s,s]
 events  as JSON
 sfx     a WAV --bank bank.json [--sheet [--cols 4] [--tile 480]]
 queue   render queue status

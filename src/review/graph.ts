@@ -3,6 +3,10 @@
 // rotation, scale, opacity, the width of a stroke, the change of a fill).
 // Findings of the motion review, or of the physics review, are marked where
 // they were raised. It works for a placed node, an emitter and the camera.
+// For a region or a stroke whose outline changes, a panel shows the travel of
+// the outline as the review judges it; a point of the outline (one of the
+// points it is drawn through, or its centroid) gets the large panel of its own
+// when the series followed it (SampleOptions.point).
 //
 // Every panel has one scale of its own. A move with ease is a hump; a linear
 // move is a plateau with vertical sides; a jump is a single spike; a spring is
@@ -34,6 +38,11 @@ export interface GraphOptions {
   readonly findings?: readonly GraphMark[];
   /** Width in px; default 1600. */
   readonly width?: number;
+  /**
+   * A point of the outline of the subject, a region or a stroke: the index of one of the points it is drawn through,
+   * or 'centroid'. The series must have followed it (sampleMotion or reviewMotion with point).
+   */
+  readonly point?: number | 'centroid';
 }
 
 export interface GraphResult {
@@ -148,6 +157,36 @@ export async function renderGraph(series: MotionSeries, opts: GraphOptions): Pro
         scale[f] = s.scale[f]!;
         if (f > 0 && (s.flags[f - 1]! & DRAWN) !== 0 && !atSeam(series, f)) stage[f] = Math.hypot(s.x[f]! - s.x[f - 1]!, s.y[f]! - s.y[f - 1]!) * zoom[f]!;
       }
+      if (opts.point !== undefined) {
+        const p = series.point;
+        if (!p || p.id !== n.id || p.at !== opts.point) {
+          throw new Error(`graph: the series follows no point ${JSON.stringify(opts.point)} of "${n.id}"; sample it with point: { node: "${n.id}", at: ${JSON.stringify(opts.point)} }`);
+        }
+        const name = p.at === 'centroid' ? 'its centroid' : `its point ${p.at}`;
+        what += `, ${p.at === 'centroid' ? 'centroid' : `point ${p.at}`} of its outline`;
+        const onStage = nan();
+        const within = nan();
+        const px = nan();
+        const py = nan();
+        for (let f = 0; f < F; f++) {
+          if (hidden[f]) continue;
+          px[f] = p.x[f]!;
+          py[f] = p.y[f]!;
+          if (f === 0 || hidden[f - 1] || atSeam(series, f)) continue;
+          onStage[f] = Math.hypot(p.x[f]! - p.x[f - 1]!, p.y[f]! - p.y[f - 1]!) * zoom[f]!;
+          within[f] = Math.hypot(p.ownX[f]! - p.ownX[f - 1]!, p.ownY[f]! - p.ownY[f - 1]!) * zoom[f]!;
+        }
+        panels.push({
+          title: `speed of ${name}, px per frame`,
+          lines: [{ name: 'on the stage (camera frozen)', data: onStage }, { name: 'within its outline (the motion of the node left out)', data: within }],
+          fromZero: true,
+          height: 300,
+          peak: true,
+        });
+        if (changes(px, from, to, 0.5) || changes(py, from, to, 0.5)) {
+          panels.push({ title: `position of ${name} in its layer, units`, lines: [{ name: 'x', data: px }, { name: 'y', data: py }], fromZero: false, height: 120, peak: false });
+        }
+      }
       const lines: Line[] = [{ name: 'on the stage (camera frozen)', data: stage }];
       const attached = n.node.type === 'label' || n.parent >= 0;
       if (attached) {
@@ -157,7 +196,19 @@ export async function renderGraph(series: MotionSeries, opts: GraphOptions): Pro
         for (let f = 1; f < F; f++) if (!hidden[f] && !hidden[f - 1] && !atSeam(series, f)) data[f] = Math.hypot(rel.dx[f]!, rel.dy[f]!);
         lines.push({ name: n.node.type === 'label' ? `relative to "${c.nodes[n.targetIndex]!.id}"` : `relative to "${c.nodes[n.parent]!.id}"`, data });
       }
-      panels.push({ title: 'speed, px per frame', lines, fromZero: true, height: 300, peak: true });
+      // With a point of its outline in the large panel, the speed of the node is a small one.
+      panels.push({ title: 'speed, px per frame', lines, fromZero: true, height: opts.point === undefined ? 300 : 120, peak: opts.point === undefined });
+      // A region or a stroke whose outline is keyed or driven: the travel of the point of it that travels farthest,
+      // as the motion review judges the outline.
+      if (s.outline) {
+        const travel = nan();
+        for (let f = 1; f < F; f++) if (!hidden[f] && !hidden[f - 1] && !atSeam(series, f)) travel[f] = (s.outline[f]! - s.outline[f - 1]!) * zoom[f]!;
+        let most = 0;
+        for (let f = from; f <= to; f++) if (Math.abs(travel[f]!) > most) most = Math.abs(travel[f]!);
+        if (most > 0.05) {
+          panels.push({ title: 'travel of its outline, px per frame (its point that travels farthest)', lines: [{ name: 'outline', data: travel }], fromZero: true, height: 120, peak: false });
+        }
+      }
       if (changes(x, from, to, 0.5) || changes(y, from, to, 0.5)) {
         panels.push({ title: 'position in its layer, units', lines: [{ name: 'x', data: x }, { name: 'y', data: y }], fromZero: false, height: 120, peak: false });
       }

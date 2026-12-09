@@ -1508,7 +1508,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
     clips: nodes.some((n) => n.clipIndex >= 0),
     cameraTrack:
       cameraKeys.length > 0 || zoomKeys.length > 0 || cutFrames.length > 0 || shakeKeys.length > 0
-        ? buildCameraTrack(spec.camera, frames, cameraKeys, zoomKeys, cutFrames, shakes(where, shakeKeys, layers))
+        ? buildCameraTrack(spec.camera, frames, cameraKeys, zoomKeys, cutFrames, shakes(where, shakeKeys, layers), cutPushes(spec, cutFrames))
         : null,
     // A shot without a hard cut is the data it always was.
     ...(cutFrames.length > 0 ? { cuts: cutFrames } : {}),
@@ -1612,6 +1612,15 @@ function hardCuts(where: string, spec: ShotSpec, frames: number): number[] {
     }
   }
   return out;
+}
+
+/** The push-ins the cuts give their pictures (cut with push), by cut in the order of cutFrames; empty when none gives one. */
+function cutPushes(spec: ShotSpec, cutFrames: readonly number[]): (readonly [number, number] | null)[] {
+  const own = new Map<number, readonly [number, number]>();
+  for (const key of spec.timeline as readonly Key[]) {
+    if (key && typeof key === 'object' && key.kind === 'cut' && key.push !== undefined) own.set(cutFrame(key.at), key.push);
+  }
+  return own.size === 0 ? [] : cutFrames.map((f) => own.get(f) ?? null);
 }
 
 /** The name the camera of a perspective layer has in the motion review, and in intended(). */

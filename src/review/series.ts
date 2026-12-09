@@ -310,6 +310,97 @@ export interface MotionSeries {
    * before is a cut, not a motion. Each side of it is judged as a shot of its own. Left out in a shot without any.
    */
   readonly seams?: Uint8Array;
+  /** The point of an outline that was asked for (SampleOptions.point). Left out when none was. */
+  readonly point?: OutlinePointSeries;
+}
+
+/**
+ * One point of the outline of a region or a stroke, frame by frame: one of the points it is drawn through, or its
+ * centroid. A graph of it shows how that part of the outline moves, which the travel of the outline as a whole hides.
+ */
+export interface OutlinePointSeries {
+  readonly node: CNode;
+  readonly id: string;
+  /** The index of the point among those the outline is drawn through, or 'centroid'. */
+  readonly at: number | 'centroid';
+  /** Where it is in the node's layer, in units. */
+  readonly x: Float32Array;
+  readonly y: Float32Array;
+  /** Where it is in the outline itself, at the node's size: the change of the outline alone, the motion of the node left out. */
+  readonly ownX: Float32Array;
+  readonly ownY: Float32Array;
+}
+
+/** The point of an outline to follow (SampleOptions.point): the id of a region or a stroke, and a point of it. */
+export interface OutlinePointOption {
+  readonly node: string;
+  /** The index of one of the points the outline is drawn through (a region's or a polygon's points, a stroke's path points), or 'centroid'. */
+  readonly at: number | 'centroid';
+}
+
+/** The centroid of a closed outline: of the area it holds; the mean of its points when it holds none. */
+function areaCentroid(ring: readonly Vec2[]): Vec2 {
+  let a = 0;
+  let cx = 0;
+  let cy = 0;
+  let mx = 0;
+  let my = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x0, y0] = ring[i]!;
+    const [x1, y1] = ring[(i + 1) % ring.length]!;
+    const cross = x0 * y1 - x1 * y0;
+    a += cross;
+    cx += (x0 + x1) * cross;
+    cy += (y0 + y1) * cross;
+    mx += x0;
+    my += y0;
+  }
+  return Math.abs(a) < 1e-9 ? [mx / ring.length, my / ring.length] : [cx / (3 * a), cy / (3 * a)];
+}
+
+/** The centroid of a line: the middle of its length, each piece of it counted by how long it is. */
+function lineCentroid(path: PathSpec): Vec2 {
+  const { xs, ys } = pathTable(path);
+  let total = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 1; i < xs.length; i++) {
+    const d = Math.hypot(xs[i]! - xs[i - 1]!, ys[i]! - ys[i - 1]!);
+    total += d;
+    cx += ((xs[i]! + xs[i - 1]!) / 2) * d;
+    cy += ((ys[i]! + ys[i - 1]!) / 2) * d;
+  }
+  return total > 0 ? [cx / total, cy / total] : [xs[0]!, ys[0]!];
+}
+
+/** Refuses a point that is no point of the outline of a node, before any frame is sampled. */
+function checkOutlinePoint(c: CompiledShot, o: OutlinePointOption): CNode {
+  const n = c.byId.get(o.node);
+  if (!n) throw new Error(`point: there is no node "${o.node}"`);
+  if (n.node.type !== 'shape' && n.node.type !== 'stroke') throw new Error(`point: "${o.node}" is a ${n.node.type}; a point of an outline belongs to a shape or a stroke`);
+  if (o.at !== 'centroid' && (!Number.isInteger(o.at) || o.at < 0)) throw new Error(`point: give the index of a point (0, 1, ...) or "centroid", got ${JSON.stringify(o.at)}`);
+  return n;
+}
+
+/**
+ * A point of the outline of a region or a stroke at time t, with the transform its node is drawn with: where it is
+ * in the node's layer, and where it is in the outline itself at the node's size.
+ */
+export function outlinePoint(n: CNode, xf: Xf, t: number, at: number | 'centroid'): { layer: Vec2; own: Vec2 } {
+  let p: Vec2;
+  if (n.node.type === 'stroke') {
+    const path = strokePathOf(n, t);
+    if (at === 'centroid') p = lineCentroid(path);
+    else if (at < path.points.length) p = path.points[at]!;
+    else throw new Error(`point: the line of "${n.id}" runs through ${path.points.length} points (0..${path.points.length - 1}); there is no point ${at}`);
+  } else {
+    const shape = shapeOf(n, t);
+    if (at === 'centroid') p = areaCentroid(outlineOf(shape));
+    else if (shape.kind !== 'polygon' || shape.rings) throw new Error(`point: "${n.id}" is a ${shape.kind === 'polygon' ? 'polygon of rings' : shape.kind}, which has no points of its own to follow; give "centroid"`);
+    else if (at < shape.points.length) p = shape.points[at]!;
+    else throw new Error(`point: the outline of "${n.id}" runs through ${shape.points.length} points (0..${shape.points.length - 1}); there is no point ${at}`);
+  }
+  return { layer: xfApply(xf, p), own: [p[0] * xf.scale, p[1] * xf.scale] };
 }
 
 /** True when the step from frame f - 1 to frame f is a hard cut. */
@@ -322,6 +413,8 @@ export interface SampleOptions {
   readonly lang?: string;
   /** Read the particles too (how fast they travel, where they move); default true. */
   readonly particles?: boolean;
+  /** Follow one point of the outline of a region or a stroke too (MotionSeries.point), for a graph of it. */
+  readonly point?: OutlinePointOption;
 }
 
 /** A plate (image()) whose picture drifts in it. */
@@ -576,6 +669,8 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
   }
 
   const f32 = (): Float32Array => new Float32Array(frames);
+  const pointNode = opts.point ? checkOutlinePoint(c, opts.point) : null;
+  const point: OutlinePointSeries | null = pointNode ? { node: pointNode, id: pointNode.id, at: opts.point!.at, x: f32(), y: f32(), ownX: f32(), ownY: f32() } : null;
   const placed: (PlacedSeries | null)[] = c.nodes.map((n): PlacedSeries | null => {
     const type = n.node.type;
     if (type === 'link' || type === 'emitter') return null;
@@ -697,6 +792,11 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
     camera.x[f] = cam.x;
     camera.y[f] = cam.y;
     camera.zoom[f] = cam.keyZoom === undefined ? cam.zoom : cam.zoom * cam.keyZoom;
+    if (point) {
+      const at = outlinePoint(point.node, world[point.node.index]!, t, point.at);
+      [point.x[f], point.y[f]] = at.layer;
+      [point.ownX[f], point.ownY[f]] = at.own;
+    }
     c.layers.forEach((layer, li) => {
       const v = layerView(cam, layer.parallax, li);
       views[li]!.zoom[f] = v.zoom;
@@ -1116,7 +1216,14 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
     seams = new Uint8Array(frames);
     for (const f of c.cuts) seams[f] = 1;
   }
-  const more = { ...(perspectives.length > 0 ? { perspectives } : {}), ...(hazes.length > 0 ? { hazes } : {}), ...(focus.length > 0 ? { focus } : {}), ...(seams ? { seams } : {}), ...(globeLayers.length > 0 ? { globeLayers } : {}) };
+  const more = {
+    ...(perspectives.length > 0 ? { perspectives } : {}),
+    ...(hazes.length > 0 ? { hazes } : {}),
+    ...(focus.length > 0 ? { focus } : {}),
+    ...(seams ? { seams } : {}),
+    ...(globeLayers.length > 0 ? { globeLayers } : {}),
+    ...(point ? { point } : {}),
+  };
 
   if (c.backgroundTrack) {
     const background = f32();

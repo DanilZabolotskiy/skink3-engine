@@ -71,7 +71,7 @@ check   [--bank <bank.json>]        with a bank, a sound key it does not know fa
 motion  [--pictures [--top 3]]      report as text, and as JSON in out/<shot>/motion.json
 physics [--pictures [--top 3]]      report as text, and as JSON in out/<shot>/physics.json
 trail   --node <id[,id...]> [--from <frame>] [--to <frame>] | [--time <s,s>]  [--every <k>] [--space stage|screen]
-graph   --node <id> | --camera      [--from <frame>] [--to <frame>] | [--time <s,s>]
+graph   --node <id> [--point <n>|centroid] | --camera   [--from <frame>] [--to <frame>] | [--time <s,s>]
 events  (no options)                the events as JSON in out/<shot>/events.json
 sfx     --bank <bank.json>          a WAV of 48 kHz, stereo, as long as the shot; its report as text, and as JSON in out/<shot>/sfx.json
         [--sheet [--cols 4] [--tile 480]]   also the sound sheet, out/<shot>/sfx_sheet.png: which event each sound belongs to
@@ -83,6 +83,9 @@ about a second slower a frame: without it, on the GPU, a frame drawn soon after 
 frame of another zoom may differ by a few pixels of a curved edge. --pictures writes
 pictures of the worst few subjects of the report: a trail and a graph for
 motion; a close-up, a trail or a graph, by the kind of finding, for physics.
+--point (of graph) follows one point of the outline of a region or a stroke:
+the index of one of the points it is drawn through, or its centroid; the graph
+shows its speed on the stage and within the outline, and its place.
 --sheet (of sfx) writes the sound sheet of the track: a tile for every sound,
 with the frame it is placed on, the node it comes from ringed, an arrow along
 the way of a move, and the sound, the kind of event and the time written on
@@ -210,6 +213,7 @@ async function run(argv: readonly string[], keep: (lease: RenderLease | null) =>
       force: { type: 'boolean', default: false },
       bake: { type: 'string' },
       node: { type: 'string' },
+      point: { type: 'string' },
       camera: { type: 'boolean', default: false },
       every: { type: 'string' },
       space: { type: 'string' },
@@ -603,14 +607,18 @@ full report: ${file}`);
 
     case 'graph': {
       const subject = flag('camera') ? CAMERA_SUBJECT : (str('node') ?? fail('graph: give --node <id> or --camera'));
+      // A point of the outline of a region or a stroke: an index of the points it is drawn through, or its centroid.
+      const given = str('point');
+      if (given !== undefined && flag('camera')) fail('graph: --point is a point of the outline of a node; give it with --node');
+      const point = given === undefined ? undefined : given === 'centroid' ? 'centroid' as const : /^\d+$/.test(given) ? Number(given) : fail(`graph: --point is the index of a point (0, 1, ...) or "centroid", got "${given}"`);
       const { bake } = await ensureBake(c, common.cacheDir);
-      const { series, report } = reviewMotion(c, bake, { lang: common.lang });
+      const { series, report } = reviewMotion(c, bake, { lang: common.lang, ...(point === undefined ? {} : { point: { node: subject, at: point } }) });
       // Findings an intended exception covers are marked too: the graph shows what happens, wanted or not.
       const findings = [...report.findings, ...report.honoured.flatMap((h) => h.findings)];
       const { renderGraph } = await import('../review/graph.ts');
-      const graph = await renderGraph(series, { subject, ...window('graph'), findings });
+      const graph = await renderGraph(series, { subject, ...window('graph'), findings, ...(point === undefined ? {} : { point }) });
       const whole = graph.from === 0 && graph.to === c.frames - 1;
-      const name = flag('camera') ? 'camera' : subject;
+      const name = flag('camera') ? 'camera' : `${subject}${point === undefined ? '' : point === 'centroid' ? '_centroid' : `_p${point}`}`;
       const file = outFile(`graph_${name}${whole ? '' : `_${String(graph.from).padStart(5, '0')}-${String(graph.to).padStart(5, '0')}`}.png`);
       write(file, graph.png);
       console.log(`graph of ${subject}: frames ${graph.from}-${graph.to}, ${graph.panels.length} panel(s): ${file}`);

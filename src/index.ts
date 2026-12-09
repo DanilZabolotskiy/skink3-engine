@@ -94,7 +94,7 @@ export { eyeOf, perspAt, planeMap, planePoint, project, type Eye, type PerspFocu
 export { bakeShot, ensureBake, bakeKey } from './physics/bake.ts';
 export { Bake, bakeHash, readBake, writeBake, type BakeHeader, type ContactEvent } from './physics/cache.ts';
 export { runChecks, formatReport, checkTextFit, checkGlyphs, type CheckReport, type CheckIssue, type CheckOptions, type GlyphIssue } from './checks/index.ts';
-export { sampleMotion, type MotionSeries, type PlacedSeries, type EmitterSeries, type LinkSeries, type SpringSeries, type SampleOptions } from './review/series.ts';
+export { sampleMotion, outlinePoint, type MotionSeries, type PlacedSeries, type EmitterSeries, type LinkSeries, type SpringSeries, type SampleOptions, type OutlinePointOption, type OutlinePointSeries } from './review/series.ts';
 export { reviewMotion, buildReport, formatMotionReport, formatMotionShort, motionReportJson, type MotionReport, type HonouredException } from './review/report.ts';
 export { FINDING_KINDS, type Finding, type Channel } from './review/detect.ts';
 export type { SpringReport, SpringResponse } from './review/springs.ts';

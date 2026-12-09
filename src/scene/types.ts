@@ -951,8 +951,11 @@ export interface CameraSpec {
      */
     readonly speeds?: SpeedKeys;
   };
-  /** Slow zoom across the whole shot. */
-  readonly pushIn: { readonly from: number; readonly to: number };
+  /**
+   * Slow zoom across the whole shot. With `span: 'picture'` each picture between hard cuts runs it over its own
+   * length, from `from` on its first frame to `to` on its last; written only then.
+   */
+  readonly pushIn: { readonly from: number; readonly to: number; readonly span?: 'picture' };
   /** Depth of field: blur in units per unit of depth, behind and in front of the focus plane. */
   readonly focus: { readonly far: number; readonly near: number };
 }

@@ -14,14 +14,14 @@ Nothing here needs a rendered video.
 ```
 skink3 motion <scene> [--pictures [--top 3]]        the report: text on the terminal, JSON in out/<shot>/motion.json
 skink3 trail  <scene> --node <id[,id...]>  [--from <frame>] [--to <frame>] | [--time <s,s>]  [--every <k>] [--space stage|screen]
-skink3 graph  <scene> --node <id> | --camera        [--from <frame>] [--to <frame>] | [--time <s,s>]
+skink3 graph  <scene> --node <id> [--point <n>|centroid] | --camera   [--from <frame>] [--to <frame>] | [--time <s,s>]
 skink3 check  <scene>                               also shows the findings in short form
 ```
 
 - `motion` prints a summary line, then the findings grouped by subject, the worst first, then one line per spring. It writes the complete report to `out/<shot id>/motion.json`. Findings are warnings: the command always exits with 0.
 - `motion --pictures` also writes a trail and a graph for the worst subjects (three unless `--top` says otherwise) to `out/<shot id>/motion/`. One command gives the list of problems and the pictures of them.
 - `trail` draws one picture: `out/<shot id>/trail_<ids>_<from>-<to>.png`. Without a window it takes the frames in which the nodes move.
-- `graph` draws one picture: `out/<shot id>/graph_<id>.png`. Without a window it shows the whole shot.
+- `graph` draws one picture: `out/<shot id>/graph_<id>.png`. Without a window it shows the whole shot. With `--point` it follows one point of the outline of a region or a stroke (`graph_<id>_p<n>.png`, `graph_<id>_centroid.png`): see Reading a graph.
 - `--from` and `--to` are frames, as in `strip` and `render`; `--time 6.5,7.8` gives the same window in seconds.
 - `check` shows the count by kind and the worst five findings, and points to `motion`. Generated nodes with the same kind of finding take one line. They never fail the checks.
 
@@ -287,6 +287,14 @@ For a node that is attached to something, the speed panel has two lines: its spe
 | a flat line above zero | a flow, or the drift of the camera |
 
 In the small panels a jump is a step, a linear change is a straight ramp, an eased change is an S-curve, and an overshoot is a bump past the new level.
+
+A region or a stroke whose outline is keyed (`reshape`) or driven has a panel of the travel of its outline: the step, in px per frame, of its point that travels farthest, which is what the review judges as the channel `outline`. That point may be any point of the outline, frame by frame, so a finding on an outline is read best on one point of it: `--point <n>` follows the point at index `n` of those the outline is drawn through (a region's or a polygon's `points`, a stroke's path points), `--point centroid` its centroid (of the area of a closed outline, of the length of a line). The point then has the large panel, with two lines: its speed on the stage with the camera frozen, and its speed within its outline, the motion of the node left out; a panel below gives its place in its layer, and the node's own speed is a small panel. A leg drawn as a stroke whose hip is point 0 and whose foot is point 2: `--point 2` is the foot.
+
+```bash
+node bin/skink3.mjs graph <scene> --node leg-l --point 2 --time 1,2.5
+```
+
+In code, the series follows the point when it is asked to: `reviewMotion(c, bake, { point: { node: 'leg-l', at: 2 } })`, then `renderGraph(series, { subject: 'leg-l', point: 2 })`; `series.point` holds its place per frame in its layer (`x`, `y`) and within its outline (`ownX`, `ownY`).
 
 `graph --camera` shows the speed of the camera at depth 0, its position and its zoom. For an emitter the panels are the median speed of its particles in frame, their number, and the share of them that strobes.
 

@@ -2137,7 +2137,12 @@ export function shot(o: {
       /** Keys [seconds from the start of the shot, units per second] in place of speed, profile, ramp and turn. */
       speeds?: readonly (readonly [number, number])[];
     };
-    pushIn?: { from?: number; to?: number };
+    /**
+     * Slow zoom: `from` on the first frame, `to` on the last. span: 'shot' (the default) runs it over the whole shot,
+     * started again at each hard cut at the same speed; 'picture' runs it over each picture between cuts, from `from`
+     * to `to` whatever its length. A shot with a cut that gives its own push is 'picture' unless span says otherwise.
+     */
+    pushIn?: { from?: number; to?: number; span?: 'shot' | 'picture' };
     focus?: { far?: number; near?: number };
   };
   physics?: Partial<PhysicsSpec>;
@@ -2178,7 +2183,12 @@ export function shot(o: {
   if (cam.drift?.speeds !== undefined && cam.drift.speed !== undefined) {
     fail(`${where} camera.drift`, 'speeds says how fast the camera drifts at every moment of the shot; leave speed out');
   }
-  if (cam.pushIn) checkKeys(`${where} camera.pushIn`, cam.pushIn, ['from', 'to']);
+  if (cam.pushIn) checkKeys(`${where} camera.pushIn`, cam.pushIn, ['from', 'to', 'span']);
+  if (cam.pushIn?.span !== undefined && cam.pushIn.span !== 'shot' && cam.pushIn.span !== 'picture') {
+    fail(`${where} camera.pushIn`, `span must be "shot" or "picture", got ${JSON.stringify(cam.pushIn.span)}`);
+  }
+  // A cut with a push of its own pushes every picture over its own length, unless the shot says otherwise.
+  const perPicture = (cam.pushIn?.span ?? (timeline.some((k) => k && typeof k === 'object' && k.kind === 'cut' && k.push !== undefined) ? 'picture' : 'shot')) === 'picture';
   if (cam.focus) checkKeys(`${where} camera.focus`, cam.focus, ['far', 'near']);
   let cameraPath: CameraPathSpec | null = null;
   if (cam.path !== undefined) {
@@ -2239,6 +2249,8 @@ export function shot(o: {
     pushIn: {
       from: num(where, 'camera.pushIn.from', cam.pushIn?.from ?? D.pushIn.from, 0.1, 20),
       to: num(where, 'camera.pushIn.to', cam.pushIn?.to ?? D.pushIn.to, 0.1, 20),
+      // Written only for a push over each picture: a shot without it is the data it always was.
+      ...(perPicture ? { span: 'picture' as const } : {}),
     },
     focus: {
       far: num(where, 'camera.focus.far', cam.focus?.far ?? D.focus.far, 0, 100),
