@@ -1306,7 +1306,7 @@ countTo('meter', { at: 1, to: 104, dur: 4 }),                          // its di
   - It runs between values of 0 or more, stops at whole values of its last place (with `decimals: 2`, at hundredths) and holds at most 15 digits: a `from` or a `countTo` outside that is refused.
   - The motion review judges its digits on a channel of their own, `roll` (see the motion review): an eased count (the default) is sound; one at the profile `'steady'` rolls at one speed between two rests, `mechanical`.
 
-### `eye({ id, r, white, pupil, at?, scale?, opacity?, lookAt?, blink?, open?, reach?, sound?, depth? })`
+### `eye({ id, r, white, pupil, at?, scale?, opacity?, lookAt?, blink?, open?, reach?, iris?, rim?, sound?, depth? })`
 
 A light disc with a pupil. `lookAt` is the id of a node in the same layer that the pupil follows. Eyes blink now and then (`blink: false` turns it off); eyes that share a parent blink together.
 
@@ -1326,6 +1326,8 @@ eye({ id: 'left', at: [-30, -10], r: 26, white: 'light.snow', pupil: 'deep.abyss
 - The lids cut the pupil with the white: a half-shut eye that looks up shows its pupil under the lid.
 - It is set once per eye. Eyes that look together get the same `reach`; a face that turns toward a thing (`turnTo`, `moveTo` of its group) still says more than its pupils do.
 - The motion review does not measure pupils, whatever their reach (see Motion review); their target is judged as any node is.
+
+`iris` and `rim` are colours for a cartoon eye: an iris where the pupil would be, with a pupil half its size and two glints in it, and a ring of ink round the white that closes with the lids. A whole face, with brows, a mouth that talks, expressions and the marks of a feeling, is `face`: see [CHARACTERS.md](CHARACTERS.md), "A face".
 
 A simple creature is a blob with two eyes as children, optionally with `capsule` sticks that `sway`; see `examples/demo/scene.ts`. A character with a body (a torso, a head, arms and legs, mittens and shoes) that poses, walks and holds things is a `figure`: see [CHARACTERS.md](CHARACTERS.md).
 

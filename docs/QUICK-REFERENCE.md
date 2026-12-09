@@ -65,7 +65,7 @@ label({ id: 'note', text: 'label.dot', target: 'c', fill: 'light.cream', ink: 'd
 text({ id: 'title', text: 'label.dot', ink: 'light.cream', /**/ size: 38, maxWidth: 600, maxLines: 3, weight: 800, align: 'center' }); // + box: a colour, count, runInk
 circle({ id: 'hut', fill: 'mid.mist', r: 50, rise: 70, roof: { kind: 'cone', height: 40 }, openings: { width: 12, height: 34 } }); // or 'gable', 'hip' (+ ridge; region: run), 'dome'; + contrast, step, rows, shape: 'arch', sill, inset, color
 group({ id: 'town', sort: 'depth', cast: { color: 'deep.night' }, detail: { min: 10 } }); // far to near; shadows (+ opacity, length, dir, soft, over: 'flat', ground: true), plain under min px
-eye({ id: 'pupil', r: 13, white: 'light.cream', pupil: 'deep.night', lookAt: 'hex', /**/ blink: true, open: 1 }); // + reach: to 0.8 (0.4)
+eye({ id: 'pupil', r: 13, white: 'light.cream', pupil: 'deep.night', lookAt: 'hex', /**/ blink: true, open: 1 }); // + reach: to 0.8 (0.4); iris, rim: colours
 globe({ id: 'earth', r: 300, fill: 'dark.indigo', layers: [{ rings: [globeBlob({ at: [10, 40], r: 8 })], fill: 'mid.mist' }], light: { night: 'deep.night' }, /**/ view: [0, 0], spin: 0, shade: 0.25 }); // rings: [lon, lat]; spin: deg/s east, or keys; + lights, air
 globeBlob({ at: [10, 40], r: 8, /**/ points: 28, wobble: 0.25, stretch: 1, seed: 1 }); // a cloud
 lens({ id: 'loupe', of: 'map', look: 'c', zoom: 3, r: 150, fill: 'light.cream', /**/ width: 4, leader: true }); // or w, h, radius
@@ -76,6 +76,17 @@ fabric({ id: 'town', blocks: [[[0, 0], [9, 0], [9, 9]]], fills: 'mid.mist' }).no
 - `stroke`: `smooth: 0`: straight; `arcPoints(center, r, from, to)`: arc or ring.
 - `globe`: layer `drift` (deg/s), `soft`, `id` (`fadeTo`, `fillTo`); `light`: `from`, `lit`, `night`. Children at `[lon, lat, height?]` ride it, hidden behind; a `[lon, lat]` `stroke` lies on it.
 - `label`: tail at `target`'s edge on `side`; wraps, then shrinks, never cut. `text`: free-standing; a shape's child: on it; in a `parallax: 0` layer: the frame's.
+
+## Faces
+
+```ts
+const mug = face({ id: 'mug', r: 120, ink: 'deep.night', white: 'light.cream', sweat: 'light.cream' }); // mug.node on a head of radius r; + eyes: 'round' ('dot', 'big' + iris), rim, mouth, tongue, expression, expressions, at, lookAt, blink; a mark's colour: blush, sweat, tears, anger, shock
+expression(mug, 'surprised', { at: 2 }); // at once; EXPRESSIONS; mouth: false leaves the mouth out
+talk(mug.mouth, { at: 0.5, envelope: { rate: 60, samples: [0, 0.4, 0.9, 0.3, 0, 0.7, 0] } }); // + from, dur, rest (MOUTH_SHAPES), floor; envelopeOf(readWav(bytes)) makes one
+emote(mug, 'sweat', { at: 1 }); // MARKS; + dur
+```
+
+- Brows, eyes and a mouth placed by `r`; the mouth morphs between 8 forms. A talking mouth is driven: no expression may switch it in that shot. [CHARACTERS.md](CHARACTERS.md), "A face".
 
 ## Springs and rigid bodies
 
@@ -203,7 +214,7 @@ shot({ ...scene, intended: [intended('dot', 'abrupt-start', 'it is kicked')] });
 
 SCENES.md: **The model in one page**; **Minimal example**; **Space, time, units**; **Colours: the palette**; **Text: string tables**; **`shot`**; **`layer`**; **Nodes**; **Timeline: intents**; **A perspective layer**; **A globe**; **A world map**; **Springs: secondary motion**; **Rigid bodies**, **Kinematic bodies**; **Generating content in a scene**; **Checks**; **Motion review**, **Physics review**, **Contrast review**; **Sound**; **Command line**; **From another repository**; **Programmatic use**; **What is not there yet**.
 
-CHARACTERS.md: **A figure**; **Parts and their ids**; **Poses**; **Moves**; **The parts alone**; **The head**.
+CHARACTERS.md: **A figure**; **Parts and their ids**; **Poses**; **Moves**; **The parts alone**; **The head**; **A face**.
 
 MOTION-REVIEW.md, PHYSICS-REVIEW.md: findings, pictures, thresholds.
 

@@ -1,0 +1,202 @@
+// A face: brows, eyes and a mouth (with its teeth and tongue), and the marks of a feeling round them, as plain nodes in
+// one group that a scene puts on any head: a circle, a blob, the head of a figure. Everything is placed and sized by
+// the radius of that head, so one face fits a head of any size. The brows and the mouth are regions whose outlines
+// are worked out from a few numbers (mouth.ts, expressions.ts), so an expression and a voice (talk.ts) change them
+// point for point; the eyes are the engine's eyes, which blink together because they share the face as parent; the
+// marks (emanata.ts) wait hidden until they are called. The colours are the scene's.
+
+import type { Vec2 } from '../core/math.ts';
+import type { ColorRef } from '../look/palette.ts';
+import { checkKeys, eye, fail, group, num, region, SceneError, vec } from '../scene/build.ts';
+import type { GroupNode, SceneNode } from '../scene/types.ts';
+import { markNodes, type Marks } from './emanata.ts';
+import { browPoints, EXPRESSIONS, expressionSpec, mouthFormOf, type ExpressionSpec } from './expressions.ts';
+import { mouthParts, type MouthPlace } from './mouth.ts';
+
+/** The kinds of eyes a face can have: the engine's eye with a pupil, an ink dot, a big eye with an iris and glints. */
+export const EYE_KINDS = ['round', 'dot', 'big'] as const;
+export type EyeKind = (typeof EYE_KINDS)[number];
+
+/**
+ * Where the parts of a face sit, in units of a head of radius 100, by the kind of its eyes: the radius of an eye, how
+ * far each eye is from the middle, how far the eyes are below it (above 0: below), the gap from the top of an eye to
+ * its brow. The size of a brow is BROW_SIZE (expressions.ts).
+ */
+export const FACE_LAYOUT: Readonly<Record<EyeKind, { eye: number; apart: number; eyeY: number; browGap: number }>> = {
+  round: { eye: 15, apart: 33, eyeY: -6, browGap: 12 },
+  dot: { eye: 7.5, apart: 30, eyeY: -4, browGap: 15 },
+  big: { eye: 23, apart: 38, eyeY: -2, browGap: 11 },
+};
+
+/** How far the middle of the mouth is below the middle of the face, in units of a head of radius 100. */
+export const MOUTH_Y = 44;
+
+export interface FaceOptions {
+  /** The id of the face's group; its parts are `<id>-brow-l`, `<id>-eye-l`, `<id>-mouth` and so on. */
+  id: string;
+  /** The radius of the head it sits on: every part is placed and sized by it. */
+  r: number;
+  /** The colour of the brows, the mouth, the pupils and the rims. */
+  ink: ColorRef;
+  /** The colour of the whites, the teeth and the glints. Needed by round and big eyes; without it the mouth has no teeth. */
+  white?: ColorRef;
+  /** The kind of eyes (round). */
+  eyes?: EyeKind;
+  /** Big eyes: the colour of the iris. */
+  iris?: ColorRef;
+  /** A ring of ink round each white (round and big eyes). Left out: none. */
+  rim?: boolean;
+  /** The colour of the inside of the mouth. Left out: the ink. */
+  mouth?: ColorRef;
+  /** The colour of the tongue. Left out: the mouth has none. */
+  tongue?: ColorRef;
+  /** The expression it has at the start (neutral). */
+  expression?: string;
+  /** More named expressions, or other sets for the names it has. */
+  expressions?: Readonly<Record<string, ExpressionSpec>>;
+  /** The middle of the face on the head, in the head's units ([0, 0]): moved aside, the face looks turned that way. */
+  at?: Vec2;
+  /** A node the eyes look at. */
+  lookAt?: string;
+  /** The eyes blink now and then (true). */
+  blink?: boolean;
+  /** The marks of a feeling it can show (emote): each is made only when it is given its colour. */
+  blush?: ColorRef;
+  sweat?: ColorRef;
+  tears?: ColorRef;
+  anger?: ColorRef;
+  shock?: ColorRef;
+}
+
+/** A face's mouth, as talk() and expression() need it. */
+export interface Mouth extends MouthPlace {
+  readonly id: string;
+  readonly teeth: string | null;
+  readonly lowerTeeth: string | null;
+  readonly tongue: string | null;
+  /** The seed of the forms a voice picks. */
+  readonly seed: string;
+}
+
+/** A face: its group, to put on a head, and what its intents need. */
+export interface Face {
+  readonly id: string;
+  /** The group of the face: a child of the head, at its middle. */
+  readonly node: GroupNode;
+  /** The radius of the head. */
+  readonly r: number;
+  readonly eyes: EyeKind;
+  readonly mouth: Mouth;
+  readonly brows: readonly [string, string];
+  /** The middles of the brows at rest, in the face's group. */
+  readonly browAt: readonly [Vec2, Vec2];
+  readonly eyeIds: readonly [string, string];
+  /** The middles of the eyes in the face's group, and their radius. */
+  readonly eyeAt: readonly [Vec2, Vec2];
+  readonly eyeR: number;
+  /** The size the eyes were made at (the `wide` of the first expression): a drive of their size is a factor of it. */
+  readonly wide: number;
+  /** The expressions it knows, by name. */
+  readonly expressions: Readonly<Record<string, ExpressionSpec>>;
+  /** The marks it can show, with what emote() needs of each. */
+  readonly marks: Marks;
+}
+
+/**
+ * A face for a head of radius r. Put its `node` among the head's children, at the head's middle; give its colours as
+ * palette keys. Its intents: expression(face, name, { at }), talk(face.mouth, { at, envelope }), emote(face, mark, { at }).
+ *
+ *   const f = face({ id: 'hero-face', r: 120, ink: 'deep.ink', white: 'light.snow', blush: 'light.rose' });
+ *   circle({ id: 'hero-head', r: 120, fill: 'light.snow', children: [f.node] })
+ */
+export function face(o: FaceOptions): Face {
+  const where = `face("${o?.id}")`;
+  checkKeys(where, o, ['id', 'r', 'ink', 'white', 'eyes', 'iris', 'rim', 'mouth', 'tongue', 'expression', 'expressions', 'at', 'lookAt', 'blink', 'blush', 'sweat', 'tears', 'anger', 'shock']);
+  if (typeof o.id !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]*$/.test(o.id)) fail(where, `id must be a string of letters, digits, "_", "." or "-", starting with a letter; got ${JSON.stringify(o.id)}`);
+  const r = num(where, 'r', o.r, 4, 4000);
+  const kind = o.eyes ?? 'round';
+  if (!EYE_KINDS.includes(kind)) fail(where, `eyes must be one of ${EYE_KINDS.join(', ')}; got ${JSON.stringify(kind)}`);
+  if (kind !== 'dot' && o.white === undefined) fail(where, `${kind} eyes need white: the colour of the whites, a palette key`);
+  if (kind === 'big' && o.iris === undefined) fail(where, 'big eyes need iris: the colour of the iris, a palette key');
+  if (kind !== 'big' && o.iris !== undefined) fail(where, 'iris is the colour of a big eye; give eyes: "big", or leave iris out');
+  if (o.rim !== undefined && typeof o.rim !== 'boolean') fail(where, 'rim must be true or false');
+  if (kind === 'dot' && o.rim) fail(where, 'a dot eye is all ink already: leave rim out');
+  const at = o.at === undefined ? ([0, 0] as Vec2) : vec(where, 'at', o.at);
+  if (Math.hypot(at[0], at[1]) > 0.6 * r) fail(where, `at moves the face ${Math.hypot(at[0], at[1]).toFixed(0)} units off the middle of the head; at most 0.6 r (${(0.6 * r).toFixed(0)})`);
+  const expressions: Record<string, ExpressionSpec> = { ...EXPRESSIONS };
+  if (o.expressions !== undefined) {
+    if (o.expressions === null || typeof o.expressions !== 'object' || Array.isArray(o.expressions)) fail(where, 'expressions must be an object of named expressions');
+    for (const [name, spec] of Object.entries(o.expressions)) expressions[name] = expressionSpec(`${where}: expressions.${name}`, spec);
+  }
+  const first = o.expression ?? 'neutral';
+  const start = expressions[first];
+  if (start === undefined) fail(where, `expression "${first}" is not one it knows (${Object.keys(expressions).join(', ')})`);
+
+  const k = r / 100;
+  const lay = FACE_LAYOUT[kind];
+  const eyeAt: [Vec2, Vec2] = [
+    [at[0] - lay.apart * k, at[1] + lay.eyeY * k],
+    [at[0] + lay.apart * k, at[1] + lay.eyeY * k],
+  ];
+  const browY = at[1] + (lay.eyeY - lay.eye - lay.browGap) * k;
+  const browAt: [Vec2, Vec2] = [
+    [eyeAt[0][0], browY],
+    [eyeAt[1][0], browY],
+  ];
+  const eyeR = lay.eye * k;
+  const ids = { browL: `${o.id}-brow-l`, browR: `${o.id}-brow-r`, eyeL: `${o.id}-eye-l`, eyeR: `${o.id}-eye-r`, mouth: `${o.id}-mouth` };
+  const mouth: Mouth = {
+    id: ids.mouth,
+    scale: k,
+    at: [at[0], at[1] + MOUTH_Y * k],
+    teeth: o.white !== undefined ? `${o.id}-teeth` : null,
+    lowerTeeth: o.white !== undefined ? `${o.id}-teeth-low` : null,
+    tongue: o.tongue !== undefined ? `${o.id}-tongue` : null,
+    seed: o.id,
+  };
+  const wide = start.wide ?? 1;
+  const [browL, browR] = browPoints({ r, eyes: kind, browAt }, start);
+  const lids = start.eyes ?? 1;
+  const eyeOf = (id: string, side: 0 | 1): SceneNode =>
+    eye({
+      id,
+      at: eyeAt[side],
+      r: eyeR,
+      // A dot eye is the engine's eye in ink alone: it blinks and closes as any eye does.
+      white: kind === 'dot' ? o.ink : o.white!,
+      pupil: o.ink,
+      ...(kind === 'big' ? { iris: o.iris! } : {}),
+      ...(o.rim ? { rim: o.ink } : {}),
+      ...(o.lookAt === undefined ? {} : { lookAt: o.lookAt }),
+      blink: o.blink ?? true,
+      open: typeof lids === 'number' ? lids : lids[side]!,
+      ...(wide === 1 ? {} : { scale: wide }),
+    });
+  const parts = mouthParts(mouth, mouthFormOf(start));
+  const inside: SceneNode[] = [];
+  if (mouth.tongue) inside.push(region({ id: mouth.tongue, points: parts.tongue, fill: o.tongue!, lit: false, clipTo: ids.mouth }));
+  if (mouth.teeth) inside.push(region({ id: mouth.teeth, points: parts.teeth, fill: o.white!, lit: false, clipTo: ids.mouth }));
+  if (mouth.lowerTeeth) inside.push(region({ id: mouth.lowerTeeth, points: parts.lowerTeeth, fill: o.white!, lit: false, clipTo: ids.mouth }));
+
+  let node: GroupNode;
+  let marks: ReturnType<typeof markNodes>;
+  try {
+    marks = markNodes(o, { r, at, eyeAt, eyeR });
+    node = group({
+      id: o.id,
+      children: [
+        ...marks.behind,
+        eyeOf(ids.eyeL, 0),
+        eyeOf(ids.eyeR, 1),
+        region({ id: ids.browL, points: browL, fill: o.ink, lit: false }),
+        region({ id: ids.browR, points: browR, fill: o.ink, lit: false }),
+        region({ id: ids.mouth, points: parts.mouth, fill: o.mouth ?? o.ink, lit: false, children: inside }),
+        ...marks.front,
+      ],
+    });
+  } catch (e) {
+    if (e instanceof SceneError) fail(where, e.message);
+    throw e;
+  }
+  return { id: o.id, node, r, eyes: kind, mouth, brows: [ids.browL, ids.browR], browAt, eyeIds: [ids.eyeL, ids.eyeR], eyeAt, eyeR, wide, expressions, marks: marks.marks };
+}

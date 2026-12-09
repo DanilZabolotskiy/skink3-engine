@@ -751,6 +751,10 @@ export interface EyeNode extends NodeBase {
    * to the white. Left out: about 0.4, where the whole pupil stays inside the white.
    */
   readonly reach?: number;
+  /** A big eye: a disc of this colour round the pupil, a smaller pupil in it, and two glints. Left out: a plain pupil. */
+  readonly iris?: ColorRef;
+  /** An ink ring round the white, closed with the lids. Left out: none. */
+  readonly rim?: ColorRef;
 }
 
 export interface TurbulenceSpec {

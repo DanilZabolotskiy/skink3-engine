@@ -95,8 +95,72 @@ The figure is made of these; a scene may use them by themselves.
 
 The head is a ball on the torso: `hero-head-ball` in the group `hero-head`. What the figure's `face` gives is drawn over it, in its space, and turns with it.
 
+## A face
+
+`face` makes brows, eyes and a mouth (with teeth and a tongue) as one group, for a head of radius `r`: a circle, a blob, a figure's head. Everything is placed and sized by `r`, so one face fits any head. Put `f.node` among the head's children, at its middle; a figure takes it as `face: [f.node]` with `r: build.head` (86).
+
+```ts
+const f = face({ id: 'hero-face', r: 86, ink: 'deep.ink', white: 'light.snow', eyes: 'big', iris: 'mid.ocean', rim: true, tongue: 'mid.rose', blush: 'mid.rose', sweat: 'light.mint' });
+const hero = figure({ ...looks, face: [f.node] });
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `id`, `r` | required | the face's group, and the radius of the head it sits on |
+| `ink` | required | brows, pupils, rims and the inside of the mouth |
+| `white` | required by `round` and `big` eyes | the whites, the teeth and the glints; without it the mouth has no teeth |
+| `eyes` | `'round'` | `'round'` (the engine's `eye`), `'dot'` (an ink dot that blinks), `'big'` (an iris, a smaller pupil and two glints; needs `iris`) |
+| `rim` | `false` | a ring of ink round each white |
+| `mouth`, `tongue` | the ink, none | the colour of the inside of the mouth, and of a tongue |
+| `expression` | `'neutral'` | the expression it starts with |
+| `expressions` | `EXPRESSIONS` | more named sets, or other sets for its names (see Expressions) |
+| `at` | `[0, 0]` | the middle of the face on the head, at most `0.6 r` off: moved aside, it looks turned that way |
+| `lookAt`, `blink` | none, `true` | as on `eye`: the eyes look at a node, and blink together |
+| `blush`, `sweat`, `tears`, `anger`, `shock` | none | the colours of the marks it can show (see Marks); a mark is made only when given its colour |
+
+Its parts are `<id>-brow-l`, `-brow-r`, `-eye-l`, `-eye-r`, `-mouth`, `-teeth`, `-teeth-low`, `-tongue`, and the marks `-blush`, `-sweat`, `-tears`, `-anger`, `-shock`. `l` is the left of the screen. The face returns what its moves need: `f.node`, `f.mouth` and the ids.
+
+### Expressions
+
+`expression(f, name, { at, mouth? })` switches the face to a named set of brows, eyes and mouth, at once. On the first frame at or after `at`, the brows and the mouth have their new outlines (`swap`, so the motion review takes the change as intended). Over the next three frames the lids and the size of the eyes settle. The face keeps the expression until the next switch.
+
+- **`EXPRESSIONS`**: `neutral`, `happy`, `sad`, `angry`, `surprised`, `scared`, `doubtful` (one brow up), `shouting`.
+- **A set of its own**: `{ brows, eyes?, wide?, mouth }`. `brows` is `{ lift, tilt, arch }`, or `[left, right]`, in units of a head of radius 100: `tilt` in degrees, above 0 a frown, below 0 a worry. `eyes` is how far the lids are open (0.1 to 1, or `[left, right]`). `wide` is the size of the eyes (1). `mouth` is a name of `MOUTH_SHAPES` or a form `{ w, lift, up, down, full, teeth?, lower?, tongue? }`.
+- **`MOUTH_SHAPES`**: `closed`, `small`, `wide`, `O`, `smile`, `frown`, `grimace` (teeth together), `shout`. Every one is the same 24 points round, so any form turns into any other point for point.
+- **`mouth: false`** leaves the mouth out of the switch, for a mouth that talks at that moment.
+
+### Talk
+
+`talk(f.mouth, { at, envelope, from?, dur?, rest?, floor? })` makes the mouth talk from the loudness of a voice. The envelope is `{ rate, samples }`: `rate` values a second, each 0 to 1. A scene reads its voice's own file and makes the envelope with `envelopeOf(readWav(bytes), { rate?, range? })` (60 values a second; the loudness in dB, `range` 40 dB below the loudest mapped to 0..1); the engine reads no file of its own.
+
+- **The opening follows the loudness.** The loudness is gated below `floor` (0.12) and smoothed over a few frames. The area of the opening is in step with it, whatever the form: over a voice, the area and the loudness correlate above 0.8.
+- **Shut in silences and at both ends**, in its `rest` form (`'closed'`). It hears nothing within about 0.1 s of either end of the talk: start it a little before the voice and end it a little after.
+- **Never faster than the eye can follow.** Two turns of the opening (open to shut, shut to open) are at least 5 frames apart. Where the voice would make it flicker, the opening is smoothed further there and nowhere else.
+- **A form per syllable.** Each opening between two closings takes one of a few open forms (an "ah", an "oh", an "ee"), never the same twice running, chosen by a seed from the face's id and `at`. Corners keep the lift of the rest: a smile that talks still smiles.
+- **While it talks, its outline is driven.** In the same shot an expression leaves the mouth out (`mouth: false`); the engine refuses an outline both driven and keyed. The face's mouth before the talk should be the talk's `rest`, or its first frame jumps.
+
+### Marks
+
+`emote(f, mark, { at, dur? })` shows a mark of a feeling for `dur` seconds and takes it away again. The face must have been given the mark's colour.
+
+| Mark | Default `dur` | What it does |
+|---|---|---|
+| `blush` | 2 | an oval on each cheek fades in and out |
+| `sweat` | 1.4 | a drop swells at the temple, waits, slides down faster and faster, and fades |
+| `tears` | 2.4 | a stream runs down from each eye |
+| `anger` | 1.5 | the cross of a throbbing vein pops up over the brow, throbs twice a second, and shrinks away |
+| `shock` | 0.8 | lines shoot out round the top of the head, hold, and run off |
+
+Two showings of one mark may not overlap.
+
+### The eye
+
+`eye` takes two colours for faces: `iris` (a big eye: an iris where the pupil would be, a pupil half its size in it, a large glint toward the light and a small one across) and `rim` (an ink ring round the white, about a quarter of its radius wide, closed with the lids).
+
 ## What is not there yet
 
 - A figure turning from a side view to the front, or around; a run, a jump, stairs or a slope; feet that follow uneven ground.
 - A grip of a point in another figure or another layer: it is given in the space of the body.
 - Moves of two parts at once (a walk with a grip): one move at a time.
+- An expression that switches the mouth of a face that talks in the same shot: its talk's `rest` gives the mouth in silences.
+- Lip shapes read from the sounds of words (visemes): the forms of a talk follow its loudness alone.

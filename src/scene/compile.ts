@@ -918,6 +918,8 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       case 'eye':
         colors['white'] = col(node, 'white', node.white);
         colors['pupil'] = col(node, 'pupil', node.pupil);
+        if (node.iris) colors['iris'] = col(node, 'iris', node.iris);
+        if (node.rim) colors['rim'] = col(node, 'rim', node.rim);
         if (node.lookAt) lookAtIndex = ref(node, 'lookAt', node.lookAt);
         if (node.blink) {
           // Eyes of one parent share a blink schedule, so a creature blinks instead of winking.

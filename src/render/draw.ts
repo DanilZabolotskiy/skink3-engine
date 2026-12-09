@@ -1580,12 +1580,16 @@ function drawFadingParticles(ctx: CanvasRenderingContext2D, item: ParticlesItem,
   ctx.restore();
 }
 
+/** The width of the ink ring of an eye (`rim`), as a share of its radius: it lies outside the white. */
+export const EYE_RIM = 0.24;
+
 /** An eye: a light disc, a pupil that looks somewhere, a glint toward the light. */
 export function drawEye(ctx: CanvasRenderingContext2D, item: EyeItem, paint: Paint): void {
   const node = item.node.node as EyeNode;
   const { xf } = item;
   const r = node.r;
-  const pr = r * 0.54;
+  // A big eye looks with its iris: the iris goes where a plain pupil would, and its pupil and glints ride in it.
+  const pr = r * (node.iris ? 0.66 : 0.54);
   // An eye with a reach of its own may look farther. Without one the pupil stays inside the white.
   const travel = node.reach === undefined ? (r - pr) * 0.86 : r * node.reach;
   const l = vrot(paint.light, -xf.rot);
@@ -1594,6 +1598,12 @@ export function drawEye(ctx: CanvasRenderingContext2D, item: EyeItem, paint: Pai
   ctx.translate(xf.x, xf.y);
   ctx.rotate(xf.rot);
   ctx.scale(xf.scale, xf.scale * item.open);
+  if (node.rim) {
+    ctx.fillStyle = paint.tone('base', item.node.colors['rim']!);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * (1 + EYE_RIM), 0, TAU);
+    ctx.fill();
+  }
   ctx.fillStyle = white;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, TAU);
@@ -1603,6 +1613,11 @@ export function drawEye(ctx: CanvasRenderingContext2D, item: EyeItem, paint: Pai
   // The white clips the pupil only while the pupil reaches past it: inside it, it is drawn as it always was.
   const cut = node.reach !== undefined && Math.hypot(px, py) + pr > r;
   if (cut) ctx.clip();
+  if (node.iris) {
+    drawIris(ctx, px, py, pr, l, white, paint.tone('base', item.node.colors['iris']!), paint.tone('base', item.node.colors['pupil']!));
+    ctx.restore();
+    return;
+  }
   ctx.fillStyle = paint.tone('base', item.node.colors['pupil']!);
   ctx.beginPath();
   ctx.arc(px, py, pr, 0, TAU);
@@ -1624,6 +1639,25 @@ export function drawEye(ctx: CanvasRenderingContext2D, item: EyeItem, paint: Pai
   ctx.arc(gx, gy, gr, 0, TAU);
   ctx.fill();
   ctx.restore();
+}
+
+/** The iris of a big eye at (px, py), radius ri: the iris, a pupil half its size, a large glint toward the light and a small one across. */
+function drawIris(ctx: CanvasRenderingContext2D, px: number, py: number, ri: number, l: Vec2, white: string, iris: string, pupil: string): void {
+  ctx.fillStyle = iris;
+  ctx.beginPath();
+  ctx.arc(px, py, ri, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = pupil;
+  ctx.beginPath();
+  ctx.arc(px, py, ri * 0.52, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = white;
+  ctx.beginPath();
+  ctx.arc(px + l[0] * ri * 0.4, py + l[1] * ri * 0.4, ri * 0.3, 0, TAU);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(px - l[0] * ri * 0.45, py - l[1] * ri * 0.45, ri * 0.12, 0, TAU);
+  ctx.fill();
 }
 
 const textPathCache = new Map<string, Path2D | null>();

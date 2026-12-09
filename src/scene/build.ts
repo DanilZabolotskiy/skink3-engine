@@ -1706,11 +1706,15 @@ export function eye(o: {
    * hard to one side; past about 0.46 the edge of the white cuts the pupil. Left out: about 0.4, the pupil wholly inside.
    */
   reach?: number;
+  /** A big eye: the colour of an iris round a smaller pupil, with two glints. Left out: a plain pupil. */
+  iris?: ColorRef;
+  /** The colour of an ink ring round the white, closed with the lids. Left out: none. */
+  rim?: ColorRef;
   /** Key of the node's voice in the bank of sounds: what its intents and its contacts sound like. */
   sound?: string;
 }): EyeNode {
   const where = `eye("${o?.id}")`;
-  checkKeys(where, o, ['id', 'r', 'white', 'pupil', 'at', 'scale', 'opacity', 'lookAt', 'blink', 'open', 'reach', 'sound', 'depth']);
+  checkKeys(where, o, ['id', 'r', 'white', 'pupil', 'at', 'scale', 'opacity', 'lookAt', 'blink', 'open', 'reach', 'iris', 'rim', 'sound', 'depth']);
   return {
     ...order(where, o.depth),
     ...voice(where, o.sound),
@@ -1727,6 +1731,8 @@ export function eye(o: {
     blink: o.blink ?? true,
     open: o.open === undefined ? 1 : num(where, 'open', o.open, 0, 1),
     ...(o.reach === undefined ? {} : { reach: num(where, 'reach', o.reach, 0, EYE_MAX_REACH) }),
+    ...(o.iris === undefined ? {} : { iris: color(where, 'iris', o.iris) }),
+    ...(o.rim === undefined ? {} : { rim: color(where, 'rim', o.rim) }),
   };
 }
 
