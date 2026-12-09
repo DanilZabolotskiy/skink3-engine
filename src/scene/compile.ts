@@ -869,8 +869,10 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       case 'shape':
         if (node.image) {
           // A plate: its fill stands for the mean colour of its picture under its grade, which the reviews take for it.
-          if (view || planeOf[d.index]! >= 0 || onGlobe) fail(`${where}: plate "${node.id}" is ${onGlobe ? 'on a globe' : 'in a perspective layer'}; a plate lies in a flat layer`);
+          // In a perspective layer a plate stands at its place facing the camera, or lies in the plane of its group.
+          if (onGlobe) fail(`${where}: plate "${node.id}" is on a globe; a plate lies in a layer, flat or of perspective`);
           const mask = node.image.mask;
+          if (mask?.region && view) fail(`${where}: plate "${node.id}" is in a perspective layer; its mask is points of its own (mask: [[x, y], ...]), not a region`);
           let maskIndex = -1;
           if (mask?.region) {
             const m = idIndex.get(mask.region);

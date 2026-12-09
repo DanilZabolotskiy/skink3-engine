@@ -33,6 +33,8 @@ backgroundTo({ at: 3, inner: 'deep.night', /**/ dur: 2, profile: 'ease' }); // +
 layer({ id: 'far', depth: 1.5, nodes: [] }); // + blur, parallax, tint
 layer({ id: 'room', depth: 0, nodes: [], perspective: { aim: [0, 0, 0], distance: 1600, tilt: 0, turn: 0, focus: { far: 4 } } }); // or true: a space, z away; + lens; focus: blur by depth (+ near, at)
 perspectiveTo('room', { at: 2, tilt: 50, /**/ dur: 1.6 }); // + aim, distance, turn, lens
+perspectiveMoves('room', true, [dolly({ at: 0 }), orbit({ at: 3, by: 15 }), crane({ at: 6, by: 90 }), truck({ at: 9, by: 50 })]); // { keys, at(t), end }; dolly: by | to; orbit: around; crane: keep; CAMERA_MOVE_DEFAULTS
+standee({ id: 'hero', at: [0, 300, 0], front: circle({ id: 'hf', r: 40, fill: 'mid.mist' }), camera: perspectiveMoves('room', true, []) }); // { node, ground, keys }; + right, left, side, shadow: { color, r }; STANDEE_DEFAULTS
 blurTo('far', { at: 2, to: 0, /**/ dur: 1.2 }); // a focus pull
 focusTo({ at: 2, depth: -0.5 }); // layers blurred by depth
 cut({ at: 4 }); cameraTo({ at: 4, zoom: 2, dur: 0 }); // dur 0 on a cut: any camera, background, focus or fade key
@@ -44,7 +46,7 @@ shake({ at: 2, amp: 12, /**/ dur: 0.6, freq: 8, decay: 5, seed: 1 }); // px on s
 - Keys chain. `cameraTo`: `zoom` times the view, `to` its aim; path and drift wait. Under `zoomTo` they run on.
 - A `cut` restarts the push-in and springs. `cut({ at, push: [from, to] })`: that picture's own push over its own length; then every picture is pushed over its own (`pushIn.span: 'picture' | 'shot'`).
 - `depth` 0: in focus; positive: far (less parallax, blurred, tinted); to -0.9: near. Drawn far first, then as listed.
-- A listed node's `depth` (larger: behind) orders a layer. Perspective: `at: [x, y, z]` faces the camera; `region`, `stroke`: `points` of three; a `plane` group lies in it.
+- A listed node's `depth` (larger: behind) orders a layer. Perspective: `at: [x, y, z]` faces the camera (an `image()` too); `region`, `stroke`: `points` of three; a `plane` group lies in it.
 - Dense maps: `sampledBackdrop: { group, frames }`.
 
 ## Nodes
@@ -60,7 +62,7 @@ group({ id: 'face', /**/ upright: false, children: [] }); // upright: not turned
 rect({ id: 'sky', w: 900, h: 600, fill: linear(['deep.night', 'accent.amber']) }); // radial(); strokes, fillTo
 bokeh({ id: 'b', w: 800, h: 400, colors: ['accent.amber'] });
 image({ id: 'sky', pixels: { width: 2, height: 1, data: new Uint8Array([40, 60, 120, 255, 200, 120, 60, 255]) }, w: 1920, h: 1080, /**/ zoom: 1, align: [0.5, 0.5], pan: [0, 0], drift: [0, 0] }); // src: a file's bytes, read by the scene (decodePicture); grade: { saturation, lightness, contrast, tint: ['deep.navy', 0.2], toward: 0.5 }; mask: an id, points, { invert, feather }
-plateFit(scene, { layer: 'stage', at: 1 }); // { at, w, h } for image(): the frame of the layer at 1 s, PLATE_FIT_DEFAULTS.margin (0.04) larger; painted on `guide --time 1`
+plateFit(scene, { layer: 'stage', at: 1 }); // { at, w, h } for image(): the frame of the layer at 1 s, PLATE_FIT_DEFAULTS.margin (0.04) larger; painted on `guide --time 1`; a plane of a perspective layer: planeFit(shot, { layer, place, plane, bounds }), PLANE_FIT_DEFAULTS
 link({ id: 'wire', from: 'hex', to: 'buddy', color: 'mid.mist', /**/ pulseColor: 'mid.mist', bend: 0.12, width: 7, glow: 0 });
 stroke({ id: 'route', points: [[-300, 0], [0, -80], [300, 0]], color: 'mid.mist', /**/ width: 7, closed: false, smooth: 1, glow: 0 }); // + dash [length,gap], flow (units/s), drawn, pulseColor, least, curveSteps; chalk: true | { dry, seed }
 label({ id: 'note', text: 'label.dot', target: 'c', fill: 'light.cream', ink: 'deep.night', /**/ side: 'top', size: 38, maxWidth: 420, maxLines: 3 }); // + count, runInk

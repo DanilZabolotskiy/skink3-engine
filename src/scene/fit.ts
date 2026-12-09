@@ -1,13 +1,16 @@
 // The frame the camera shows a layer at a moment, as a rect of that layer: where a plate painted for that moment
-// lies, so that it covers exactly what the camera saw then, and a margin around it (plateFit). The layout guide of
+// lies, so that it covers exactly what the camera saw then, and a margin around it (plateFit). In a perspective layer,
+// the rect of a plane that the camera sees through a stretch of the shot (planeFit) and where a rect of a plane is
+// drawn at a moment (planeCorners). The layout guide of
 // the same moment (render/guide.ts) is drawn through the same rect, so a picture painted on the guide lines up with
 // the shot when it is laid there.
 
-import { cameraAt, layerView } from '../camera/camera.ts';
-import type { Vec2 } from '../core/math.ts';
+import { cameraAt, layerView, type LayerView } from '../camera/camera.ts';
+import type { Vec2, Vec3 } from '../core/math.ts';
 import { FPS } from '../core/time.ts';
 import { checkKeys, fail, num } from './build.ts';
 import { compileShot, type CompiledShot } from './compile.ts';
+import { eyeOf, NEAR_SHARE, perspAt, PLANES, project, type Eye, type PlaneAxes } from './space.ts';
 import { STAGE_H, STAGE_W, type ShotSpec } from './types.ts';
 
 /** The defaults of plateFit and of the layout guide: a plate 4 % wider and taller than the frame, room for a shake. */
@@ -99,3 +102,175 @@ export function plateFit(shot: ShotSpec | CompiledShot, o: PlateFitOptions): Pla
   if (c.layers[li]!.spec.perspective !== undefined) fail(where, `layer "${o.layer}" is a perspective layer; a plate lies in a flat layer`);
   return layerRect(c, li, fitFrame(c, o.at, where), fitMargin(o.margin, where));
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// A plate in a plane of a perspective layer: the rect of the plane that the camera sees through a stretch of the shot
+// (planeFit), and where the corners of a rect of a plane are drawn at a moment (planeCorners), for the guide it is
+// painted on.
+
+/** The plane a fit or the corners are asked of: a name of a plane, or two axes of the space, as a group's `plane`. */
+export type FitPlane = 'floor' | 'wall' | 'side' | { readonly x: Vec3; readonly y: Vec3 };
+
+export interface PlaneFitOptions {
+  /** The id of the perspective layer the plane lies in. */
+  readonly layer: string;
+  /** The place of the group that lies in the plane, `[x, y, z]`: the plate is its child, at the rect's `at`. */
+  readonly place: readonly number[];
+  /** The plane, as the group's `plane` names it: 'wall' unless given. */
+  readonly plane?: FitPlane;
+  /** Seconds: the stretch of the shot whose frames the rect covers; left out, from its first frame to its last. */
+  readonly from?: number;
+  readonly to?: number;
+  /** How much larger than what the camera sees the rect is, as a share of it (`PLATE_FIT_DEFAULTS`): room for a shake. */
+  readonly margin?: number;
+  /**
+   * `[x0, y0, x1, y1]` in the units of the plane, from its place: the rect never reaches past these. Needed where the
+   * camera sees the plane to its horizon (a floor, a ground): what lies beyond is another plate's, a far wall's.
+   */
+  readonly bounds?: readonly [number, number, number, number];
+}
+
+/** The defaults of planeFit. */
+export const PLANE_FIT_DEFAULTS = { plane: 'wall', margin: 0.04 } as const;
+
+/** The points of the frame planeFit looks through, across and down. */
+const FIT_GRID: readonly [number, number] = [33, 19];
+
+function planeAxes(plane: unknown, where: string): PlaneAxes {
+  if (plane === undefined) return PLANES[PLANE_FIT_DEFAULTS.plane];
+  if (plane === 'floor' || plane === 'wall' || plane === 'side') return PLANES[plane];
+  const p = plane as { x?: unknown; y?: unknown };
+  const unit = (name: string, v: unknown): Vec3 => {
+    if (!Array.isArray(v) || v.length !== 3 || !v.every((n) => typeof n === 'number' && Number.isFinite(n))) fail(where, `plane.${name} must be [x, y, z], got ${JSON.stringify(v)}`);
+    const len = Math.hypot(v[0], v[1], v[2]);
+    if (!(len > 1e-9)) fail(where, `plane.${name} must not be [0, 0, 0]`);
+    return [v[0] / len, v[1] / len, v[2] / len];
+  };
+  if (p === null || typeof p !== 'object') fail(where, `plane must be 'floor', 'wall', 'side' or { x, y }, got ${JSON.stringify(plane)}`);
+  const x = unit('x', p.x);
+  const y = unit('y', p.y);
+  if (Math.abs(x[0] * y[0] + x[1] * y[1] + x[2] * y[2]) > 1e-6) fail(where, 'plane.x and plane.y must be at right angles');
+  return { x, y };
+}
+
+function placeOf(v: unknown, where: string): Vec3 {
+  if (!Array.isArray(v) || (v.length !== 2 && v.length !== 3) || !v.every((n) => typeof n === 'number' && Number.isFinite(n))) fail(where, `place must be [x, y, z], got ${JSON.stringify(v)}`);
+  return [v[0], v[1], v.length === 3 ? v[2] : 0];
+}
+
+/** A perspective layer of the shot, by its id. */
+function perspectiveLayer(c: CompiledShot, id: unknown, where: string): number {
+  const li = fitLayer(c, id, where);
+  if (c.layers[li]!.spec.perspective === undefined || !c.layers[li]!.persp) fail(where, `layer "${String(id)}" is a flat layer; a plane lies in a perspective layer (plateFit fits a flat one)`);
+  return li;
+}
+
+/** The camera of a perspective layer at a frame, and the view of its picture that the camera of the shot gives. */
+function eyeAndView(c: CompiledShot, li: number, frame: number): { eye: Eye; view: LayerView } {
+  const camera = cameraAt(c.spec.camera, c.cameraNoise, frame, c.frames, c.cameraTrack);
+  return { eye: eyeOf(perspAt(c.layers[li]!.persp!, frame / FPS)), view: layerView(camera, c.layers[li]!.parallax) };
+}
+
+/**
+ * The rect of a plane of a perspective layer that the camera sees through a stretch of the shot, grown by a margin:
+ * `image({ id, src, ...planeFit(shot, { layer: 'set', place: [0, 0, 900] }) })` listed in
+ * `group({ at: [0, 0, 900], plane: 'wall', ... })` covers every frame of every move of the camera of the layer and of
+ * the shot, so that no edge of its picture shows. `at` is the middle of the rect, from the place, in the units of the
+ * plane; the group is not turned or scaled. A plane the camera sees to its horizon needs `bounds`.
+ */
+export function planeFit(shot: ShotSpec | CompiledShot, o: PlaneFitOptions): PlateFit {
+  const where = 'planeFit';
+  checkKeys(where, o, ['layer', 'place', 'plane', 'from', 'to', 'margin', 'bounds']);
+  const c = compiledOf(shot);
+  const li = perspectiveLayer(c, o.layer, where);
+  const origin = placeOf(o.place, where);
+  const axes = planeAxes(o.plane, where);
+  const margin = fitMargin(o.margin, where);
+  const first = o.from === undefined ? 0 : fitFrame(c, o.from, where);
+  const last = o.to === undefined ? c.frames - 1 : fitFrame(c, o.to, where);
+  if (last < first) fail(where, `to (${o.to} s) is before from (${o.from} s)`);
+  let bounds: readonly [number, number, number, number] | null = null;
+  if (o.bounds !== undefined) {
+    const b = o.bounds as unknown;
+    if (!Array.isArray(b) || b.length !== 4 || !b.every((n) => typeof n === 'number' && Number.isFinite(n)) || !(b[2] > b[0] && b[3] > b[1])) fail(where, `bounds must be [x0, y0, x1, y1] with x1 > x0 and y1 > y0, got ${JSON.stringify(b)}`);
+    bounds = b as [number, number, number, number];
+  }
+  const normal = cross(axes.y, axes.x);
+  let u0 = Infinity;
+  let v0 = Infinity;
+  let u1 = -Infinity;
+  let v1 = -Infinity;
+  for (let f = first; f <= last; f++) {
+    const { eye, view } = eyeAndView(c, li, f);
+    const o2: Vec3 = [origin[0] - eye.pos[0], origin[1] - eye.pos[1], origin[2] - eye.pos[2]];
+    const reach = dot(o2, normal);
+    for (let i = 0; i < FIT_GRID[0]; i++) {
+      for (let j = 0; j < FIT_GRID[1]; j++) {
+        // A point of the frame, back through the view of the shot onto the picture of the layer, and the ray of the camera through it.
+        const lx = ((i / (FIT_GRID[0] - 1)) * STAGE_W - view.tx) / view.zoom;
+        const ly = ((j / (FIT_GRID[1] - 1)) * STAGE_H - view.ty) / view.zoom;
+        const dir: Vec3 = [eye.fwd[0] * eye.lens + eye.right[0] * lx + eye.down[0] * ly, eye.fwd[1] * eye.lens + eye.right[1] * lx + eye.down[1] * ly, eye.fwd[2] * eye.lens + eye.right[2] * lx + eye.down[2] * ly];
+        const along = dot(dir, normal);
+        const t = Math.abs(along) > 1e-12 ? reach / along : -1;
+        if (!(t * eye.lens > eye.lens * NEAR_SHARE)) {
+          // The ray runs above the horizon of the plane, or along it: the plane reaches to the edge of what is seen.
+          if (!bounds) fail(where, `the camera of layer "${String(o.layer)}" sees the plane through [${origin.join(', ')}] to its horizon at ${(f / FPS).toFixed(3)} s; give bounds: [x0, y0, x1, y1], where another plate takes over`);
+          continue;
+        }
+        const hit: Vec3 = [dir[0] * t - o2[0], dir[1] * t - o2[1], dir[2] * t - o2[2]];
+        let u = dot(hit, axes.x);
+        let v = dot(hit, axes.y);
+        if (bounds) {
+          u = Math.min(bounds[2], Math.max(bounds[0], u));
+          v = Math.min(bounds[3], Math.max(bounds[1], v));
+        }
+        u0 = Math.min(u0, u);
+        v0 = Math.min(v0, v);
+        u1 = Math.max(u1, u);
+        v1 = Math.max(v1, v);
+      }
+    }
+  }
+  if (!(u1 > u0 && v1 > v0)) fail(where, `the camera of layer "${String(o.layer)}" sees nothing of the plane through [${origin.join(', ')}] from ${(first / FPS).toFixed(3)} to ${(last / FPS).toFixed(3)} s`);
+  const grow = 1 + margin;
+  return { at: [(u0 + u1) / 2, (v0 + v1) / 2], w: (u1 - u0) * grow, h: (v1 - v0) * grow };
+}
+
+export interface PlaneCornersOptions {
+  readonly layer: string;
+  /** Seconds: the moment (the frame of the shot nearest to it). */
+  readonly at: number;
+  readonly place: readonly number[];
+  readonly plane?: FitPlane;
+  /** The rect in the plane, as planeFit gives it: its middle from the place, and its size, in the units of the plane. */
+  readonly rect: PlateFit;
+}
+
+/**
+ * Where the corners of a rect of a plane are drawn at a moment, in units of the frame (0 to 1920 across, 0 to 1080
+ * down): its corner at the least x and y of the plane first, then the corner along x, the far one and the one along y.
+ * A picture painted on the frame of that moment (a still of a layout shot) is laid on the rect by these four points:
+ * the plane's picture of the frame, back in the plane, at the rect's own proportions.
+ */
+export function planeCorners(shot: ShotSpec | CompiledShot, o: PlaneCornersOptions): Vec2[] {
+  const where = 'planeCorners';
+  checkKeys(where, o, ['layer', 'at', 'place', 'plane', 'rect']);
+  const c = compiledOf(shot);
+  const li = perspectiveLayer(c, o.layer, where);
+  const origin = placeOf(o.place, where);
+  const axes = planeAxes(o.plane, where);
+  const r = o.rect as PlateFit;
+  if (!r || !Array.isArray(r.at) || !(r.w > 0) || !(r.h > 0)) fail(where, `rect must be { at: [x, y], w, h }, as planeFit gives it, got ${JSON.stringify(o.rect)}`);
+  const frame = fitFrame(c, o.at, where);
+  const { eye, view } = eyeAndView(c, li, frame);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([su, sv]) => {
+    const u = r.at[0] + (su! * r.w) / 2;
+    const v = r.at[1] + (sv! * r.h) / 2;
+    const p = project(eye, [origin[0] + axes.x[0] * u + axes.y[0] * v, origin[1] + axes.x[1] * u + axes.y[1] * v, origin[2] + axes.x[2] * u + axes.y[2] * v]);
+    if (!(p.k > 0)) fail(where, `the corner [${u.toFixed(1)}, ${v.toFixed(1)}] of the rect lies behind the camera of layer "${String(o.layer)}" at ${(frame / FPS).toFixed(3)} s; a picture of that frame cannot hold it`);
+    return [p.x * view.zoom + view.tx, p.y * view.zoom + view.ty] as Vec2;
+  });
+}
+
+const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];

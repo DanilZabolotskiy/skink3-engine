@@ -177,8 +177,8 @@ function planeAxes(where: string, value: unknown): PlaneAxes {
   return { x, y };
 }
 
-/** The camera of a perspective layer, with what is left out filled in. */
-function perspective(where: string, value: unknown): PerspSpec {
+/** The camera of a perspective layer, with what is left out filled in: the `perspective` of layer(), or of perspectiveMoves(). */
+export function perspectiveOf(where: string, value: unknown): PerspSpec {
   const o = (value === true ? {} : value) as { aim?: unknown; distance?: unknown; tilt?: unknown; turn?: unknown; lens?: unknown; focus?: unknown };
   if (o === null || typeof o !== 'object' || Array.isArray(o)) fail(where, `perspective must be true or { aim, distance, tilt, turn, lens, focus }, got ${JSON.stringify(value)}`);
   checkKeys(`${where} perspective`, o, ['aim', 'distance', 'tilt', 'turn', 'lens', 'focus']);
@@ -2023,7 +2023,7 @@ export function layer(o: {
     parallax: o.parallax === undefined ? null : num(where, 'parallax', o.parallax, 0, 20),
     tint: o.tint === undefined ? null : num(where, 'tint', o.tint, 0, 1),
     // Written only when it is given: a flat layer is the data it always was.
-    ...(o.perspective === undefined ? {} : { perspective: perspective(where, o.perspective) }),
+    ...(o.perspective === undefined ? {} : { perspective: perspectiveOf(where, o.perspective) }),
   };
 }
 

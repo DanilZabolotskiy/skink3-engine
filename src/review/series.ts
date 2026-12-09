@@ -151,6 +151,13 @@ export interface PlacedSeries {
   readonly radius: number;
   /** Radius at which a turn of the node shows: 0 when turning it changes nothing (a plain disc). */
   readonly turnRadius: number;
+  /**
+   * A plate (image()) in a group that lies in a plane of a perspective layer: the map of that plane at each frame
+   * (PlaneMap's a, b, c, d, e, f, g, h, nine numbers a frame, the ninth 1 while the camera sees the plane, else 0) and
+   * the plate's transform in the plane (x, y, rot in radians, scale, four a frame), so that its picture can be followed
+   * as it is drawn. null for any other node.
+   */
+  readonly planar?: { readonly map: Float64Array; readonly xf: Float64Array } | null;
 }
 
 /** A link over the whole shot. */
@@ -704,6 +711,7 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
       light: n.sun ? f32() : null,
       radius: radius[n.index]!,
       turnRadius: turnRadius[n.index]!,
+      planar: n.plane >= 0 && n.node.type === 'shape' && n.node.image ? { map: new Float64Array(9 * frames), xf: new Float64Array(4 * frames) } : null,
     };
   });
   const links: LinkSeries[] = c.nodes
@@ -965,6 +973,13 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
       s.ownRot[f] = f === 0 ? ownRaw : unwrap(s.ownRot[f - 1]!, prevOwnRot[i]!, ownRaw);
       prevOwnRot[i] = ownRaw;
 
+      if (s.planar && places) {
+        // A plate in a plane: the map of its plane and its place in it, for the review of its picture's edges.
+        const map = places.planes.get(n.plane);
+        const flat = places.flat[i];
+        if (map) s.planar.map.set([map.a, map.b, map.c, map.d, map.e, map.f, map.g, map.h, 1], 9 * f);
+        if (flat) s.planar.xf.set([flat.x, flat.y, flat.rot, flat.scale], 4 * f);
+      }
       if (s.open && n.lid) s.open[f] = sampleLid(n.lid, t) * eyeOpen(n.blinks, t);
       if (s.level) s.level[f] = levelGeometry(n, xf, t).y;
       if (s.shadow && n.rise) {

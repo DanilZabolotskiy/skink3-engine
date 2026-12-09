@@ -272,7 +272,7 @@ test('plate: a mask keeps it inside an outline or cuts a hole; by the points of 
   assert.throws(() => compileShot(make([image({ id: 'sky', pixels: p, w: 100, h: 100, mask: 'sky' })])), /cannot be its own mask/);
 });
 
-test('plate: it fades, is clipped and moves as a shape does; it lies in a flat layer only', async () => {
+test('plate: it fades, is clipped and moves as a shape does; it lies in a perspective layer too', async () => {
   const p = flat(200);
   const bg = at(await raw(make([]), 30), 0, 0);
   const faded = make([image({ id: 'sky', pixels: p, w: 1920, h: 1080 })], [fadeTo('sky', { at: 0, dur: 0.5, to: 0 })]);
@@ -282,7 +282,8 @@ test('plate: it fades, is clipped and moves as a shape does; it lies in a flat l
   // In a group: placed, turned and scaled with it.
   const inGroup = await raw(make([group({ id: 'frame', at: [400, 0], scale: 0.5, children: [image({ id: 'sky', pixels: p, w: 400, h: 400 })] })]), 30);
   assert.ok(near(at(inGroup, 400, 0), [200, 200, 200], 4) && near(at(inGroup, 400, 150), bg, 4));
-  assert.throws(() => make([], [], {}, [layer({ id: 'floor', depth: 0.5, perspective: true, nodes: [image({ id: 'sky', pixels: p, w: 100, h: 100 })] })]), /plate "sky" is in a perspective layer/);
+  // In a perspective layer it stands facing the camera (test/painted-set.test.ts).
+  assert.doesNotThrow(() => compileShot(make([], [], {}, [layer({ id: 'floor', depth: 0.5, perspective: true, nodes: [image({ id: 'sky', pixels: p, w: 100, h: 100 })] })])));
 });
 
 test('review: a plate whose picture ends inside the frame, or is drawn too large, is reported with its frames', async () => {
