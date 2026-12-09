@@ -56,7 +56,7 @@ function holdStarts(c: CompiledShot, i: number): Int32Array {
   let previous = '',
     start = 0;
   for (let f = 0; f < c.frames; f++) {
-    const v = layerView(cameraAt(c.spec.camera, c.cameraNoise, f, c.frames, c.cameraTrack), l.parallax);
+    const v = layerView(cameraAt(c.spec.camera, c.cameraNoise, f, c.frames, c.cameraTrack), l.parallax, i);
     const p = l.persp && perspAt(l.persp, f / FPS);
     const key = JSON.stringify([v, p]);
     if (previous !== key) start = f;
@@ -229,7 +229,7 @@ export function heldFrame(
   const ranges = plan(c, first, Math.min(c.frames - 1, (block + 1) * BLOCK - 1)).filter((range) => {
     const layer = c.layers[range.layer]!;
     const k = opts.width / 1920;
-    const view = layerView(cameraAt(c.spec.camera, c.cameraNoise, first, c.frames, c.cameraTrack), layer.parallax);
+    const view = layerView(cameraAt(c.spec.camera, c.cameraNoise, first, c.frames, c.cameraTrack), layer.parallax, range.layer);
     const pad = Math.ceil(3 * Math.min(400 * k, layer.blur * k * view.zoom));
     const size = 4 * (opts.width + 2 * pad) * (Math.ceil((opts.width * 9) / 16) + 2 * pad + 1);
     if (bytes + size > 128 * 1024 * 1024) return false;

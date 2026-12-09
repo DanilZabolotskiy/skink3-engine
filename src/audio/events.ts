@@ -312,6 +312,8 @@ export function sceneEvents(c: CompiledShot, bake: Bake, opts: EventsOptions = {
     // A hard cut is the editor's, not a thing's: it makes no event, and neither does a fade of no time on its frame,
     // which is the cut itself.
     if (key.kind === 'cut' || (key.kind === 'fadeTo' && key.dur === 0)) continue;
+    // Nor is a shake (the impact it follows sounds), or an instant change of a drawing (place a sound on it with sfx()).
+    if (key.kind === 'shake' || key.kind === 'swap') continue;
     const n = c.byId.get(key.target);
     // A key on a layer of a globe (fadeTo, fillTo on its id) is no event either: a layer is no thing of its own.
     if (!n) continue;

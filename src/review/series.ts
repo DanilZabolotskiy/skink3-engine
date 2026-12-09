@@ -692,7 +692,7 @@ export function sampleMotion(c: CompiledShot, bake: Bake, opts: SampleOptions = 
     camera.y[f] = cam.y;
     camera.zoom[f] = cam.keyZoom === undefined ? cam.zoom : cam.zoom * cam.keyZoom;
     c.layers.forEach((layer, li) => {
-      const v = layerView(cam, layer.parallax);
+      const v = layerView(cam, layer.parallax, li);
       views[li]!.zoom[f] = v.zoom;
       views[li]!.tx[f] = v.tx;
       views[li]!.ty[f] = v.ty;

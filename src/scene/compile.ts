@@ -5,6 +5,7 @@
 
 import { springParams, type SpringParams } from '../core/dynamics.ts';
 import { buildCameraTrack, type CameraTrack } from '../camera/camera.ts';
+import { buildShakes, type ShakeKey } from '../camera/shake.ts';
 import { hashOf } from '../core/hash.ts';
 import type { Vec2 } from '../core/math.ts';
 import { Noise } from '../core/noise.ts';
@@ -437,6 +438,7 @@ export function compileShot(spec: ShotSpec): CompiledShot {
   const askedBlinks = new Map<number, number[]>();
   const cameraKeys: CameraToKey[] = [];
   const zoomKeys: ZoomToKey[] = [];
+  const shakeKeys: ShakeKey[] = [];
   const backgroundKeys: BackgroundToKey[] = [];
   const drives = new Map<number, DriveKey[]>();
   // Hinges of the groups that lie in a plane: their turns about their own x axis and about their own y axis.
@@ -491,6 +493,12 @@ export function compileShot(spec: ShotSpec): CompiledShot {
       // A key of the camera's zoom: it has no node either.
       if (key.at > spec.seconds) fail(`${where}: zoomTo starts at ${key.at} s, after the shot ends (${spec.seconds} s)`);
       zoomKeys.push(key);
+      continue;
+    }
+    if (key.kind === 'shake') {
+      // A shake of the picture: it has no node either.
+      if (key.at > spec.seconds) fail(`${where}: shake starts at ${key.at} s, after the shot ends (${spec.seconds} s)`);
+      shakeKeys.push(key);
       continue;
     }
     if (key.kind === 'backgroundTo') {
@@ -710,6 +718,26 @@ export function compileShot(spec: ShotSpec): CompiledShot {
         }
         push(reshapes, index, key);
         break;
+      case 'swap': {
+        // An instant change, on the first frame at or after its moment: a fade, a fill or a reshape of no time.
+        const at = cutFrame(key.at) / FPS;
+        if (key.opacity !== undefined) {
+          need(isPlaced(node) || node.type === 'label' || node.type === 'link', 'shapes, groups, eyes, strokes, texts, labels and links');
+          push(fades, index, { kind: 'fadeTo', target: key.target, at, to: key.opacity, dur: 0 });
+        }
+        if (key.fill !== undefined) {
+          need(node.type === 'shape' || node.type === 'stroke' || node.type === 'link', 'shapes (their fill), strokes and links (their colour)');
+          if (node.type === 'shape') push(fills, index, { kind: 'fillTo', target: key.target, at, to: key.fill, dur: 0, profile: 'steady', ramp: 0 });
+          else push(lineColours, index, { kind: 'colorTo', target: key.target, at, to: key.fill, dur: 0, profile: 'steady', ramp: 0 });
+        }
+        if (key.points !== undefined) {
+          if (!(node.type === 'stroke' || (node.type === 'shape' && isRegion(node.shape)))) {
+            fail(`${where}: swap("${node.id}") with points cannot target ${node.type === 'shape' ? node.shape.kind : node.type} "${node.id}"; it applies to regions and strokes, whose outline is a list of points`);
+          }
+          push(reshapes, index, { kind: 'reshape', target: key.target, at, dur: 0, points: key.points, ...(key.smooth === undefined ? {} : { smooth: key.smooth }), profile: 'steady', ramp: 0 });
+        }
+        break;
+      }
       case 'openTo':
         need(node.type === 'eye', 'eyes');
         push(opens, index, key);
@@ -1424,7 +1452,10 @@ export function compileShot(spec: ShotSpec): CompiledShot {
     ...(lenses.length ? { lenses } : {}),
     covers: nodes.filter((n) => n.node.type === 'shape' && n.node.cover === true).map((n) => n.index),
     clips: nodes.some((n) => n.clipIndex >= 0),
-    cameraTrack: cameraKeys.length > 0 || zoomKeys.length > 0 || cutFrames.length > 0 ? buildCameraTrack(spec.camera, frames, cameraKeys, zoomKeys, cutFrames) : null,
+    cameraTrack:
+      cameraKeys.length > 0 || zoomKeys.length > 0 || cutFrames.length > 0 || shakeKeys.length > 0
+        ? buildCameraTrack(spec.camera, frames, cameraKeys, zoomKeys, cutFrames, shakes(where, shakeKeys, layers))
+        : null,
     // A shot without a hard cut is the data it always was.
     ...(cutFrames.length > 0 ? { cuts: cutFrames } : {}),
     backgroundTrack,
@@ -1445,6 +1476,15 @@ function detailLevels(nodes: readonly CNode[]): number[] | null {
     out.push(n.node.type === 'group' && n.node.detail !== undefined ? n.node.detail.min : above);
   }
   return out;
+}
+
+/** The shakes of a shot, with the weight of every layer; a layer a shake names must exist. */
+function shakes(where: string, keys: readonly ShakeKey[], layers: readonly CLayer[]): ReturnType<typeof buildShakes> {
+  try {
+    return buildShakes(keys, layers.map((l) => ({ id: l.spec.id, parallax: l.parallax })));
+  } catch (e) {
+    throw new CompileError(`${where}: ${(e as Error).message}`);
+  }
 }
 
 /** The frame a key at `at` seconds takes its value on: the first frame at or after that moment. */

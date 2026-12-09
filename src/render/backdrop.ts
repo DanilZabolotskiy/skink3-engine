@@ -74,7 +74,7 @@ function heldIntervals(c: CompiledShot, source: Backdrop): boolean[] {
   if (root.springSlot >= 0 || root.idleNoise || root.axis || root.stretch) return source.frames.slice(1).map(() => false);
   const viewAt = (f: number) => {
     const t = f / FPS;
-    const view = layerView(cameraAt(c.spec.camera, c.cameraNoise, f, c.frames, c.cameraTrack), layer.parallax);
+    const view = layerView(cameraAt(c.spec.camera, c.cameraNoise, f, c.frames, c.cameraTrack), layer.parallax, source.layer);
     const p = layer.persp ? perspAt(layer.persp, t) : null;
     return [view.tx, view.ty, view.zoom, ...(p ? [...p.aim, p.distance, p.tilt, p.turn, p.lens] : []),
       ...samplePos(root.pos!, t), sampleRot(root.rot!, t), sampleScale(root.scale!, t),

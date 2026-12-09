@@ -9,6 +9,8 @@ import { pathLength, type PathSpec } from './paths.ts';
 import { HAZE_MAX, RISE_MAX } from '../scene/types.ts';
 import { checkGradient, isGradient, type GradientSpec } from '../scene/gradient.ts';
 import { MAX_ANTICIPATION_UNITS, MAX_OVERSHOOT_UNITS } from './tracks.ts';
+import type { SwapKey } from './swap.ts';
+import type { ShakeKey } from '../camera/shake.ts';
 
 /**
  * What an intent says about its sound. Left out, its events sound as the bank
@@ -571,7 +573,9 @@ export type Key =
   | PerspectiveToKey
   | BlurToKey
   | CutKey
-  | SfxKey;
+  | SfxKey
+  | SwapKey
+  | ShakeKey;
 
 export class IntentError extends Error {}
 

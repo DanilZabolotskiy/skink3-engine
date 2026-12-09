@@ -404,13 +404,31 @@ cameraTo({ at: 4.2, dur: 0, zoom: 2.4, to: [600, -80] }),                     //
 perspectiveTo('ground', { at: 4.2, dur: 0, tilt: 70 }), blurTo('far', { at: 4.2, dur: 0, to: 12 }),
 ```
 
-- **Keys of no time.** On the frame of a cut, and there alone, seven keys may take `dur: 0`: `cameraTo`, `zoomTo`, `backgroundTo`, `perspectiveTo`, `blurTo`, `focusTo` and `fadeTo` (of a node, a label, a link, an emitter or a layer of a globe). Each takes its value on that frame and keeps it; keys chain from it as ever. A key of no time at any other moment is refused, with the moment of the cut it would need; so is one shorter than its least duration (0.05 s, 0.1 s for `backgroundTo`). A fade of no time is part of the cut: it makes no sound and takes no `sound`.
+- **Keys of no time.** On the frame of a cut, and there alone, seven keys may take `dur: 0`: `cameraTo`, `zoomTo`, `backgroundTo`, `perspectiveTo`, `blurTo`, `focusTo` and `fadeTo` (of a node, a label, a link, an emitter or a layer of a globe). Each takes its value on that frame and keeps it; keys chain from it as ever. A key of no time at any other moment is refused, with the moment of the cut it would need (a node that changes at once at any frame: see An instant change); so is one shorter than its least duration (0.05 s, 0.1 s for `backgroundTo`). A fade of no time is part of the cut: it makes no sound and takes no `sound`.
 - **Two sets in one shot.** Put each set in a group: the second at `opacity: 0`, faded in on the cut, the first faded out. An emitter of the second set runs from the start of the shot at `opacity: 0` (with its `prewarm`), so that it is full on the cut. A match cut puts the new thing at the place and the size of the old one.
 - **The camera starts again.** The push-in starts again from its `from` at each cut, at the speed it has over the shot, so the picture before a cut is what it would be without it; a camera key of no time puts the camera where the second picture needs it, and the drift goes on from there. The keys of the camera's speed (`drift.speeds`, `path.speeds`) may step at a cut: two keys at its moment, the speed before it and the speed after it.
 - **Springs start again** at rest on the frame of a cut: what swung in the first picture does not swing into the second.
 - **The reviews.** The motion review judges each side of a cut as a shot of its own: nothing that changes across it is a `jump`, an `abrupt-start` or an `abrupt-stop`, a move that runs into it or out of it is a flow, as at the ends of a shot, and a hold of the frame ends there. The steps across a cut are left out of the life of the background, and `skink3 motion` says where the cuts are; `skink3 graph` draws each as a dashed line. The physics is not cut: bodies go on across it, and a body faded out on a cut is not seen after it.
 - **A sampled backdrop** (`sampledBackdrop`) takes the frames on both sides of a cut as anchors of its own, so it never blends across one.
 - A cut lies inside the shot, one to a frame, and each picture lasts 0.1 s at least. A cut makes no sound: place one on it with `sfx`. A shot without a cut is the data and the picture it was.
+
+### A shake
+
+`shake` trembles the picture about its place and dies away: the jolt of an impact, the rumble of a passing train, a blast. It has no node: it shakes the picture of every layer that moves with the camera, or of the layers it names, each by its weight.
+
+```ts
+// timeline
+shake({ at: 2.1, amp: 18 }),                                      // an impact: 0.6 s, 8 Hz, dying fast
+shake({ at: 4, amp: 5, dur: 3, freq: 6, decay: 0 }),             // a rumble that holds its size, then dies out
+shake({ at: 6, amp: 12, layers: { ground: 1.5, far: 0.25 } }),   // the ground jolts, the distance barely
+```
+
+- `amp` is the largest offset of the picture on each axis at the start, in units of the stage (px at 1080p), 0.5 to 120; it is an offset on screen, the same at any zoom. `freq` is how many times a second it trembles, 1 to 12 (8): faster, its steps from frame to frame turn so far that it flickers. `decay` is how fast it dies away, 0 to 60 (5): its size falls by a factor of e every 1 / `decay` seconds; with 0 it holds its size. `dur` is 0.1 to 600 s (0.6); over its last quarter of a second at most (a third of `dur`) it comes smoothly to rest, so it never ends with a step.
+- It starts from the picture's place, at full speed: a jolt, as on an impact. For a shake that builds up, lay a few with growing `amp` one after another; shakes that overlap add up.
+- **Layers.** Every layer that moves with the camera shakes by `amp`, near or far; a layer fixed to the frame (`parallax: 0`: titles) stays still. `layers` gives chosen layers a weight of their own, 0 to 4: `{ sky: 0.3 }` barely moves the sky, `{ titles: 1 }` shakes even a layer fixed to the frame. A weight names a layer that exists, or the shot is refused.
+- **Deterministic.** The tremor is two sines on each axis with frequencies that never meet, drawn from its `seed` (an integer, 1): the same key gives the same pixels, and another `seed` another tremor of the same size.
+- **The reviews.** A shake is laid over whatever the camera does, and the camera is judged without it: its drift, its travel, the drift of the layers and its findings are what they are without the shake. Nodes are judged where they are in the stage, so a shake makes no finding of theirs; whether a node is in frame is judged on the picture as shaken. `skink3 motion` says where the shakes are ("shakes: frames 127-161, 18 px at 8 Hz").
+- A shake moves the picture, nothing in the world: bodies, springs and the bake are as without it. It makes no sound: place one with `sfx`. A shot without a shake is the data and the picture it was.
 
 ### Physics style
 
@@ -1346,6 +1364,9 @@ A key says what should happen to a node and when. The engine supplies the curve.
 | `reshape(id, { at, points, ... })` | region, stroke | `dur` (1.2), `smooth`, `profile` (`'ease'`), `ramp` (0.3) | runs every point of the outline to a new place: one form turns into another (see An outline that changes) |
 | `drive(id, { dur, by })` | any node but an emitter | `at` (0), `by` or `samples` | the node follows a function of time that the scene computes: its place, rotation, scale, opacity, depth, and the points of a region or a stroke (see A node that follows a function of time) |
 | `cut({ at })` | the whole picture | | a hard cut inside the shot: on its frame keys may take no time, the push-in and springs start again, and the reviews judge each side on its own (see A hard cut inside a shot) |
+| `swap(id, { at, fill?, points?, smooth? })` | a shape's fill; a stroke's or link's colour; a region's or stroke's outline | | changes the fill, the colour or the outline at once, on the first frame at or after `at`, at any frame: a drawing that changes, as an animator's does; the motion review takes it as intended (see An instant change) |
+| `show(id, { at, to? })`, `hide(id, { at })` | placed, label, link | `to` (1) | shows or hides the node at once, on the first frame at or after `at` (see An instant change) |
+| `shake({ at, amp, ... })` | the picture of the layers | `dur` (0.6), `freq` (8), `decay` (5), `seed` (1), `layers` | trembles the picture about its place by up to `amp` px, dying away; seeded, so a repeat gives the same pixels; the camera is judged without it (see A shake) |
 | `blurTo(layerId, { at, to, ... })` | the focus of a layer | `dur` (1.2), `profile` (`'ease'`), `ramp` (0.3) | changes the blur of the layer to `to` (units): a pull of focus; keys chain (see A pull of focus, under `layer`) |
 | `focusTo({ at, depth, ... })` | the focus of the shot | `dur` (1.2), `profile` (`'ease'`), `ramp` (0.3) | moves the focus to `depth`: every layer blurred by its depth runs to its blur there (see A pull of the focus of the whole shot, under `layer`) |
 | `perspectiveTo(layerId, { at, ... })` | the camera of a perspective layer | `dur` (1.6), `aim`, `distance`, `tilt`, `turn`, `lens`, `profile` (`'ease'`), `ramp` (0.3) | moves the camera of that layer: it tilts, goes round, moves in, looks elsewhere; keys chain (see A perspective layer) |
@@ -1724,6 +1745,24 @@ colorTo('wire', { at: 2, to: 'accent.amber', dur: 1.2 }),
 - It goes with every other key of a line: `drawOn`, `widthTo`, `solidTo`, `reshape`, `pulse`, `fadeTo`.
 - It targets a stroke or a link; a shape is refused with a pointer to `fillTo`, and `fillTo` on a line with a pointer to `colorTo`.
 - The contrast review judges a stroke by the colour it has at each frame. The motion review judges it on the channel `fill`, as a fill: a change of a third of the range of a channel in one frame is a `jump`, on a stroke or a link that is seen. A changing colour is life in the frame. It makes no sound.
+
+### An instant change: `swap`, `show`, `hide`
+
+A drawing of a character changes at once, on a frame, as an animator's does: a mouth from one shape to the next as it talks, eyes shut and open, a face that turns, a prop that is there and then gone. `swap` changes a node's fill or outline at once, `show` and `hide` its visibility. Each takes its value on the first frame at or after `at`, at any frame of the shot, and keeps it.
+
+```ts
+region({ id: 'mouth', points: closed, fill: 'deep.night' }),
+// timeline
+swap('mouth', { at: 1.37, points: open }),                         // the outline, point for point
+swap('mouth', { at: 1.52, points: closed, fill: 'accent.coral' }), // the outline and the fill on one frame
+hide('frown', { at: 2 }), show('smile', { at: 2 }),                 // one drawing for another
+show('ghost', { at: 3, to: 0.5 }),                                  // to a given opacity
+```
+
+- `swap` takes `fill`, `points` or both. `fill` is a colour of the palette: a shape's fill, a stroke's or a link's colour (what `fillTo` and `colorTo` key). `points` is the new outline of a region or a stroke, as many points as it has, with `smooth` if it changes too (what `reshape` keys). `show` takes `to`, the opacity (1), and `hide` nothing more; they target a shape, a group, an eye, a stroke, a text, a label or a link.
+- **Keys chain** with the keys of their channel: a `fadeTo` after a `hide` starts from 0, a `fillTo` after a `swap` from the swapped colour, a `reshape` after it from the swapped outline.
+- **The motion review takes it as intended.** The step a swap makes on its frame, of the opacity, the fill or the outline it changes, is no `jump`, `abrupt-start` or `abrupt-stop`; `skink3 motion` lists the instant changes ("instant changes (swap, show, hide): 3, taken as intended, not as jumps: mouth outline at frame 83, ..."). The same step made any other way (a `drive`, a short `fadeTo`) is still a `jump`, and so is a step of another channel on the same frame.
+- It makes no sound and takes no `sound`: place one with `sfx`. A shot without one is the data and the picture it was.
 
 ### `stagger(ids, { at, each, order? }, make)`
 
@@ -2190,6 +2229,7 @@ Things to know when you write a scene:
 - A pull of focus (`blurTo`) is judged under the subject `(focus:<layer id>)`, on the channel `focus`: how far the blur radius changes in a frame, at the zoom of the layer, as the travel of a blurred edge. A pull over a few frames is a `jump` or an `abrupt-start`; one at one speed that starts and stops at 3 px a frame or more is an `abrupt-start` and an `abrupt-stop`. An eased pull of a second or more is far below that. A pull is the camera's, so it is not the life of the background: it does not keep a `dead-area` away.
 - A globe's turn is judged as its rotation, at its radius: a `spin` key that takes it from rest to speed within a frame or two is an `abrupt-start` on the globe. Things on a globe are judged where they are drawn, riding the turn; a keyed layer by its id, for a pop of its opacity or its fill (see A globe).
 - A hard cut (`cut`) is a seam: each side is judged as a shot of its own, and nothing that changes across it is a finding (see A hard cut inside a shot).
+- An instant change (`swap`, `show`, `hide`) is intended: its step on its frame is no finding, and the report lists it. A shake (`shake`) is laid over the camera, which is judged without it (see An instant change, A shake).
 - A node moved through a group that draws nothing of its own is judged on the group: its speed against the size of what the group holds. A peak of fewer than six frames above the strobing limit is not reported; look at `skink3 graph` for a fast move that matters.
 - Dashes that flow along a stroke (`flow`) are judged on the channel `flow`: running half of their period (a dash and a gap) or more in a frame, they strobe (`too-fast`). While they run, the stroke is life where it lies.
 - A light keyed on a relief (`sunTo`) is judged on the channel `light`, the degrees it turns in a frame: 6 or more in one frame flash the field and throw its shadows about (`jump`). While it turns 0.01 degrees a frame or more, the relief is life (see A light that moves over a relief: `sunTo`).

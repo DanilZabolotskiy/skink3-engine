@@ -11,6 +11,8 @@ export { moveTo, popIn, popOut, turnTo, scaleTo, fadeTo, bump, drawOn, pulse, op
 export { hop, travel, levelTo, squash, moveTimes, sfx, solidTo, cameraTo, zoomTo, countTo, bendTo, widthTo, riseTo, sunTo, hazeTo, fillTo, colorTo, backgroundTo, reshape } from './motion/intents.ts';
 export { drive, perspectiveTo, blurTo, focusTo, rateTo, cut, type Driven, type DriveSamples } from './motion/intents.ts';
 export { IntentError, type Key, type SfxKey, type StaggerOrder } from './motion/intents.ts';
+export { swap, show, hide, type SwapKey } from './motion/swap.ts';
+export { shake, type ShakeKey } from './camera/shake.ts';
 export { MOVE_PROFILES, DEFAULT_RAMP, rampProgress, profilePeak, type MoveProfile, type SpeedKeys } from './motion/curves.ts';
 export { arcPoints, loopPoints, pathLength, pathTable, pathAt, pathHeightAt, type PathSpec, type PathPoint } from './motion/paths.ts';
 export { matchPoints, reachedAt } from './motion/match.ts';

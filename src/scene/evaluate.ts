@@ -2020,13 +2020,13 @@ export function evaluate(c: CompiledShot, bake: Bake, frame: number, lang: strin
 
   // Where each magnifier inset looks: the node it is centred on, on the frame, through the view of its layer.
   const looks = c.lenses ? new Map(c.lenses.map((l) => {
-    const v = layerView(camera, c.layers[l.layer]!.parallax);
+    const v = layerView(camera, c.layers[l.layer]!.parallax, l.layer);
     const at = world[l.look]!;
     return [l.node, { look: [at.x * v.zoom + v.tx, at.y * v.zoom + v.ty] as Vec2, layer: l.layer }] as const;
   })) : null;
 
-  const layers = c.layers.map((layer): LayerState => {
-    const view = layerView(camera, layer.parallax);
+  const layers = c.layers.map((layer, li): LayerState => {
+    const view = layerView(camera, layer.parallax, li);
     // A perspective layer with a focus by distance, and how far from its camera the focus is at this frame.
     const lens = layer.spec.perspective?.focus;
     const focusAt = lens && layer.persp ? lens.at ?? perspAt(layer.persp, t).distance : 0;

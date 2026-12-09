@@ -36,6 +36,7 @@ perspectiveTo('room', { at: 2, tilt: 50, /**/ dur: 1.6 }); // + aim, distance, t
 blurTo('far', { at: 2, to: 0, /**/ dur: 1.2 }); // a focus pull
 focusTo({ at: 2, depth: -0.5 }); // layers blurred by depth
 cut({ at: 4 }); cameraTo({ at: 4, zoom: 2, dur: 0 }); // dur 0 on a cut: any camera, background, focus or fade key
+shake({ at: 2, amp: 12, /**/ dur: 0.6, freq: 8, decay: 5, seed: 1 }); // px on screen, Hz, 1/s; + layers: { far: 0.3 }: weights (parallax 0: 0)
 ```
 
 - `drift.speed`: units/frame along `heading` (0.3-0.7). `wander`: units; `period`: s; `focus`: blur per unit of depth. `vignette: { amount, color, from }`.
@@ -112,6 +113,7 @@ bendTo('wire', { at: 3, to: 0, /**/ dur: 0.8, overshoot: 0.25 }); // taut (0), o
 widthTo('wire', { at: 4, to: 20, /**/ dur: 0.6, overshoot: 0.15 }); // a link's or stroke's width
 reshape('isle', { at: 2, points: [[-200, 0], [0, -60], [200, 0], [0, 90]], /**/ dur: 1.2, profile: 'ease' }); // a region or stroke, point for point; + smooth; matchPoints, reachedAt
 drive('dot', { dur: 4, by: (t) => ({ at: [200 * t, 0] }), /**/ at: 0 }); // at, rotation, scale, opacity, depth, points by time; or samples
+swap('isle', { at: 2, fill: 'accent.amber' }); hide('c', { at: 3 }); show('c', { at: 4 }); // at once, any frame, no jump; swap: fill, points (+ smooth)
 pulse('wire', { at: 2, /**/ dur: 0.7, bump: 0.14 }); // bumps the far node at at + dur. Stroke: + from, to, profile, length, node
 openTo('pupil', { at: 1, to: 1, /**/ dur: 0.3, overshoot: 0.12 }); // lids: 1 open, 0 shut
 blink('pupil', { at: 3 });
@@ -174,7 +176,7 @@ common  --lang tag (first table) --width px (1920) --cpu --out file --cache dir
 - `jitter`, `unsettled`: trembling, or moving at the end: more `friction`, `angularDamping`. `unseen-hit`: off an undrawn body. `not-finite`: extreme values.
 - `low-contrast` (with `contrast`): a node or its `run` blends in: recolour it.
 
-Not reported: hidden, off frame, behind a `cover`, outside its clip, across a `cut`. Mark what is meant:
+Not reported: hidden, off frame, behind a `cover`, outside its clip, across a `cut`, the step of a `swap`, `show` or `hide`; the camera is judged without a `shake`. Mark what is meant:
 
 ```ts
 shot({ ...scene, contrast: { nodes: ['dot'], lightness: 18, colour: 24 } }); // off unless given; blends below both: L*, a*b* (colourDistance(a, b)); + edge, seconds

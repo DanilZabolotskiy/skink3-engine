@@ -66,7 +66,8 @@ A 10-second neutral test scene that uses all of it follows the parts, as a task 
 
 ### E0: instant changes and shakes
 
-Filled in when it lands.
+- **Instant changes** (`src/motion/swap.ts`). `swap`, `show` and `hide` are keys of no time. The compiler (`compile.ts`) snaps each to the first frame at or after its moment (as a cut is) and turns it into a segment of no time of the track that already holds its channel: a fade (opacity), a fill or a line colour, or an outline (points). The tracks take segments of no time (`fill.ts`, `outline.ts`): the value steps on that frame and keys chain from it as ever. The motion review (`detect.ts`) reads the shot's swaps by node and channel and leaves the step of that channel on that frame out of `jump`, `abrupt-start` and `abrupt-stop`; any other step is judged as before. The report lists them (`swaps`).
+- **Shakes** (`src/camera/shake.ts`). A shake is a closed-form function of time: two sines per axis whose frequencies and signs come from its seed, under an exponential decay that ends in a cosine tail, so it starts from the picture's place and ends at rest. The camera track holds the shakes with every layer's weight (1, or 0 for a layer fixed to the frame, unless the key names it). `cameraAt` adds the offset of each layer to the camera state (`shake`), and `layerView(camera, parallax, layer)` lays it over the view of that layer, so everything drawn or tested for being in frame is shaken. The camera's own place and zoom are untouched, so the motion review judges the camera, and the report the drift of the layers, without the shake; nodes are judged in the stage, where a shake moves nothing.
 
 ### E1: ink and cel light
 

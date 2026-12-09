@@ -75,6 +75,14 @@
 // parent is therefore reported once, on the parent, and not again on
 // everything it carries.
 //
+// An instant change (swap, show, hide) is a drawing that changes on a frame,
+// as an animator's does: the step of the node's opacity, fill or outline on
+// that frame is intended, so it is no jump and no abrupt start or stop. The
+// same step made by a drive, a fade or any other key is still one.
+//
+// A shake trembles the picture of the layers on top of what the camera does:
+// the camera is judged on its own motion, without the shake (series.ts).
+//
 // A hard cut (cut) is a seam: the step from the frame before it to its frame
 // is no motion of anything, so nothing is judged across it, and each side is
 // judged as a shot of its own, as the ends of a shot are: a move that runs
@@ -85,7 +93,7 @@ import { DEG } from '../core/math.ts';
 import { FPS } from '../core/time.ts';
 import { PULSE_LENGTH, speedDistance, strokePulseLength } from '../motion/curves.ts';
 import { pathTable } from '../motion/paths.ts';
-import { focusSubject, perspectiveSubject, type CompiledShot } from '../scene/compile.ts';
+import { cutFrame, focusSubject, perspectiveSubject, type CompiledShot } from '../scene/compile.ts';
 import { labelLayout, shapeOf, strokePathOf } from '../scene/evaluate.ts';
 import { CAMERA_SUBJECT, STAGE_H, STAGE_W, type MotionFindingKind } from '../scene/types.ts';
 import { globeTurn } from '../scene/globe.ts';
@@ -667,11 +675,36 @@ function colourJump(subject: string, line: boolean, f: number, step: number): Fi
     `${line ? 'colour: a channel of the colour of the line' : 'fill: a channel of its colour'} changed by ${step.toFixed(2)} of its range between frames ${f - 1} and ${f}`);
 }
 
+/** The frames of the instant changes (swap, show, hide) of a node, by what they change. */
+interface Swapped {
+  readonly opacity: Set<number>;
+  readonly fill: Set<number>;
+  readonly outline: Set<number>;
+}
+
+/** The instant changes of a shot, by node index: the frame each falls on, the first at or after its moment. */
+export function swapFrames(c: CompiledShot): Map<number, Swapped> {
+  const out = new Map<number, Swapped>();
+  for (const k of c.spec.timeline) {
+    if (k.kind !== 'swap') continue;
+    const n = c.byId.get(k.target);
+    if (!n) continue;
+    let s = out.get(n.index);
+    if (!s) out.set(n.index, (s = { opacity: new Set(), fill: new Set(), outline: new Set() }));
+    const f = cutFrame(k.at);
+    if (k.opacity !== undefined) s.opacity.add(f);
+    if (k.fill !== undefined) s.fill.add(f);
+    if (k.points !== undefined) s.outline.add(f);
+  }
+  return out;
+}
+
 /** Jumps, abrupt starts and stops, mechanical moves and strobing speed of every node, link, emitter and the camera. */
 export function detectMotion(series: MotionSeries): Finding[] {
   const c = series.shot;
   const F = series.frames;
   const out: Finding[] = [];
+  const swaps = swapFrames(c);
   // One set of buffers for all nodes.
   const st = newSteps(F);
   const big = new Uint8Array(F);
@@ -694,6 +727,7 @@ export function detectMotion(series: MotionSeries): Finding[] {
     }
     const mine: Finding[] = [];
     const [pos, rot, scl] = st.channels;
+    const swapped = swaps.get(s.node.index);
 
     // Jumps. Position and rotation need the node seen on both sides; size is
     // judged across a pop too, where the hidden side counts as size zero.
@@ -711,7 +745,7 @@ export function detectMotion(series: MotionSeries): Finding[] {
     if (st.largest[2] >= quiet) jumps(s.id, scl, okSize, F, mine);
     // Opacity: a third of full opacity in one frame is a pop.
     for (let f = 1; f < F; f++) {
-      if (!st.inFrame[f] || !big[f]) continue;
+      if (!st.inFrame[f] || !big[f] || swapped?.opacity.has(f)) continue;
       const step = Math.abs(s.ownAlpha[f]! - s.ownAlpha[f - 1]!);
       if (step < T.jumpOpacity || Math.max(s.alpha[f - 1]!, s.alpha[f]!) < T.jumpOpacity) continue;
       mine.push(
@@ -723,7 +757,7 @@ export function detectMotion(series: MotionSeries): Finding[] {
     // third of its range in one frame.
     if (s.fill) {
       for (let f = 1; f < F; f++) {
-        if (!st.seen[f] || !st.inFrame[f] || !big[f]) continue;
+        if (!st.seen[f] || !st.inFrame[f] || !big[f] || swapped?.fill.has(f)) continue;
         const step = s.fill[f]!;
         if (step < T.jumpFill) continue;
         mine.push(colourJump(s.id, s.type === 'stroke', f, step));
@@ -792,7 +826,8 @@ export function detectMotion(series: MotionSeries): Finding[] {
         const zoomOf = series.views[s.node.layer]!.zoom;
         let largest = 0;
         for (let f = 1; f < F; f++) {
-          form.b[f] = (s.outline[f]! - s.outline[f - 1]!) * zoomOf[f]!;
+          // An outline swapped on this frame changes as a drawing does, not as a motion.
+          form.b[f] = swapped?.outline.has(f) ? 0 : (s.outline[f]! - s.outline[f - 1]!) * zoomOf[f]!;
           form.d[f] = Math.abs(form.b[f]!);
           if (form.d[f]! > largest) largest = form.d[f]!;
         }
@@ -845,8 +880,9 @@ export function detectMotion(series: MotionSeries): Finding[] {
     const n = l.node;
     const from = series.placed[n.fromIndex]!;
     const to = series.placed[n.toIndex]!;
+    const swapped = swaps.get(n.index);
     for (let f = 1; f < F; f++) {
-      if (((l.flags[f - 1]! | l.flags[f]!) & IN_FRAME) === 0 || atSeam(series, f)) continue;
+      if (((l.flags[f - 1]! | l.flags[f]!) & IN_FRAME) === 0 || atSeam(series, f) || swapped?.opacity.has(f)) continue;
       const step = Math.abs(l.presence[f]! - l.presence[f - 1]!);
       if (step < T.jumpOpacity) continue;
       // An end node that pops is reported on that node.
@@ -860,7 +896,7 @@ export function detectMotion(series: MotionSeries): Finding[] {
     if (l.fill) {
       const zoom = series.views[n.layer]!.zoom;
       for (let f = 1; f < F; f++) {
-        if (l.presence[f - 1]! < T.visibleAlpha || l.presence[f]! < T.visibleAlpha || ((l.flags[f - 1]! | l.flags[f]!) & IN_FRAME) === 0 || atSeam(series, f)) continue;
+        if (l.presence[f - 1]! < T.visibleAlpha || l.presence[f]! < T.visibleAlpha || ((l.flags[f - 1]! | l.flags[f]!) & IN_FRAME) === 0 || atSeam(series, f) || swapped?.fill.has(f)) continue;
         if (Math.max(l.half[f - 1]!, l.half[f]!) * zoom[f]! < T.minRadiusPx) continue;
         const step = l.fill[f]!;
         if (step >= T.jumpFill) out.push(colourJump(l.id, true, f, step));

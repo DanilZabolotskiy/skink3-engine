@@ -351,12 +351,13 @@ export function reviewPhysics(c: CompiledShot, bake: Bake): PhysicsReport {
   if (dyn.length === 0) return finish({ gravity, deepest: null, fastest: null, restFrom: 0, movingAtEnd: 0, fastestAtEnd: null });
 
   // --- The view of the bodies' layer, and what is seen -----------------------------------
-  const layer = c.layers[c.nodes[c.bodies[0]!]!.layer]!;
+  const layerIndex = c.nodes[c.bodies[0]!]!.layer;
+  const layer = c.layers[layerIndex]!;
   const zoom = new Float64Array(F);
   const tx = new Float64Array(F);
   const ty = new Float64Array(F);
   for (let f = 0; f < F; f++) {
-    const v = layerView(cameraAt(c.spec.camera, c.cameraNoise, f, F, c.cameraTrack), layer.parallax);
+    const v = layerView(cameraAt(c.spec.camera, c.cameraNoise, f, F, c.cameraTrack), layer.parallax, layerIndex);
     zoom[f] = v.zoom;
     tx[f] = v.tx;
     ty[f] = v.ty;
