@@ -1,6 +1,6 @@
 # Characters
 
-A character built from parts: a torso with a head on it, two arms and two legs as limbs, mittens for hands and shoes for feet. A `figure` assembles them as one group with named parts; `pose`, `walk` and `grip` animate it. Everything here is made of the engine's own nodes (groups, regions, strokes) and keys (`drive`, `swap`), so a figure renders, bakes and is reviewed as any other content. The short form is in [QUICK-REFERENCE.md](QUICK-REFERENCE.md).
+A character built from parts: a torso with a head on it, two arms and two legs as limbs, mittens for hands and shoes for feet. A `figure` assembles them as one group with named parts; `pose`, `walk` and `grip` animate it. A `person` is a drawn human on the same moves: six bodies, clothes, a head with a jaw, a nose and ears; a `crowd` is many of them waiting. Everything here is made of the engine's own nodes (groups, regions, strokes) and keys (`drive`, `swap`), so a figure renders, bakes and is reviewed as any other content. The short form is in [QUICK-REFERENCE.md](QUICK-REFERENCE.md).
 
 Hands have no fingers: a mitten is a palm and a thumb. Feet are shoes.
 
@@ -23,7 +23,7 @@ layer({ id: 'stage', depth: 0, nodes: [hero.node] });
 | `face` | none | nodes mounted on the head, in its space: the centre of the head, radius `build.head` |
 | `hair` | none | a head of hair, over the face and behind the body: `{ style, color, volume?, parting?, spring?, breeze?, seed? }` (see Hair) |
 | `held` | none | what it holds, drawn over its palms and under its thumbs, in the space of its body |
-| `build` | `BUILD` | the sizes of its parts, any of them: `head` 86 (radius), `torso` `{ w: 150, h: 180, radius: 56 }`, `arm` `{ upper: 100, lower: 92, width: 32 }`, `leg` `{ upper: 104, lower: 100, width: 38 }`, `hand` 58, `shoe` `{ length: 84, height: 36, ankle: 24 }`. About 550 units tall |
+| `build` | `BUILD` | the sizes of its parts, any of them: `head` 86 (radius), `torso` `{ w: 150, h: 180, radius: 56 }`, `arm` `{ upper: 100, lower: 92, width: 32 }`, `leg` `{ upper: 104, lower: 100, width: 38 }`, `hand` 58, `shoe` `{ length: 84, height: 36, ankle: 24 }`; and its flesh, `muscle` 0 and `fat` 0 (0 to 1.5, see Muscle and fat). About 550 units tall |
 | `lit` | `true` | the light of its shapes |
 
 - **The space of the body** (`held`, `grip`'s points): its origin is on the ground under the pelvis of the figure as it stood when it was made, x and y as on screen. A `walk` moves the body, and what it holds goes with it.
@@ -35,7 +35,7 @@ layer({ id: 'stage', depth: 0, nodes: [hero.node] });
 `hero.ids` names them: `figure`, `body` (`hero-body`, what a walk moves), the silhouettes `far`, `trunk` and `near`, `torso` (`hero-torso`, its pivot at the pelvis), `chest` (the shape of the torso), `head` (`hero-head`, a group at the centre of the head that a face mounts on), and per side `arm`, `hand`, `thumb`, `leg`, `shoe`: `hero-arm-l`, `hero-hand-r`, `hero-hand-r-thumb`, `hero-leg-l`, `hero-shoe-r`.
 
 - **`l` and `r`**: from the front, `l` is the limb on the left of the screen. From the side, `r` is the near limb and `l` the far one, whichever way the figure faces.
-- **A limb is one smooth stroke** through its root, its joint and its end (shoulder, elbow, wrist; hip, knee, ankle). Its joint is worked out by two-bone inverse kinematics from where its end reaches for.
+- **A limb is one smooth outline** swept along a curve through its root, its joint and its end (shoulder, elbow, wrist; hip, knee, ankle), its width at each point along it fixed by a profile of its flesh: a bent elbow has no seam, and nothing swims as it moves. Its joint is worked out by two-bone inverse kinematics from where its end reaches for. The torso is swept the same way along its spine.
 - **A move drives only the parts it changes.** A channel of a part that a move drives takes no key of the scene's (the engine refuses a channel both driven and keyed): turn the head with a pose's `head`, or give the face a group of its own and turn that.
 
 ## Poses
@@ -206,10 +206,83 @@ A head of hair is one or two masses, each outlined as one silhouette: a cap that
 - **It moves by itself.** Each lock is a group that sways (SCENES.md, Springs: secondary motion). It trails the head as it moves and turns, swings on past its rest when the head stops and settles: it bounces on a walk, swings on a turn or a jump, jolts when the picture shakes, and sways in a `breeze`. Each lock has its own spring about `spring`: a longer one swings slower, a spike faster, each a little apart, so they never move as one. It is baked as every spring, the same in every render; nothing is keyed.
 - **It stays on.** A lock turns about its root, and its end there is round about it, so at any lean it covers the same disc, which lies inside its cap (or the head, or the lock it hangs on). No lock comes off, however far it swings: at most 57°, as any sway.
 
+## A person
+
+```ts
+const ann = person({
+  id: 'ann', type: 'woman', views: ['front', 'right'], at: [0, 300],
+  skin: 'light.cream', top: { kind: 'jacket', color: 'mid.ocean' }, bottom: { kind: 'skirt', color: 'dark.indigo' }, shoes: 'mid.mist',
+  hair: { style: 'bob', color: 'dark.plum' }, face: { ink: 'deep.ink', white: 'light.cream', eyes: 'oval' },
+});
+const keys = [...idle(ann, { from: 0, to: 2, claps: 1 }), ...viewTo(ann, 'right', { at: 2.5 }), ...walk(ann, { at: 3, to: 300 })];
+```
+
+A person is a drawn human, as the secondary people of a scene: runners, judges, an old woman, spectators. It is a figure (`Figure`), so `pose`, `walk`, `grip`, `buildTo` and every pose work on it as on a figure; only its body is its own.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `id`, `at`, `scale`, `depth` | required, `[0, 0]`, `1`, none | as on a figure |
+| `type` | `'athletic'` | one of `BODY_TYPES`: `'athletic'` (broad, strong), `'runner'` (slim, long legs), `'woman'`, `'elderly'` (stooped, a soft middle), `'child'` (short, a big head), `'heavy'` |
+| `view`, `views` | `'front'`, `[view]` | how it is seen at the start, and every view `viewTo` may turn it to |
+| `height`, `muscle`, `fat` | the type's | its height as a factor of its type's (0.6 to 1.5); its flesh, 0 to 1.5 |
+| `jaw` | the type's | one of `JAWS`: `'round'`, `'square'`, `'pointed'`, `'wide'` |
+| `skin`, `shoes` | required | palette colours |
+| `top` | none (bare) | `{ kind, color }`, `kind` one of `TOPS`: `'none'`, `'tank'`, `'tshirt'`, `'jacket'` (long sleeves, a zip) |
+| `bottom` | required | `{ kind, color }`, `kind` one of `BOTTOMS`: `'shorts'`, `'trousers'`, `'skirt'` |
+| `hair`, `beard` | none | `hair()`'s look `{ style, color, ... }`, mounted as on a figure; a beard's colour |
+| `face` | required | `face()`'s options without `id`, `r` and `at` (the head gives them), or `null`. Toon eyes (`'oval'`) suit people |
+| `line` | the face's ink | the lines inside the body: the nose, the ears, the lines of muscle |
+| `pose`, `held`, `ink`, `lit` | as on a figure | |
+| `far` | `false` | seen far away: fewer points, dots for eyes, no nose, no lines in the ears or of muscle |
+
+- **Its head** is an oval with the jaw of its type, a nose and ears, the face on it and the hair over it. From the side the face is drawn toward the front, with the near eye and brow; the far ones are left out.
+- **Its body** is drawn as a figure's: each limb and the torso one swept outline, the mittens, the shoes and the head rigid. Clothes are swept with the part they cover, so a sleeve, a trouser leg or the hem of a jacket bends and moves with it, never apart. Lines of muscle fade in from a muscle of about 0.4.
+- **It breathes**: its spine lengthens by `BREATH` (a share of its height) and back, slowly, in every move.
+- **`viewTo(p, view, { at, pose? })`** turns it to another of its `views` at once, as an animator swaps a drawing: one body is hidden and the other shown on that frame, standing where it stood, in `pose` (`'stand'`). A walk is for a side view, as on a figure.
+- **`idle(p, { from, to, seed?, claps?, waves?, sway?, blink? })`** makes it wait: it breathes, shifts its weight from foot to foot (`sway`, 0.5), tilts its head now and then, and blinks (toon eyes; `blink`, `true`). `claps` and `waves` are how many of each it makes in the span, on average (0). It is a move like any other: the next starts after `to`.
+- **Silhouettes.** A group with `ink` inside an inked silhouette starts a silhouette of its own, and what the parent draws after it is outlined at the body's width. So the parts of a head (a beard, an ear) are plain shapes with `ink: false` lines on them, never inked groups before the face.
+
+Its ids are a figure's (`ann.ids`), and `neck`, `behind` (the head's twin behind the body, which carries the back of the hair), `shirt`, `sleeve` (`l`, `r`), `hips`, `legCover` (`l`, `r`) and `skirt`, `null` where it wears none. Each view has a body of its own: the first view's parts are `ann-arm-l`, `ann-head`, ..., another's `ann-right-arm-l`, ...; `ann.ids`, `ann.view` and `ann.face` are those of the view it is in at the end of the moves planned so far.
+
+## A crowd
+
+```ts
+const fans = crowd({ id: 'fans', count: 12, seed: 7, at: [0, 470], width: 1600, rows: 2, scale: 0.8, skins: ['light.cream', 'mid.rose'], clothes: ['mid.jade', 'accent.coral'], hairs: ['deep.ink', 'mid.mist'], face: { ink: 'deep.ink', white: 'light.cream', eyes: 'oval' } });
+layer({ id: 'stands', depth: 0, nodes: [fans.node] });
+const waiting = fans.idle({ from: 0, to: 4, claps: 0.3, waves: 0.1 });
+```
+
+`crowd` stands `count` people (1 to 200) in `rows` (1) across `width`, the front row with its feet on `at`; each row behind stands `rowGap` higher (a fifth of the front row's height) and `shrink` times smaller (0.9). The `seed` (1) draws each person's type (from `types`, all of them by default), height, muscle and fat, skin, clothes, shoes, hair and beard from the lists given; the last of `hairs` is the old people's. The same seed gives the same crowd. The rows from `far` back (1: all but the front row; `true` all, `false` none) are drawn far, with less detail. `view` ('front'), `ink`, `lit` and `face` are every person's.
+
+`fans.people` are the persons, front row first, with ids `fans-1`, `fans-2`, ...: move any of them as any person. `fans.idle({ from, to, claps?, waves?, sway? })` makes everyone wait, each on its own seed, so no two breathe, sway or blink together.
+
+## Muscle and fat
+
+```ts
+const hero = figure({ id: 'hero', skin: 'light.cream', shirt: 'accent.amber', pants: 'mid.ocean', shoes: 'accent.coral', build: { muscle: 0 } });
+const grow = buildTo(hero, { at: 1, dur: 2, to: { muscle: 1 } });
+```
+
+The flesh of a figure or a person, `muscle` and `fat` (0 to 1.5), sets the profile of each limb and of the torso: muscle swells the shoulders, the upper arms, the forearms, the chest and the calves and narrows the waist; fat rounds the middle, the upper arms and the thighs. The profile keeps its shape: what changes is how wide it is at each point.
+
+`buildTo(fig, { at, dur?, to: { muscle?, fat? } })` changes it from `at` over `dur` (1 s), eased in and out, while the figure holds its pose. It is a move: the widths change only inside its span, and are still outside it.
+
+## The rig check
+
+`skink3 rig <scene.ts>` (and `checkRig(compiled, bake)` with `formatRig`) checks every character that promises its geometry, as figures and persons do, at every frame:
+
+- **rigid parts** (mittens, thumbs, shoes, the head and its parts) are bit for bit one of their own outlines, at one size: they change only by a swap;
+- **swept parts** (limbs, the torso, clothes) are as wide at each station as their flesh says, within `RIG_BOUNDS.width` (0.1 px), and keep their widths outside a change of flesh;
+- **joints** (the neck and the head, shoulders, wrists, hips, ankles, where a sleeve or a trouser leg meets its limb) close within `RIG_BOUNDS.joint` (0.5 px);
+- **order**: no part of a character appears or vanishes at once but by a swap, and no depth of one is driven.
+
+It prints a line for each character and fails (exit 1) on any finding, with the part and the frame.
+
 ## What is not there yet
 
 - Hair that meets anything: its locks swing through the shoulders, a hand or a hat.
-- A figure turning from a side view to the front, or around; a run, a jump, stairs or a slope; feet that follow uneven ground.
+- A figure turning from a side view to the front, or around (a person swaps views with `viewTo`, at once); a run, a jump, stairs or a slope; feet that follow uneven ground.
+- A three-quarter view of a person, folds of cloth, fingers.
 - A grip of a point in another figure or another layer: it is given in the space of the body.
 - Moves of two parts at once (a walk with a grip): one move at a time.
 - Lip shapes read from the sounds of words (visemes): the forms of a talk follow its loudness alone.

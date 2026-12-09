@@ -30,6 +30,7 @@ import { P } from '../review/physics-thresholds.ts';
 import { formatPhysicsReport, physicsReportJson } from '../review/physics-report.ts';
 import { reviewPhysics } from '../review/physics.ts';
 import { formatMotionReport, motionReportJson, reviewMotion } from '../review/report.ts';
+import { checkRig, formatRig } from '../review/rig.ts';
 import { T } from '../review/thresholds.ts';
 import type { CompiledShot } from '../scene/compile.ts';
 import { CAMERA_SUBJECT } from '../scene/types.ts';
@@ -50,6 +51,7 @@ Commands
   render  the shot as an mp4 (parallel chunk workers, joined by ffmpeg)
   motion  the motion review: jumps, missing ease, strobing speed, springs, dead areas
   physics the physics review: overlap, tunnelling, escapes, jitter, piles that do not settle, energy, unseen hits
+  rig     the characters' promise: rigid parts keep their outline, swept widths their flesh, joints close, no pop
   trail   a ghost trail: nodes drawn at every k-th frame in one picture
   graph   a speed graph of a node, an emitter or the camera
   events  what happens in the shot, as events: every intent, every contact, every burst
@@ -73,6 +75,7 @@ bake    [--force]
 check   [--bank <bank.json>]        with a bank, a sound key it does not know fails the checks; --lang limits the text checks
 motion  [--pictures [--top 3]]      report as text, and as JSON in out/<shot>/motion.json
 physics [--pictures [--top 3]]      report as text, and as JSON in out/<shot>/physics.json
+rig     [--from <frame>] [--to <frame>] | [--time <s,s>]   fails on a part that changed shape
 trail   --node <id[,id...]> [--from <frame>] [--to <frame>] | [--time <s,s>]  [--every <k>] [--space stage|screen]
 graph   --node <id> [--point <n>|centroid] | --camera   [--from <frame>] [--to <frame>] | [--time <s,s>]
 events  (no options)                the events as JSON in out/<shot>/events.json
@@ -575,6 +578,14 @@ async function run(argv: readonly string[], keep: (lease: RenderLease | null) =>
       }
       // Findings are warnings: they never fail the command.
       return 0;
+    }
+
+    case 'rig': {
+      const { bake } = await ensureBake(c, common.cacheDir);
+      loaded();
+      const report = checkRig(c, bake, window('rig'));
+      console.log(formatRig(report));
+      return report.ok ? 0 : 1;
     }
 
     case 'physics': {

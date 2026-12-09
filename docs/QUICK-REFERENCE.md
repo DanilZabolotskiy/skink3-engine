@@ -151,10 +151,15 @@ walk(hero, { at: 2, to: 400 }); // side views; + pace, stride, lift, bob, swing,
 grip(hero, { at: 5, dur: 2, hand: 'r', on: (t) => [120, -300 + 20 * t] }); // or hand: 'both', on: { l, r }; body space
 reach([0, 0], [120, 80], 100, 90, 1); limb({ id: 'arm', points: [[0, 0], [20, 60], [0, 120]], width: 30, color: 'mid.mist' }); mitten({ id: 'm', size: 58, color: 'mid.mist' }).to('fist', { at: 1 }); shoe({ id: 's', length: 84, height: 36, ankle: 24, color: 'mid.mist' });
 hair({ id: 'h', r: 86, style: 'bob', color: 'dark.plum' }); // HAIR_STYLES; .back before the ball, .front after the face; + view, volume (0.6-1.6), parting (-1-1), spring (HAIR_SPRING), breeze (0-1), seed. figure({ hair: { style, color } })
+const ann = person({ id: 'ann', type: 'woman', views: ['front', 'right'], skin: 'light.cream', top: { kind: 'jacket', color: 'mid.ocean' }, bottom: { kind: 'skirt', color: 'dark.indigo' }, shoes: 'mid.mist', face: { ink: 'deep.ink', white: 'light.cream', eyes: 'oval' } }); // BODY_TYPES TOPS BOTTOMS JAWS; + height, muscle, fat, jaw, hair, beard, line, far; a figure's moves
+idle(ann, { from: 0, to: 2, claps: 1 }); viewTo(ann, 'right', { at: 2.5 }); // breath (BREATH), sway, blinks, waves; a view swapped at once
+const fans = crowd({ id: 'fans', count: 12, width: 1600, rows: 2, skins: ['light.cream'], clothes: ['mid.jade'], hairs: ['deep.ink'], face: { ink: 'deep.ink', white: 'light.cream', eyes: 'oval' } }); fans.idle({ from: 0, to: 4 }); // + seed, at, scale, shrink, far
+buildTo(hero, { at: 8, dur: 2, to: { muscle: 1 } }); // muscle, fat 0-1.5; figure({ build: { muscle, fat } })
 ```
 
 - A figure's moves follow each other in time and return keys: a `drive` of each part, every frame; mittens `swap`. Ids: `hero.ids`. docs/CHARACTERS.md.
 - Hair: a mass over the face and one behind the body, each one silhouette; its locks sway by themselves: they trail, swing past and settle, and jolt on a shake.
+- Limbs and torso: one swept outline each, widths fixed by their flesh; head, mittens, shoes rigid. `rig` proves no part changed shape.
 
 ## Effects
 
@@ -191,6 +196,7 @@ sheet   [--cols 6] [--rows 5] [--frames n,n] [--lang a,b] [--tile 480] [--crop x
 render  [--workers n] [--chunk f] [--from f] [--to f] [--encoder x264|nvenc] [--hashes] [--reuse-scene] [--force]
 motion  [--pictures [--top 3]]
 physics as motion
+rig     [--from f] [--to f] | [--time s,s]   fails on a part that changed shape
 trail   --node id[,id] [--from f] [--to f] | [--time s,s] [--every k] [--space stage|screen]
 graph   --node id [--point n|centroid] | --camera [--from f] [--to f] | [--time s,s]
 events  as JSON
@@ -226,7 +232,7 @@ shot({ ...scene, intended: [intended('dot', 'abrupt-start', 'it is kicked')] });
 
 SCENES.md: **The model in one page**; **Minimal example**; **Space, time, units**; **Colours: the palette**; **Text: string tables**; **`shot`**; **`layer`**; **Nodes**; **Timeline: intents**; **A perspective layer**; **A globe**; **A world map**; **Springs: secondary motion**; **Rigid bodies**, **Kinematic bodies**; **Generating content in a scene**; **Checks**; **Motion review**, **Physics review**, **Contrast review**; **Sound**; **Command line**; **From another repository**; **Programmatic use**; **What is not there yet**.
 
-CHARACTERS.md: **A figure**; **Parts and their ids**; **Poses**; **Moves**; **The parts alone**; **The head**; **A face**; **Hair**.
+CHARACTERS.md: **A figure**; **Parts and their ids**; **Poses**; **Moves**; **The parts alone**; **The head**; **A face**; **Hair**; **A person**; **A crowd**; **Muscle and fat**; **The rig check**.
 
 MOTION-REVIEW.md, PHYSICS-REVIEW.md: findings, pictures, thresholds.
 

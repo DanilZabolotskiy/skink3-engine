@@ -2789,6 +2789,7 @@ sheet   a contact sheet        [--cols 6] [--rows 5] [--frames n,n,...] [--lang 
 render  an mp4                 [--workers n] [--chunk f] [--from f] [--to f] [--encoder x264|nvenc] [--hashes] [--reuse-scene] [--force]
 motion  the motion review      [--pictures [--top 3]]                   report as text, and as JSON in out/<shot>/motion.json
 physics the physics review     [--pictures [--top 3]]                   report as text, and as JSON in out/<shot>/physics.json
+rig     the characters' rig    [--from f] [--to f] | [--time s,s]       fails on a part that changed shape (CHARACTERS.md, The rig check)
 trail   a ghost trail          --node <id[,id...]> [--from f] [--to f] | [--time s,s]  [--every k] [--space stage|screen]
 graph   a speed graph          --node <id> | --camera   [--from f] [--to f] | [--time s,s]
 events  the events of the shot                                           as JSON in out/<shot>/events.json
@@ -2800,7 +2801,7 @@ common  --lang <tag>  --width <px> (default 1920)  --cpu  --out <file>  --cache 
 
 - Inside the engine repository the command is `node bin/skink3.mjs`; from a repository that depends on the engine it is `npx skink3`.
 - Output goes to `./out/<shot id>/`, the bake cache to `./cache/`, both relative to the directory the command is run from.
-- `still`, `guide`, `strip`, `sheet`, `render`, `check`, `motion`, `physics`, `trail`, `graph`, `events` and `sfx` bake first if the cache is missing or stale.
+- `still`, `guide`, `strip`, `sheet`, `render`, `check`, `motion`, `physics`, `rig`, `trail`, `graph`, `events` and `sfx` bake first if the cache is missing or stale.
 - `check --bank <bank.json>` also holds the sound keys of the shot against that bank; `sfx` writes `out/<shot>/<shot>_sfx.wav`, or the file `--out` names, with its report next to it; `sfx --sheet` also writes the sound sheet, `out/<shot>/sfx_sheet.png`: which event each sound belongs to (see Sound).
 - `--crop` is in stage units with the origin at the **top-left** corner of the frame (unlike scene coordinates).
 - `sheet --lang en,x-long --frames 700,880` puts the same frames side by side in several languages: the way to review a translation.

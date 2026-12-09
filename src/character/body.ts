@@ -14,14 +14,18 @@ export interface Build {
   readonly head: number;
   /** The torso: a rounded box standing on the pelvis. */
   readonly torso: { readonly w: number; readonly h: number; readonly radius: number };
-  /** Upper arm and forearm lengths, and the width of the arm's stroke. */
+  /** Upper arm and forearm lengths, and the width of the arm with no flesh. */
   readonly arm: { readonly upper: number; readonly lower: number; readonly width: number };
-  /** Thigh and shin lengths, and the width of the leg's stroke. */
+  /** Thigh and shin lengths, and the width of the leg with no flesh. */
   readonly leg: { readonly upper: number; readonly lower: number; readonly width: number };
   /** Length of a mitten from the wrist. */
   readonly hand: number;
   /** A shoe: heel to toe, sole to top, and how far the ankle stands over the sole. */
   readonly shoe: { readonly length: number; readonly height: number; readonly ankle: number };
+  /** Muscle on the bones, 0 (none) to 1.5: it swells the shoulders, the biceps and forearms, the thighs and calves and the chest, and narrows the waist. */
+  readonly muscle: number;
+  /** Fat, 0 (none) to 1.5: it rounds the belly, the hips and the limbs. */
+  readonly fat: number;
 }
 
 /** The build of a figure that gives none: a large head, a short torso, thin limbs. About 550 units tall. */
@@ -32,6 +36,8 @@ export const BUILD: Build = {
   leg: { upper: 104, lower: 100, width: 38 },
   hand: 58,
   shoe: { length: 84, height: 36, ankle: 24 },
+  muscle: 0,
+  fat: 0,
 };
 
 /** How a figure is seen: from the front, or from its side, facing right or left. */

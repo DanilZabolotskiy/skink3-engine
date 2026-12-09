@@ -21,6 +21,7 @@ export { water, woods, trees, flecks, parcels, houses, logRoad, locator, inside,
 export { fabric, type Fabric, type FabricOptions } from './scene/fabric.ts';
 export { figure, pose, walk, grip, POSES, limb, mitten, shoe, reach, type Figure, type FigureIds, type PoseSpec, type ArmPose, type LegPose, type Build, type View, type Side, type Ink, type Mitten, type MittenPose, type Reach, type Bend } from './character/index.ts';
 export { hair, HAIR_STYLES, HAIR_SPRING, type Hair, type HairStyle, type HairLook, type HairOptions } from './character/index.ts';
+export { person, viewTo, idle, crowd, buildTo, TOPS, BOTTOMS, BREATH, BODY_TYPES, JAWS, type Person, type PersonOptions, type PersonIds, type Top, type Bottom, type IdleOptions, type Crowd, type CrowdOptions, type BodyType, type Jaw, type Physique, type PersonFace, type Flesh } from './character/index.ts';
 export { face, type Face, type FaceOptions, type EyeKind, type Mouth, type ToonEyes } from './character/face.ts';
 export { blink, look } from './character/lids.ts';
 export { TOON_EYES, type ToonEye } from './character/toon.ts';
@@ -99,6 +100,7 @@ export { bakeShot, ensureBake, bakeKey } from './physics/bake.ts';
 export { Bake, bakeHash, readBake, writeBake, type BakeHeader, type ContactEvent } from './physics/cache.ts';
 export { runChecks, formatReport, checkTextFit, checkGlyphs, type CheckReport, type CheckIssue, type CheckOptions, type GlyphIssue } from './checks/index.ts';
 export { sampleMotion, outlinePoint, type MotionSeries, type PlacedSeries, type EmitterSeries, type LinkSeries, type SpringSeries, type SampleOptions, type OutlinePointOption, type OutlinePointSeries } from './review/series.ts';
+export { checkRig, formatRig, RIG_BOUNDS, type RigReport, type RigFinding, type RigCharacterReport } from './review/rig.ts';
 export { reviewMotion, buildReport, formatMotionReport, formatMotionShort, motionReportJson, type MotionReport, type HonouredException } from './review/report.ts';
 export { FINDING_KINDS, type Finding, type Channel } from './review/detect.ts';
 export type { SpringReport, SpringResponse } from './review/springs.ts';
