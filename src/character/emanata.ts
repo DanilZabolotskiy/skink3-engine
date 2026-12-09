@@ -85,10 +85,15 @@ const SHOCK_ANGLES = [-160, -133, -106, -74, -47, -20];
  */
 export function markNodes(
   o: { id: string; ink: ColorRef; blush?: ColorRef; sweat?: ColorRef; tears?: ColorRef; anger?: ColorRef; shock?: ColorRef },
-  g: { r: number; at: Vec2; eyeAt: readonly [Vec2, Vec2]; eyeR: number },
+  g: { r: number; at: Vec2; eyeAt: readonly [Vec2, Vec2]; eyeR: number; view: 'front' | 'right' | 'left' },
 ): { behind: SceneNode[]; front: SceneNode[]; marks: Marks } {
   const { r, eyeAt, eyeR } = g;
   const k = r / 100;
+  // In profile the cheek and the tear of the far side are kept hidden, and toward the left the temple's marks are on
+  // the left, the front of the head.
+  const far = g.view === 'right' ? 1 : g.view === 'left' ? 0 : -1;
+  const hid = (side: 0 | 1): { opacity?: number } => (side === far ? { opacity: 0 } : {});
+  const ahead = g.view === 'left' ? -1 : 1;
   const behind: SceneNode[] = [];
   const front: SceneNode[] = [];
   const marks: { -readonly [M in keyof Marks]: Marks[M] } = {};
@@ -100,8 +105,8 @@ export function markNodes(
         id,
         opacity: 0,
         children: [
-          region({ id: `${id}-l`, points: oval(cheek(-1, eyeAt[0]), 14 * k, 8.5 * k), fill: o.blush, lit: false, soft: 3 * k }),
-          region({ id: `${id}-r`, points: oval(cheek(1, eyeAt[1]), 14 * k, 8.5 * k), fill: o.blush, lit: false, soft: 3 * k }),
+          region({ id: `${id}-l`, points: oval(cheek(-1, eyeAt[0]), 14 * k, 8.5 * k), fill: o.blush, lit: false, soft: 3 * k, ...hid(0) }),
+          region({ id: `${id}-r`, points: oval(cheek(1, eyeAt[1]), 14 * k, 8.5 * k), fill: o.blush, lit: false, soft: 3 * k, ...hid(1) }),
         ],
       }),
     );
@@ -119,7 +124,7 @@ export function markNodes(
       group({
         id,
         opacity: 0,
-        children: streams.map((s, side) => region({ id: s, points: tearOutline(tops[side]!, 0, width), fill: o.tears!, lit: false })),
+        children: streams.map((s, side) => region({ id: s, points: tearOutline(tops[side]!, 0, width), fill: o.tears!, lit: false, ...hid(side as 0 | 1) })),
       }),
     );
     marks.tears = { id, streams, tops, length: 42 * k, width };
@@ -128,7 +133,7 @@ export function markNodes(
     const id = `${o.id}-sweat`;
     const R = 6.5 * k;
     const ink = 2.2 * k;
-    const from: Vec2 = [66 * k, -52 * k];
+    const from: Vec2 = [ahead * 66 * k, -52 * k];
     front.push(
       group({
         id,
@@ -140,7 +145,7 @@ export function markNodes(
         ],
       }),
     );
-    marks.sweat = { id, from, to: [80 * k, -12 * k] };
+    marks.sweat = { id, from, to: [ahead * 80 * k, -12 * k] };
   }
   if (o.anger !== undefined) {
     const id = `${o.id}-anger`;
@@ -152,7 +157,7 @@ export function markNodes(
       const rot = ([x, y]: Vec2): Vec2 => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
       return stroke({ id: `${id}-${q}`, points: [rot([gap, s]), rot([gap + 0.2 * s, gap + 0.2 * s]), rot([s, gap])], color: o.anger!, width: 4.2 * k, smooth: 1 });
     });
-    front.push(group({ id, at: [g.at[0] + 52 * k, g.at[1] - 60 * k], opacity: 0, children: bows }));
+    front.push(group({ id, at: [g.at[0] + ahead * 52 * k, g.at[1] - 60 * k], opacity: 0, children: bows }));
     marks.anger = { id, size: s };
   }
   if (o.shock !== undefined) {

@@ -38,6 +38,16 @@ export const FACE_LAYOUT: Readonly<Record<EyeKind, { eye: number; apart: number;
   big: { eye: 23, apart: 38, eyeY: -2, browGap: 11, mouth: 44 },
 };
 
+/** The ways a face can look out of its head: at us (front), or in profile toward the right or the left of the stage. */
+export const FACE_VIEWS = ['front', 'right', 'left'] as const;
+export type FaceView = (typeof FACE_VIEWS)[number];
+
+/**
+ * A face in profile, in units of a head of radius 100: how far ahead of the middle of the face its one eye is, and its
+ * mouth; and how far the middle of the face may be moved (at) in profile.
+ */
+export const SIDE_FACE = { eye: 50, mouth: 44, at: 20 } as const;
+
 /** The way to the light that the glints of toon eyes face, on the stage: up and to the left. */
 export const TOON_LIGHT: Vec2 = [-0.6, -0.8];
 
@@ -66,6 +76,11 @@ export interface FaceOptions {
   expressions?: Readonly<Record<string, ExpressionSpec>>;
   /** The middle of the face on the head, in the head's units ([0, 0]): moved aside, the face looks turned that way. */
   at?: Vec2;
+  /**
+   * Which way it looks (front). In profile ('right', 'left') one eye shows, toward the front of the head, with its brow
+   * and its crease, their inner ends toward the front, and the mouth under it; the far ones are kept hidden.
+   */
+  view?: FaceView;
   /** A node the engine's eyes look at (toon eyes look where look() turns them). */
   lookAt?: string;
   /** The engine's eyes blink now and then (true). Toon eyes blink when told: blink(face, { at }) or blink(face, { from, to }). */
@@ -96,6 +111,8 @@ export interface Face {
   /** The radius of the head. */
   readonly r: number;
   readonly eyes: EyeKind;
+  /** Which way it looks. In profile the eye, brow and crease that show are the left ones toward the right, the right ones toward the left. */
+  readonly view: FaceView;
   readonly mouth: Mouth;
   readonly brows: readonly [string, string];
   /** The middles of the brows at rest, in the face's group. */
@@ -134,7 +151,7 @@ export interface ToonEyes {
  */
 export function face(o: FaceOptions): Face {
   const where = `face("${o?.id}")`;
-  checkKeys(where, o, ['id', 'r', 'ink', 'white', 'eyes', 'iris', 'rim', 'mouth', 'tongue', 'expression', 'expressions', 'at', 'lookAt', 'blink', 'blush', 'sweat', 'tears', 'anger', 'shock']);
+  checkKeys(where, o, ['id', 'r', 'ink', 'white', 'eyes', 'iris', 'rim', 'mouth', 'tongue', 'expression', 'expressions', 'at', 'view', 'lookAt', 'blink', 'blush', 'sweat', 'tears', 'anger', 'shock']);
   if (typeof o.id !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]*$/.test(o.id)) fail(where, `id must be a string of letters, digits, "_", "." or "-", starting with a letter; got ${JSON.stringify(o.id)}`);
   const r = num(where, 'r', o.r, 4, 4000);
   const kind = o.eyes ?? 'oval';
@@ -148,8 +165,14 @@ export function face(o: FaceOptions): Face {
   if (toon && o.rim !== undefined) fail(where, `${kind} eyes have the rim of their design: leave rim out`);
   if (toon && o.lookAt !== undefined) fail(where, `${kind} eyes look where look(face, { at, to }) turns them: leave lookAt out`);
   if (toon && o.blink !== undefined) fail(where, `${kind} eyes blink when told, with blink(face, { at }) or blink(face, { from, to }): leave the option blink out`);
+  const view = o.view ?? 'front';
+  if (!FACE_VIEWS.includes(view)) fail(where, `view must be one of ${FACE_VIEWS.join(', ')}; got ${JSON.stringify(view)}`);
+  const profile = view !== 'front';
   const at = o.at === undefined ? ([0, 0] as Vec2) : vec(where, 'at', o.at);
-  if (Math.hypot(at[0], at[1]) > 0.6 * r) fail(where, `at moves the face ${Math.hypot(at[0], at[1]).toFixed(0)} units off the middle of the head; at most 0.6 r (${(0.6 * r).toFixed(0)})`);
+  const atMost = profile ? SIDE_FACE.at / 100 : 0.6;
+  if (Math.hypot(at[0], at[1]) > atMost * r) {
+    fail(where, `at moves the face ${Math.hypot(at[0], at[1]).toFixed(0)} units off the middle of the head; at most ${atMost} r (${(atMost * r).toFixed(0)})${profile ? ': in profile the face sits toward the front of the head already' : ''}`);
+  }
   const expressions: Record<string, ExpressionSpec> = { ...EXPRESSIONS };
   if (o.expressions !== undefined) {
     if (o.expressions === null || typeof o.expressions !== 'object' || Array.isArray(o.expressions)) fail(where, 'expressions must be an object of named expressions');
@@ -161,10 +184,17 @@ export function face(o: FaceOptions): Face {
 
   const k = r / 100;
   const lay = FACE_LAYOUT[kind];
-  const eyeAt: [Vec2, Vec2] = [
-    [at[0] - lay.apart * k, at[1] + lay.eyeY * k],
-    [at[0] + lay.apart * k, at[1] + lay.eyeY * k],
-  ];
+  // In profile toward the right the left eye's drawing shows (its inner corner on the right, toward the front), and
+  // toward the left the right eye's; the far eye, brow and crease lie hidden on the near ones.
+  const ahead = view === 'left' ? -1 : 1;
+  const near: 0 | 1 = view === 'left' ? 1 : 0;
+  const side: Vec2 = [at[0] + ahead * SIDE_FACE.eye * k, at[1] + lay.eyeY * k];
+  const eyeAt: [Vec2, Vec2] = profile
+    ? [side, side]
+    : [
+        [at[0] - lay.apart * k, at[1] + lay.eyeY * k],
+        [at[0] + lay.apart * k, at[1] + lay.eyeY * k],
+      ];
   const browY = at[1] + (lay.eyeY - lay.eye - lay.browGap) * k;
   const browAt: [Vec2, Vec2] = [
     [eyeAt[0][0], browY],
@@ -175,7 +205,7 @@ export function face(o: FaceOptions): Face {
   const mouth: Mouth = {
     id: ids.mouth,
     scale: k,
-    at: [at[0], at[1] + lay.mouth * k],
+    at: [at[0] + (profile ? ahead * SIDE_FACE.mouth * k : 0), at[1] + lay.mouth * k],
     teeth: o.white !== undefined ? `${o.id}-teeth` : null,
     lowerTeeth: o.white !== undefined ? `${o.id}-teeth-low` : null,
     tongue: o.tongue !== undefined ? `${o.id}-tongue` : null,
@@ -197,7 +227,7 @@ export function face(o: FaceOptions): Face {
       ...(o.rim ? { rim: o.ink } : {}),
       ...(o.lookAt === undefined ? {} : { lookAt: o.lookAt }),
       blink: o.blink ?? true,
-      open: typeof lids === 'number' ? lids : lids[side]!,
+      open: lids,
       ...(wide === 1 ? {} : { scale: wide }),
     });
   // A toon eye: a group at its place, of regions in the state of the first expression; the iris and its glints are cut
@@ -232,7 +262,8 @@ export function face(o: FaceOptions): Face {
       ],
     });
   };
-  const creaseTop = (side: -1 | 1): Vec2 => [at[0] + side * 0.3 * lay.apart * k, browY + 3 * k];
+  // A crease sits a little inside the inner end of its brow; in profile, in front of it.
+  const creaseTop = (side: -1 | 1): Vec2 => [eyeAt[side === -1 ? 0 : 1][0] - side * 0.7 * lay.apart * k, browY + 3 * k];
   const parts = mouthParts(mouth, mouthFormOf(start));
   const inside: SceneNode[] = [];
   if (mouth.tongue) inside.push(region({ id: mouth.tongue, points: parts.tongue, fill: o.tongue!, lit: false, clipTo: ids.mouth }));
@@ -242,20 +273,21 @@ export function face(o: FaceOptions): Face {
   let node: GroupNode;
   let marks: ReturnType<typeof markNodes>;
   try {
-    marks = markNodes(o, { r, at, eyeAt, eyeR });
+    marks = markNodes(o, { r, at, eyeAt, eyeR, view });
+    // Each side's eye, brow and crease, [left, right].
+    const sides = ([0, 1] as const).map((s) => [
+      toon ? toonEye(s === 0 ? ids.eyeL : ids.eyeR, s) : eyeOf(s === 0 ? ids.eyeL : ids.eyeR, s),
+      region({ id: s === 0 ? ids.browL : ids.browR, points: s === 0 ? browL : browR, fill: o.ink, lit: false }),
+      region({ id: s === 0 ? ids.creaseL : ids.creaseR, points: creaseOutline(s === 0 ? -1 : 1, k, creaseTop(s === 0 ? -1 : 1)), fill: o.ink, lit: false, opacity: start.creases ? 1 : 0 }),
+    ]);
+    // In profile the far side stays in the face, so that expressions, blinks and looks find its parts, in a group
+    // that is never shown: what they show of it stays hidden.
+    const drawn = profile
+      ? [group({ id: `${o.id}-far`, opacity: 0, children: sides[1 - near]! }), ...sides[near]!]
+      : [sides[0]![0]!, sides[1]![0]!, sides[0]![1]!, sides[1]![1]!, sides[0]![2]!, sides[1]![2]!];
     node = group({
       id: o.id,
-      children: [
-        ...marks.behind,
-        toon ? toonEye(ids.eyeL, 0) : eyeOf(ids.eyeL, 0),
-        toon ? toonEye(ids.eyeR, 1) : eyeOf(ids.eyeR, 1),
-        region({ id: ids.browL, points: browL, fill: o.ink, lit: false }),
-        region({ id: ids.browR, points: browR, fill: o.ink, lit: false }),
-        region({ id: ids.creaseL, points: creaseOutline(-1, k, creaseTop(-1)), fill: o.ink, lit: false, opacity: start.creases ? 1 : 0 }),
-        region({ id: ids.creaseR, points: creaseOutline(1, k, creaseTop(1)), fill: o.ink, lit: false, opacity: start.creases ? 1 : 0 }),
-        region({ id: ids.mouth, points: parts.mouth, fill: o.mouth ?? o.ink, lit: false, children: inside }),
-        ...marks.front,
-      ],
+      children: [...marks.behind, ...drawn, region({ id: ids.mouth, points: parts.mouth, fill: o.mouth ?? o.ink, lit: false, children: inside }), ...marks.front],
     });
   } catch (e) {
     if (e instanceof SceneError) fail(where, e.message);
@@ -266,6 +298,7 @@ export function face(o: FaceOptions): Face {
     node,
     r,
     eyes: kind,
+    view,
     mouth,
     brows: [ids.browL, ids.browR],
     browAt,

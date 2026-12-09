@@ -24,19 +24,23 @@ export interface BrowForm {
   readonly arch: number;
 }
 
-/** A named set: the brows (one form for both, mirrored, or [left, right]), the lids of the eyes, their size, the mouth. */
+/**
+ * A named set: the brows (one form for both, mirrored, or [left, right]), the lids of the eyes, their size, the mouth.
+ * Both eyes keep one size and one shape in every expression: a lopsided look (doubt, a raised brow) is the brows' and
+ * the mouth's, and the lids narrow together.
+ */
 export interface ExpressionSpec {
   readonly brows: BrowForm | readonly [BrowForm, BrowForm];
-  /** How far the lids are open, 0.1..1, for both eyes or [left, right] (1). */
-  readonly eyes?: number | readonly [number, number];
+  /** How far the lids of both eyes are open, 0.1..1 (1). */
+  readonly eyes?: number;
   /** The size of the eyes, a factor (1): above 1 eyes wide with surprise. */
   readonly wide?: number;
   /** A named form of the mouth, or a form of its own. */
   readonly mouth: MouthShape | MouthForm;
-  /** Toon eyes: the tilt of the upper lids in degrees, -40..40, for both or [left, right] (0): above 0 their inner ends come down (anger), below 0 they go up (sorrow). */
-  readonly lids?: number | readonly [number, number];
-  /** Toon eyes: how far the lower lids rise, 0..1, for both or [left, right] (0): a smile in the eyes. */
-  readonly squint?: number | readonly [number, number];
+  /** Toon eyes: the tilt of the upper lids in degrees, -40..40 (0): above 0 their inner ends come down (anger), below 0 they go up (sorrow). */
+  readonly lids?: number;
+  /** Toon eyes: how far the lower lids rise, 0..1 (0): a smile in the eyes. */
+  readonly squint?: number;
   /** Toon eyes: the size of the irises, a factor 0.25..1.5 (1): small with shock. */
   readonly pupils?: number;
   /** Creases of strain between the brows (false). */
@@ -56,7 +60,7 @@ export const EXPRESSIONS: Readonly<Record<string, ExpressionSpec>> = {
   angry: { brows: brow(-7, 26, -2), eyes: 0.66, lids: 22, mouth: 'grimace' },
   surprised: { brows: brow(12, -6, 8), wide: 1.15, pupils: 0.38, mouth: 'O' },
   scared: { brows: brow(9, -24, 3), wide: 1.08, pupils: 0.45, squint: 0.1, mouth: 'wide' },
-  doubtful: { brows: [brow(-4, 10, 0), brow(9, -8, 7)], eyes: [0.6, 0.95], lids: [12, 0], mouth: 'small' },
+  doubtful: { brows: [brow(-4, 10, 0), brow(9, -8, 7)], eyes: 0.72, squint: 0.15, mouth: 'small' },
   shouting: { brows: brow(-5, 30, -2), eyes: 0.8, lids: 18, mouth: 'shout' },
   strain: { brows: brow(-6, 24, -3), eyes: 0.28, lids: 20, squint: 0.2, creases: true, mouth: 'grimace' },
 };
@@ -188,13 +192,10 @@ export function expressionSpec(where: string, value: unknown): ExpressionSpec {
     if (e['brows'].length !== 2) fail(where, 'brows is one form for both, or [left, right]');
     brows = [browSpec(`${where}: brows[0]`, e['brows'][0]), browSpec(`${where}: brows[1]`, e['brows'][1])];
   } else brows = browSpec(`${where}: brows`, e['brows']);
-  // A number for both eyes, or [left, right].
-  const pair = (name: string, what: string, lo: number, hi: number): number | readonly [number, number] | undefined => {
+  // One number for both eyes: both keep one size and one shape, and a lopsided look is the brows' and the mouth's.
+  const pair = (name: string, what: string, lo: number, hi: number): number | undefined => {
     const v = e[name];
-    if (Array.isArray(v)) {
-      if (v.length !== 2) fail(where, `${name} is one ${what} for both, or [left, right]`);
-      return [num(where, `${name}[0]`, v[0], lo, hi), num(where, `${name}[1]`, v[1], lo, hi)];
-    }
+    if (Array.isArray(v)) fail(where, `${name} is one ${what} for both eyes: both eyes keep one size and one shape in every expression; give a lopsided look with the brows ([left, right]) and the mouth`);
     return v === undefined ? undefined : num(where, name, v, lo, hi);
   };
   const eyes = pair('eyes', 'opening', 0.1, 1);
@@ -218,16 +219,10 @@ export function expressionSpec(where: string, value: unknown): ExpressionSpec {
   };
 }
 
-/** The state of each toon eye an expression gives: [left, right]. */
+/** The state of each toon eye an expression gives, [left, right]: one state, the right eye drawn as its mirror. */
 export function eyeStates(spec: ExpressionSpec): readonly [EyeState, EyeState] {
-  const side = (v: number | readonly [number, number] | undefined, i: 0 | 1, rest: number): number => (v === undefined ? rest : typeof v === 'number' ? v : v[i]);
-  return [0, 1].map((i) => ({
-    open: side(spec.eyes, i as 0 | 1, 1),
-    tilt: side(spec.lids, i as 0 | 1, 0),
-    squint: side(spec.squint, i as 0 | 1, 0),
-    wide: spec.wide ?? 1,
-    pupils: spec.pupils ?? 1,
-  })) as unknown as readonly [EyeState, EyeState];
+  const state: EyeState = { open: spec.eyes ?? 1, tilt: spec.lids ?? 0, squint: spec.squint ?? 0, wide: spec.wide ?? 1, pupils: spec.pupils ?? 1 };
+  return [state, state];
 }
 
 /** How long a change of the lids and of the size of the eyes takes. */
@@ -275,8 +270,8 @@ export function expression(f: Face, name: string, opts: { at: number; mouth?: bo
   } else {
     const lids = spec.eyes ?? 1;
     const wide = (spec.wide ?? 1) / f.wide;
-    f.eyeIds.forEach((id, side) => {
-      keys.push(openTo(id, { at, to: typeof lids === 'number' ? lids : lids[side]!, dur: EYES_SECONDS, overshoot: 0, sound: false }));
+    f.eyeIds.forEach((id) => {
+      keys.push(openTo(id, { at, to: lids, dur: EYES_SECONDS, overshoot: 0, sound: false }));
       keys.push(scaleTo(id, { at, to: wide, dur: EYES_SECONDS, profile: 'out', sound: false }));
     });
   }

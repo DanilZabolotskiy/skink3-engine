@@ -121,7 +121,8 @@ const hero = figure({ ...looks, face: [f.node] });
 | `mouth`, `tongue` | the ink, none | the colour of the inside of the mouth, and of a tongue |
 | `expression` | `'neutral'` | the expression it starts with |
 | `expressions` | `EXPRESSIONS` | more named sets, or other sets for its names (see Expressions) |
-| `at` | `[0, 0]` | the middle of the face on the head, at most `0.6 r` off: moved aside, it looks turned that way |
+| `at` | `[0, 0]` | the middle of the face on the head, at most `0.6 r` off (`0.2 r` in profile): moved aside, it looks turned that way |
+| `view` | `'front'` | `'front'`, or in profile `'right'` or `'left'`, as the figure's `view` (see In profile) |
 | `lookAt`, `blink` | none, `true` | the engine's eyes only, as on `eye`: they look at a node, and blink together; toon eyes take `look()` and `blink()` |
 | `blush`, `sweat`, `tears`, `anger`, `shock` | none | the colours of the marks it can show (see Marks); a mark is made only when given its colour |
 
@@ -129,9 +130,13 @@ Its parts are `<id>-brow-l`, `-brow-r`, `-crease-l`, `-crease-r`, `-eye-l`, `-ey
 
 The brows are strokes of a brush: thickest toward the inner end, round at both. The creases are two short strokes of strain between the brows, hidden until an expression with `creases` shows them.
 
+**In profile** (`view: 'right'` or `'left'`) one eye shows, half the radius ahead of the middle (`SIDE_FACE`), with its brow and its crease, their inner ends toward the front, and the mouth under it, a little behind the eye. The far eye, brow and crease are in a group `<id>-far` that is never seen, so expressions, blinks and looks work as from the front; the marks show on the near side (a blush and tears on the near cheek, sweat at the temple ahead, the cross of anger over the brow). Each eye, in every expression and blink, is one shape inside the head. Engine eyes in profile look ahead with `lookAt` a node in front of the face.
+
+**Both eyes alike.** The two eyes keep one size and one shape in every expression: a lopsided look (doubt, a raised brow) is in the brows and the mouth, and both lids narrow together.
+
 ### Toon eyes
 
-A toon eye is drawn as a cartoon draws one: the opening (the white), a large iris cut by it, with a pupil or a shine and two glints toward the light (up and to the left, on both eyes alike), a thick upper lid of ink that runs past the outer corner and flicks up, and in some designs a thin lower lid and a rim. The lids are lines that move: the upper one comes down (`eyes`), tilts (`lids`), the lower one rises (`squint`), and the opening is what lies between them, so the same eye is wide open, cut across in anger, a crescent of joy, or shut as a line. Each is regions whose outlines `expression`, `blink` and `look` draw anew on a frame (swaps), and every outline keeps its number of points in every state.
+A toon eye is drawn as a cartoon draws one: the opening (the white), a large iris cut by it, with a pupil or a shine and two glints toward the light (up and to the left, on both eyes alike), a thick upper lid of ink that runs past the outer corner and flicks up, and in some designs a thin lower lid and a rim. The lids are lines that move: the upper one comes down (`eyes`), tilts (`lids`), the lower one rises (`squint`), and the opening is what lies between them, so the same eye is wide open, cut across in anger, a crescent of joy, or shut as a line. A lid that comes down past a corner cuts it off: the eye then ends where the lid meets the lower edge, in one piece, and a shut eye is a curved line a little shorter than the open one. Each is regions whose outlines `expression`, `blink` and `look` draw anew on a frame (swaps), and every outline keeps its number of points in every state.
 
 | Design | What it is |
 |---|---|
@@ -151,7 +156,7 @@ A toon eye is drawn as a cartoon draws one: the opening (the white), a large iri
 `expression(f, name, { at, mouth? })` switches the face to a named set of brows, eyes and mouth, at once. On the first frame at or after `at`, the brows, the creases, the mouth and toon eyes have their new outlines (`swap`, so the motion review takes the change as intended). Over the next three frames the lids and the size of the engine's eyes settle. The face keeps the expression until the next switch.
 
 - **`EXPRESSIONS`**: `neutral`, `happy` (a smile in the eyes too), `sad`, `angry`, `surprised` (wide eyes, small irises), `scared`, `doubtful` (one brow up), `shouting`, `strain` (eyes squeezed, creases, teeth together). Each reads at once on a head a quarter of the frame high: the brows carry most of it, the lids and the mouth agree with them.
-- **A set of its own**: `{ brows, eyes?, wide?, mouth, lids?, squint?, pupils?, creases? }`. `brows` is `{ lift, tilt, arch }`, or `[left, right]`, in units of a head of radius 100: `tilt` in degrees, above 0 a frown, below 0 a worry. `eyes` is how far the lids are open (0.1 to 1, or `[left, right]`). `wide` is the size of the eyes (1). `mouth` is a name of `MOUTH_SHAPES` or a form `{ w, lift, up, down, full, teeth?, lower?, tongue? }`. For toon eyes: `lids`, the tilt of the upper lids in degrees (-40 to 40, or `[left, right]`; above 0 the inner ends come down); `squint`, how far the lower lids rise (0 to 1, or `[left, right]`); `pupils`, the size of the irises (0.25 to 1.5); other eyes leave them out. `creases: true` shows the creases of strain.
+- **A set of its own**: `{ brows, eyes?, wide?, mouth, lids?, squint?, pupils?, creases? }`. `brows` is `{ lift, tilt, arch }`, or `[left, right]`, in units of a head of radius 100: `tilt` in degrees, above 0 a frown, below 0 a worry. `eyes` is how far the lids are open (0.1 to 1). `wide` is the size of the eyes (1). `mouth` is a name of `MOUTH_SHAPES` or a form `{ w, lift, up, down, full, teeth?, lower?, tongue? }`. For toon eyes: `lids`, the tilt of the upper lids in degrees (-40 to 40; above 0 the inner ends come down); `squint`, how far the lower lids rise (0 to 1); `pupils`, the size of the irises (0.25 to 1.5); other eyes leave them out. `creases: true` shows the creases of strain. Only the brows take `[left, right]`: `eyes`, `lids` and `squint` are one value for both eyes (Both eyes alike), and a pair is refused.
 - **`MOUTH_SHAPES`**: `closed`, `small`, `wide`, `O`, `smile`, `frown`, `grimace` (teeth together), `shout`. The mouth is small at rest and opens into shapes clear at a glance. Every one is the same 24 points round, so any form turns into any other point for point.
 - **`mouth: false`** leaves the mouth out of the switch: it keeps the form it has.
 - **Line hair** beside the face takes the state of each expression (see Line hair).

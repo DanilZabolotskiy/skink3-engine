@@ -123,11 +123,8 @@ const smooth01 = (a: number, b: number, x: number): number => {
 /** The shares along an edge, outer corner (0) to inner corner (1), closer together at the corners. */
 const SHARES = Array.from({ length: EDGE + 1 }, (_, i) => i / EDGE);
 
-/**
- * The visible edges of the opening of a left eye (outer corner on the left) in a state, unscaled: the top edge and the
- * bottom edge at each share, corner to corner. Where the lids meet, the top edge lies a sliver above the bottom one.
- */
-export function eyeEdges(d: ToonDesign, s: EyeState, grow = 0, shares: readonly number[] = SHARES): { top: Vec2[]; bottom: Vec2[] } {
+/** The lines of an eye's opening in a state, unscaled, its outline grown by `grow` all round (a ring round it). */
+function eyeLines(d: ToonDesign, s: EyeState, grow: number) {
   const k = s.wide;
   const g = grow * k;
   const W = d.w * k + g;
@@ -144,18 +141,96 @@ export function eyeEdges(d: ToonDesign, s: EyeState, grow = 0, shares: readonly 
   const lidAt = (x: number): number => midTop + (1 - s.open) * H + arch * (x / W) ** 2 + tilt * x;
   // The lower lid rises as an arch: most at the middle, less toward the corners.
   const lowAt = (x: number): number => midBottom - s.squint * 0.78 * H + s.squint * 0.5 * H * (x / W) ** 2;
-  const top: Vec2[] = [];
-  const bottom: Vec2[] = [];
-  for (const u of shares) {
+  /** Along the outline, outer corner (0) to inner corner (1): where it is, its corner line, its bow, its bottom edge. */
+  const at = (u: number): { x: number; yc: number; bow: number; b: number } => {
     const x = -W * Math.cos(Math.PI * u);
     const yc = c0 + (c1 - c0) * u;
     const bow = Math.pow(Math.sin(Math.PI * u), d.full);
-    const b = smin(yc + B * bow, lowAt(x), BLEND * k);
+    return { x, yc, bow, b: smin(yc + B * bow, lowAt(x), BLEND * k) };
+  };
+  return { k, g, T, lidAt, at };
+}
+
+/** Steps along the outline in which the span of an opening is looked for. */
+const SPAN_STEPS = 48;
+/** How deep an opening is, in units of the design, at which a lid that cuts a corner off cuts it off whole. */
+const CUT_DEPTH = 3;
+/** The share of the outline a shut eye leaves out at each corner: its arc ends before the bottom edge turns steep. */
+const SHUT_CUT = 0.15;
+/** The share of the outline a lid cuts off at which a ring round the opening closes on the corner the lid leaves. */
+const RING_CLOSE = 0.12;
+
+/**
+ * The stretch of the outline, outer corner 0 to inner corner 1, that an eye in a state shows (from, to), and how far a
+ * lid cuts its corners off (cut, 0 for an eye shut): where its upper lid lies
+ * above its bottom edge. A lid that comes down past a corner cuts the corner off, as a drawn lid cuts across the eye:
+ * the opening then ends where the lid meets the bottom edge, and the lid line ends with it, instead of running up the
+ * steep bottom edge to the corner as a thin spike. A lid shut, or nearly, shuts the eye along its bottom edge, an arc
+ * that ends before the edge turns steep toward the corners.
+ */
+export function eyeSpan(d: ToonDesign, s: EyeState): { from: number; to: number; cut: number } {
+  const { k, lidAt, at } = eyeLines(d, s, 0);
+  const depth = (u: number): number => {
+    const p = at(u);
+    return p.b - lidAt(p.x);
+  };
+  const ds = Array.from({ length: SPAN_STEPS + 1 }, (_, i) => depth(i / SPAN_STEPS));
+  const deepest = Math.max(...ds);
+  const cut = smooth01(0.5 * SLIVER, CUT_DEPTH, deepest / k);
+  if (cut === 0) return { from: SHUT_CUT, to: 1 - SHUT_CUT, cut };
+  // Where the depth crosses 0, between two steps, by halving.
+  const cross = (lo: number, hi: number): number => {
+    const rising = depth(lo) < depth(hi);
+    for (let n = 0; n < 24; n++) {
+      const m = (lo + hi) / 2;
+      if (depth(m) > 0 === rising) hi = m;
+      else lo = m;
+    }
+    return (lo + hi) / 2;
+  };
+  const first = ds.findIndex((v) => v > 0);
+  const last = ds.length - 1 - [...ds].reverse().findIndex((v) => v > 0);
+  const from = first === 0 ? 0 : cross((first - 1) / SPAN_STEPS, first / SPAN_STEPS);
+  const to = last === SPAN_STEPS ? 1 : cross(last / SPAN_STEPS, (last + 1) / SPAN_STEPS);
+  return { from: cut * from + (1 - cut) * SHUT_CUT, to: 1 - cut * (1 - to) - (1 - cut) * SHUT_CUT, cut };
+}
+
+/**
+ * The visible edges of the opening of a left eye (outer corner on the left) in a state, unscaled: the top edge and the
+ * bottom edge at each share of its span (eyeSpan), corner to corner. Where the lids meet, the top edge lies a sliver
+ * above the bottom one.
+ */
+export function eyeEdges(d: ToonDesign, s: EyeState, grow = 0, shares: readonly number[] = SHARES): { top: Vec2[]; bottom: Vec2[] } {
+  const { from, to, cut } = eyeSpan(d, s);
+  const top: Vec2[] = [];
+  const bottom: Vec2[] = [];
+  const edges = (lines: ReturnType<typeof eyeLines>, v: number): [Vec2, Vec2] => {
+    const { k, g, T, lidAt, at } = lines;
+    const { x, yc, bow, b } = at(from + (to - from) * v);
     // Where the lids meet, a grown edge keeps its two sides apart by what it grew; at the corners they meet in a point.
-    const gap = SLIVER * k + 2 * g * Math.sqrt(Math.sin(Math.PI * u));
+    const gap = SLIVER * k + 2 * g * Math.sqrt(Math.sin(Math.PI * v));
     const t = smin(smax(yc - T * bow, lidAt(x), BLEND * k), b - gap, BLEND * k);
-    top.push([x, t]);
-    bottom.push([x, Math.max(b, t + gap)]);
+    return [
+      [x, t],
+      [x, Math.max(b, t + gap)],
+    ];
+  };
+  const grown = eyeLines(d, s, grow);
+  const plain = grow === 0 ? grown : eyeLines(d, s, 0);
+  // A ring round the opening closes on a corner that a lid cuts off, where the lid line ends, instead of running on
+  // past it as a tooth; the more the lid cuts off, the closer.
+  const close = (v: number): number => (grow === 0 ? 0 : cut * (v === 0 ? smooth01(0, RING_CLOSE, from) : v === 1 ? smooth01(0, RING_CLOSE, 1 - to) : 0));
+  for (const v of shares) {
+    const [t, b] = edges(grown, v);
+    const c = close(v);
+    if (c > 0) {
+      const [pt, pb] = edges(plain, v);
+      top.push([t[0] + (pt[0] - t[0]) * c, t[1] + (pt[1] - t[1]) * c]);
+      bottom.push([b[0] + (pb[0] - b[0]) * c, b[1] + (pb[1] - b[1]) * c]);
+    } else {
+      top.push(t);
+      bottom.push(b);
+    }
   }
   return { top, bottom };
 }
@@ -187,11 +262,8 @@ export function leftEye(d: ToonDesign, s: EyeState): EyeOutlines {
   const { top, bottom } = eyeEdges(d, s);
   const k = s.wide;
   const white = clockwise([...top, ...bottom.slice(1, -1).reverse()]);
-  let rim: Vec2[] | null = null;
-  if (d.rim > 0) {
-    const ring = eyeEdges(d, s, d.rim);
-    rim = clockwise([...ring.top, ...ring.bottom.slice(1, -1).reverse()]);
-  }
+  const ring = d.rim > 0 ? eyeEdges(d, s, d.rim) : null;
+  const rim = ring ? clockwise([...ring.top, ...ring.bottom.slice(1, -1).reverse()]) : null;
 
   // The upper lid: a band from the top edge up, thickest from the outer corner past the middle, thin at the inner corner,
   // tucked a little under the edge, and a flick out past the outer corner. Both its sides lie straight above the edge,

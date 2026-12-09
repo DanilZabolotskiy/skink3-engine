@@ -25,7 +25,7 @@ export { figure, pose, walk, grip, POSES, limb, mitten, glove, HAND_POSES, HAND_
 export { hair, HAIR_STYLES, HAIR_SPRING, hairRamp, type Hair, type HairStyle, type HairLook, type HairOptions } from './character/index.ts';
 export { strandsTo, STRAND_STATES, HAIR_STRANDS, EXPRESSION_STRANDS, type StrandState } from './character/index.ts';
 export { person, viewTo, idle, crowd, buildTo, TOPS, BOTTOMS, BREATH, BODY_TYPES, JAWS, type Person, type PersonOptions, type PersonIds, type Top, type Bottom, type IdleOptions, type Crowd, type CrowdOptions, type BodyType, type Jaw, type Physique, type PersonFace, type Flesh } from './character/index.ts';
-export { face, type Face, type FaceOptions, type EyeKind, type Mouth, type ToonEyes } from './character/face.ts';
+export { face, type Face, type FaceOptions, type FaceView, type EyeKind, type Mouth, type ToonEyes } from './character/face.ts';
 export { blink, look } from './character/lids.ts';
 export { TOON_EYES, type ToonEye } from './character/toon.ts';
 export { expression, EXPRESSIONS, type ExpressionSpec, type BrowForm } from './character/expressions.ts';
