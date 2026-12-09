@@ -36,6 +36,8 @@ import {
   type ShotSpec,
   type Vec3,
 } from '../src/index.ts';
+import type { ScaleToKey } from '../src/motion/intents.ts';
+import type { SwapKey } from '../src/motion/swap.ts';
 import { PLANES } from '../src/scene/space.ts';
 
 // A painted set in a perspective layer: plates that stand facing the camera or lie in planes (image()), the rect of a
@@ -200,9 +202,10 @@ test('standee: it stands on its place facing the camera at every frame, its shad
   const moves = perspectiveMoves('set', SET, [orbit({ at: 0, dur: 2, by: 25 }), orbit({ at: 2, dur: 2, by: -25 })]);
   const hero = standee({ id: 'hero', at: [0, 300, 0], front, right, camera: moves, shadow: { color: 'deep.night', r: 50 } });
   // It goes right once the camera is 15 degrees round, and back to the front on the way back, past 14.
-  assert.deepEqual(hero.keys.map((k) => `${k.target} ${k.opacity}`), ['hero.front 0', 'hero.right 1', 'hero.right 0', 'hero.front 1']);
+  const swapKeys = hero.keys.filter((k): k is SwapKey => k.kind === 'swap');
+  assert.deepEqual(swapKeys.map((k) => `${k.target} ${k.opacity}`), ['hero.front 0', 'hero.right 1', 'hero.right 0', 'hero.front 1']);
   const angle = (t: number): number => moves.at(t).turn;
-  const swaps = hero.keys.map((k) => Math.round(k.at * FPS + 0.5));
+  const swaps = swapKeys.map((k) => Math.round(k.at * FPS + 0.5));
   assert.ok(angle((swaps[0]! - 1) / FPS) <= STANDEE_DEFAULTS.side && angle(swaps[0]! / FPS) > STANDEE_DEFAULTS.side);
   assert.ok(angle((swaps[2]! - 1) / FPS) >= STANDEE_DEFAULTS.side - 1 && angle(swaps[2]! / FPS) < STANDEE_DEFAULTS.side - 1);
   const spec = make([hero.ground!, hero.node], [...moves.keys, ...hero.keys]);
@@ -219,6 +222,25 @@ test('standee: it stands on its place facing the camera at every frame, its shad
   const p1 = await pixel(spec, 119, at(119).x, at(119).y);
   assert.ok(p0[0]! > p0[2]! && p1[2]! > p1[0]!, `${p0} ${p1}`);
   assert.deepEqual(hero.ground!.plane, PLANES.floor);
+  // Each swap is a cartoon turn: it squashes in x to its narrowest at the swap over three frames and springs back over
+  // four with an overshoot. Just before the swap the front is narrow; long before it, whole.
+  const turns = hero.keys.filter((k): k is ScaleToKey => k.kind === 'scaleTo');
+  assert.deepEqual(turns.map((k) => [k.target, k.axes, k.profile ?? 'spring', near(k.at, swapKeys[0]!.at - 0.05) || near(k.at, swapKeys[0]!.at) || near(k.at, swapKeys[2]!.at - 0.05) || near(k.at, swapKeys[2]!.at)]), [
+    ['hero', [STANDEE_DEFAULTS.turn.narrow, 1], 'in', true],
+    ['hero', [1, 1], 'spring', true],
+    ['hero', [STANDEE_DEFAULTS.turn.narrow, 1], 'in', true],
+    ['hero', [1, 1], 'spring', true],
+  ]);
+  assert.equal(turns[1]!.overshoot, STANDEE_DEFAULTS.turn.overshoot);
+  assert.ok(near(turns[0]!.dur, 3 / FPS) && near(turns[1]!.dur, 4 / FPS), `${turns[0]!.dur} ${turns[1]!.dur}`);
+  const side = (f: number) => ({ x: at(f).x + 22, y: at(f).y });
+  const whole = await pixel(spec, swaps[0]! - 8, side(swaps[0]! - 8).x, side(swaps[0]! - 8).y);
+  const narrow = await pixel(spec, swaps[0]! - 1, side(swaps[0]! - 1).x, side(swaps[0]! - 1).y);
+  assert.ok(whole[0]! > 150 && narrow[0]! < 100, `${whole} ${narrow}`);
+  assert.deepEqual(standee({ id: 'h', at: [0, 300, 0], front, right, camera: moves, turn: false }).keys.map((k) => k.kind), ['swap', 'swap', 'swap', 'swap']);
+  assert.deepEqual(standee({ id: 'h', at: [0, 300, 0], front, right, camera: moves, turn: { frames: 10 } }).keys.filter((k) => k.kind === 'scaleTo').map((k) => k.dur), [4 / FPS, 6 / FPS, 4 / FPS, 6 / FPS]);
+  assert.throws(() => standee({ id: 'h', at: [0, 300, 0], front, right, camera: moves, turn: { frames: 4 } }), /turn.frames/);
+  assert.throws(() => standee({ id: 'h', at: [0, 300, 0], front, right, camera: moves, turn: { frames: 7.5 } }), /whole number/);
   // Without a side, no swap; refusals.
   assert.deepEqual(standee({ id: 'h', at: [0, 300, 0], front, camera: moves }).keys, []);
   assert.equal(standee({ id: 'h', at: [0, 300, 0], front, camera: moves }).ground, null);
