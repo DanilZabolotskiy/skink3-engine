@@ -34,7 +34,7 @@ layer({ id: 'far', depth: 1.5, nodes: [] }); // + blur, parallax, tint
 layer({ id: 'room', depth: 0, nodes: [], perspective: { aim: [0, 0, 0], distance: 1600, tilt: 0, turn: 0, focus: { far: 4 } } }); // or true: a space, z away; + lens; focus: blur by depth (+ near, at)
 perspectiveTo('room', { at: 2, tilt: 50, /**/ dur: 1.6 }); // + aim, distance, turn, lens
 perspectiveMoves('room', true, [dolly({ at: 0 }), orbit({ at: 3, by: 15 }), crane({ at: 6, by: 90 }), truck({ at: 9, by: 50 })]); // { keys, at(t), end }; dolly: by | to; orbit: around; crane: keep; CAMERA_MOVE_DEFAULTS
-standee({ id: 'hero', at: [0, 300, 0], front: circle({ id: 'hf', r: 40, fill: 'mid.mist' }), camera: perspectiveMoves('room', true, []) }); // { node, ground, keys }; + right, left, side, shadow: { color, r }, turn: { frames, narrow, overshoot } | false; STANDEE_DEFAULTS
+standee({ id: 'hero', at: [0, 300, 0], front: circle({ id: 'hf', r: 40, fill: 'mid.mist' }), camera: perspectiveMoves('room', true, []) }); // { node, ground, keys }; + right, left, frontRight, frontLeft, quarter, side, shadow: { color, r }, turn | false; STANDEE_DEFAULTS
 blurTo('far', { at: 2, to: 0, /**/ dur: 1.2 }); // a focus pull
 focusTo({ at: 2, depth: -0.5 }); // layers blurred by depth
 cut({ at: 4 }); cameraTo({ at: 4, zoom: 2, dur: 0 }); // dur 0 on a cut: any camera, background, focus or fade key

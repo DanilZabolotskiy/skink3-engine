@@ -248,3 +248,35 @@ test('standee: it stands on its place facing the camera at every frame, its shad
   assert.throws(() => standee({ id: 'h', at: [0, 300], front, camera: moves } as never), /at must be \[x, y, z\]/);
   assert.throws(() => standee({ id: 'h', at: [0, 300, 0], front, camera: {} as never }), /perspectiveMoves/);
 });
+
+test('standee: with three quarters its views step from the front to three quarters and to the side, a turn on each step', () => {
+  const card = (id: string, w: number) => rect({ id, at: [0, -100], w, h: 200, fill: 'accent.pink', lit: false });
+  const [front, frontRight, right, left] = [card('f', 60), card('fr', 45), card('r', 30), card('l', 30)];
+  const moves = perspectiveMoves('set', SET, [orbit({ at: 0, dur: 3, by: 45 }), orbit({ at: 3, dur: 3, by: -45 })]);
+  const hero = standee({ id: 'hero', at: [0, 300, 0], front, frontRight, right, left, camera: moves });
+  assert.deepEqual(hero.node.children.map((n) => n.id), ['hero.front', 'hero.front-right', 'hero.right', 'hero.left']);
+  // Out past 10 degrees to three quarters and past 35 to the side; back a degree short of each.
+  const swapKeys = hero.keys.filter((k): k is SwapKey => k.kind === 'swap');
+  assert.deepEqual(swapKeys.filter((k) => k.opacity === 1).map((k) => k.target), ['hero.front-right', 'hero.right', 'hero.front-right', 'hero.front']);
+  const angle = (t: number): number => moves.at(t).turn;
+  const frames = swapKeys.filter((k) => k.opacity === 1).map((k) => Math.round(k.at * FPS + 0.5));
+  const past = [STANDEE_DEFAULTS.quarter, STANDEE_DEFAULTS.sideWithQuarter, STANDEE_DEFAULTS.sideWithQuarter - 1, STANDEE_DEFAULTS.quarter - 1];
+  frames.forEach((f, i) => {
+    const [before, after] = [angle((f - 1) / FPS), angle(f / FPS)];
+    assert.ok(i < 2 ? before <= past[i]! && after > past[i]! : before >= past[i]! && after < past[i]!, `swap ${i} at frame ${f}: ${before} to ${after}`);
+  });
+  // A turn on each step: four squashes and four springs back.
+  assert.deepEqual(hero.keys.filter((k) => k.kind === 'scaleTo').length, 8);
+  // On the side without three quarters, the side is still past 15.
+  const round = perspectiveMoves('set', SET, [orbit({ at: 0, dur: 2, by: -25 })]);
+  const leftAt = standee({ id: 'h', at: [0, 300, 0], front, frontRight, right, left, camera: round }).keys.find((k): k is SwapKey => k.kind === 'swap' && k.opacity === 1)!;
+  assert.equal(leftAt.target, 'h.left');
+  assert.ok(near(round.at(leftAt.at + 0.5 / FPS).turn, -STANDEE_DEFAULTS.side, 0.6), `${round.at(leftAt.at + 0.5 / FPS).turn}`);
+  // Steps that come a frame or two apart make one turn: narrow before the first, back after the last.
+  const fast = standee({ id: 'h', at: [0, 300, 0], front, frontRight, right, quarter: 10, side: 12, camera: perspectiveMoves('set', SET, [orbit({ at: 0, dur: 0.5, by: 45, profile: 'steady' })]) });
+  assert.deepEqual(fast.keys.filter((k) => k.kind === 'swap' && k.opacity === 1).map((k) => (k as SwapKey).target), ['h.front-right', 'h.right']);
+  const turns = fast.keys.filter((k): k is ScaleToKey => k.kind === 'scaleTo');
+  assert.deepEqual(turns.map((k) => k.axes), [[STANDEE_DEFAULTS.turn.narrow, 1], [1, 1]]);
+  assert.throws(() => standee({ id: 'h', at: [0, 300, 0], front, frontRight, right, quarter: 10, side: 11, camera: moves }), /past quarter/);
+  assert.throws(() => standee({ id: 'h', at: [0, 300, 0], front, frontRight, quarter: 0, camera: moves }), /quarter/);
+});
