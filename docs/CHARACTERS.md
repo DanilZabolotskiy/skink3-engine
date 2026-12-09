@@ -189,16 +189,16 @@ const ann = figure({ id: 'ann', view: 'right', skin: 'light.cream', shirt: 'mid.
 const fuzz = hair({ id: 'fuzz', r: 120, style: 'tufts', color: 'dark.plum' }); // on any ball head: fuzz.back behind it, fuzz.front over its face
 ```
 
-A head of hair is one or two masses, each outlined as one silhouette: a cap that hugs the head and locks rooted in it, lit as every shape is. The front mass lies over the head and the face (the cap, the fringe, what stands up); the back mass hangs behind the head (from the front, the sides of a bob, a tail, a bun). So it wraps the ball. Nothing in a mass has an outline of its own, so no line shows between its locks: the light on each tells them apart.
+A head of hair is one or two masses, each outlined as one silhouette: a cap that hugs the head and locks rooted in it, lit as every shape is. The front mass lies over the head and the face (the cap, the fringe, what stands up); the back mass hangs behind the head (from the front, the sides of a bob, a tail, a bun). So it wraps the ball. Nothing in a mass has an outline of its own, so no line shows between its locks: the light on each tells them apart. Some locks lie under the cap, so only their points show past it and break the head's outline at the crown, the sides and the back; the fringe is a few separate points; one or two streaks of shine run along the locks on the lit side.
 
-`figure({ hair })` mounts it. The front is the last child of `ann-head`, over the face. The back hangs in `ann-head-behind`, in `ann-torso-behind`, groups drawn before the whole body that every move of the figure drives exactly as the head and the torso, so it turns, bobs and nods with the head; nothing of it depends on the limbs. Its ids: `ann-hair-front` and `ann-hair-back`, their caps (`ann-hair-front-cap`), their locks (`ann-hair-front-1`, `-2`, ...) and the second part of a tail (`ann-hair-back-1-end`). `ann.hair.locks` lists the locks.
+`figure({ hair })` mounts it. The front is the last child of `ann-head`, over the face. The back hangs in `ann-head-behind`, in `ann-torso-behind`, groups drawn before the whole body that every move of the figure drives exactly as the head and the torso, so it turns, bobs and nods with the head; nothing of it depends on the limbs. Its ids: `ann-hair-front` and `ann-hair-back`, their caps (`ann-hair-front-cap`), their locks (`ann-hair-front-1`, `-2`, ...), the second part of a tail (`ann-hair-back-1-end`) and the streaks of shine (`ann-hair-front-3-shine` on a lock, `ann-hair-front-shine-1` on a cap). `ann.hair.locks` lists the locks.
 
 `hair({ id, r, style, color, ... })` makes one for any ball head of radius `r`: put `back` among the head's children before its ball and `front` after its face, at its centre. `back` is `null` when a style has nothing behind the head. It also takes `view` (`'front'`; a side view faces `'right'` or `'left'`), `ink` (`true`) and `lit` (`true`); on a figure they are the figure's.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `style` | required | one of `HAIR_STYLES`: `'tufts'` (short and messy), `'swept'` (a fringe swept from the parting over the forehead), `'spiky'`, `'bob'` (to the jaw, a blunt fringe), `'ponytail'` (a high tail), `'bun'`, `'cowlick'` (short, one tuft at the crown that will not lie down) |
-| `color` | required | a palette colour |
+| `style` | required | one of `HAIR_STYLES`: `'tufts'` (short and messy), `'swept'` (a fringe swept from the parting over the forehead), `'spiky'`, `'shaggy'` (a mop of layered points, out over the ears), `'bob'` (to the jaw, a fringe of points), `'ponytail'` (a high tail), `'bun'`, `'cowlick'` (short, one tuft at the crown that will not lie down) |
+| `color` | required | a palette colour (see Orange hair) |
 | `volume` | `1` | 0.6 (close to the head, short locks) to 1.6 (full, long locks) |
 | `parting` | `0`; `'swept'`: `0.4` | -1 to 1. From the front, from the left of the screen to the right: the parting, the side a ponytail falls to, the fringe of a bob, the tuft of a cowlick. From the side, toward the face: the roots of a swept fringe |
 | `spring` | `HAIR_SPRING` | the spring of a lock of middle length: a preset or `{ f, z, r }`. `HAIR_SPRING`, `{ f: 2.4, z: 0.24, r: 1 }`, lags, swings past and settles within about a second |
@@ -207,6 +207,8 @@ A head of hair is one or two masses, each outlined as one silhouette: a cap that
 
 - **It moves by itself.** Each lock is a group that sways (SCENES.md, Springs: secondary motion). It trails the head as it moves and turns, swings on past its rest when the head stops and settles: it bounces on a walk, swings on a turn or a jump, jolts when the picture shakes, and sways in a `breeze`. Each lock has its own spring about `spring`: a longer one swings slower, a spike faster, each a little apart, so they never move as one. It is baked as every spring, the same in every render; nothing is keyed.
 - **It stays on.** A lock turns about its root, and its end there is round about it, so at any lean it covers the same disc, which lies inside its cap (or the head, or the lock it hangs on). No lock comes off, however far it swings: at most 57°, as any sway.
+- **It keeps off the brows.** What lies over the face reaches no lower than half the head's radius above its middle, above the brows even when they are raised, at any volume and parting.
+- **Orange hair.** These oranges, put in a palette, stay orange in their cel shadow, which leans red, and in their shine, which leans gold, and stand out against a light skin, a blue sky and green grass: ginger `hsv(29, 0.8, 0.98)` (light, yellowish), carrot `hsv(24, 0.9, 1)` (the brightest), copper `hsv(21, 0.8, 0.84)` (deeper) and a warm orange-brown `hsv(26, 0.84, 0.72)`. `hairRamp(hex, tones?)` gives the three tones a colour of hair is drawn in, `{ shadow, base, shine }`, with a palette's `shadowHue` and `highlightHue` (the engine's by default).
 
 ## A person
 

@@ -140,6 +140,8 @@ export interface ShapeNode extends NodeBase {
   readonly edge?: number;
   /** Whether the light draws its highlight stroke. Left out: the glossy light does, the cel light does not. */
   readonly highlight?: boolean;
+  /** Drawn in the shine tone of its fill (lighter, leaning to the palette's highlight hue), with no light of its own: a streak of shine. Left out: its fill. */
+  readonly shine?: boolean;
   /** An outline; false keeps it out of the outline of a group it is in. Left out: none of its own. */
   readonly ink?: InkSpec | false;
   /** 0 = no glow; 1 = full line + halo + background lift. */

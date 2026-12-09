@@ -6,15 +6,17 @@
 import { springParams, type SpringParams, type SpringSpec } from '../core/dynamics.ts';
 import type { Vec2 } from '../core/math.ts';
 import { Rng } from '../core/rng.ts';
+import { celTone } from '../look/cel.ts';
+import { HIGHLIGHT_HUE, lightTone, SHADOW_HUE, SHINE } from '../look/color.ts';
 import type { ColorRef } from '../look/palette.ts';
 import { checkKeys, fail, group, num, region } from '../scene/build.ts';
 import type { GroupNode, SceneNode } from '../scene/types.ts';
 import { VIEWS, type View } from './body.ts';
 import type { Ink } from './limb.ts';
 
-export type HairStyle = 'tufts' | 'swept' | 'spiky' | 'bob' | 'ponytail' | 'bun' | 'cowlick';
+export type HairStyle = 'tufts' | 'swept' | 'spiky' | 'shaggy' | 'bob' | 'ponytail' | 'bun' | 'cowlick';
 
-export const HAIR_STYLES: readonly HairStyle[] = ['tufts', 'swept', 'spiky', 'bob', 'ponytail', 'bun', 'cowlick'];
+export const HAIR_STYLES: readonly HairStyle[] = ['tufts', 'swept', 'spiky', 'shaggy', 'bob', 'ponytail', 'bun', 'cowlick'];
 
 /**
  * The spring of a lock of the middle length (0.6 of the head's radius): it lags, swings once or twice past its rest
@@ -28,6 +30,17 @@ const HAIR_VOLUME = { least: 0.6, most: 1.6 } as const;
 
 /** The wind of `breeze: 1`, in radii of the head a second: a brisk breeze. */
 const BREEZE = 9;
+
+/**
+ * The three tones a colour of hair is drawn in: its cel shadow, itself and its shine, with the shadow and highlight
+ * hues of a palette's tones (by default the engine's). With the engine's, an orange (hue 20 to 30, saturated) keeps
+ * orange in all three: its shadow leans red and its shine gold.
+ */
+export function hairRamp(hex: string, hues: { shadowHue?: number | null; highlightHue?: number | null } = {}): { readonly shadow: string; readonly base: string; readonly shine: string } {
+  const shadow = hues.shadowHue === undefined ? SHADOW_HUE : hues.shadowHue;
+  const light = hues.highlightHue === undefined ? HIGHLIGHT_HUE : hues.highlightHue;
+  return { shadow: celTone(hex, 1, shadow), base: hex, shine: lightTone(hex, SHINE, light) };
+}
 
 /** How a head of hair looks and moves: everything but where it is mounted. */
 export interface HairLook {
@@ -84,11 +97,17 @@ interface Lock {
   readonly stiff?: number;
   /** A second part that hangs on it, at `from` of its length, its angle given from this one's direction: a tail. */
   readonly then?: Omit<Lock, 'at' | 'then'> & { readonly from: number };
+  /** A streak of shine along it, on its lit side. */
+  readonly shine?: boolean;
+  /** Under the caps of its mass: only what of it reaches past them shows. */
+  readonly under?: boolean;
 }
 
 interface Mass {
   /** The static outlines of the mass, in units of the head's radius: a cap, a knot. */
   readonly caps: readonly (readonly Vec2[])[];
+  /** Streaks of shine on the caps. */
+  readonly shines?: readonly CapShine[];
   readonly locks: readonly Lock[];
 }
 
@@ -113,8 +132,20 @@ const toward = (p: Vec2, angle: number, d: number): Vec2 => [p[0] + d * Math.cos
 /** The angle (degrees) from one point to another. */
 const angleTo = (a: Vec2, b: Vec2): number => Math.atan2(b[1] - a[1], b[0] - a[0]) / RAD;
 
+/** The middle of the hairline seen from the front (y, in radii of the head, up is -), high enough for a fringe of points. */
+const TOP = -0.72;
+
+/**
+ * The lowest the hair over the face may reach, in radii of the head: above the brows, at their highest when raised
+ * (0.43 above the middle) with their width. From the front over the brows (`BROW_SPAN` either side of the middle), from
+ * the side in front of `FACE_FROM`.
+ */
+export const BROW_CLEAR = -0.5;
+export const BROW_SPAN = 0.62;
+export const FACE_FROM = 0.4;
+
 /** The height of the hairline seen from the front, `top` at the middle, across the forehead to the temples. */
-const hairline = (top: number, x: number): number => top * (1 - 0.75 * x * x);
+const hairline = (top: number, x: number): number => top * (1 - 0.62 * x * x);
 
 /** A root seen from the front, lifted where it would lie below the hairline, so the lock grows out of the cap. */
 const rooted = (q: Vec2, top: number, width: number): Vec2 => [q[0], Math.min(q[1], hairline(top, q[0]) - 0.6 * width)];
@@ -125,19 +156,26 @@ const rooted = (q: Vec2, top: number, width: number): Vec2 => [q[0], Math.min(q[
  */
 function frontCap(m: number, top: number, notch: number | null, from = 192, to = 348): Vec2[] {
   const hy = (x: number): number => hairline(top, x);
-  const line: Vec2[] = [0.97, 0.82, 0.62, 0.4, 0.2, 0, -0.2, -0.4, -0.62, -0.82, -0.97].filter((x) => notch === null || Math.abs(x - notch) >= 0.1).map((x): Vec2 => [x, hy(x)]);
+  // The hair stands off the head fully over the top and less toward the temples, so it ends at them without a corner.
+  const over = arc([0, 0], 1, from, to, 14).map((q, i): Vec2 => {
+    const k = 1 + m * (0.3 + 0.7 * Math.sin((Math.PI * i) / 14) ** 0.6);
+    return [q[0] * k, q[1] * k];
+  });
+  // The hairline runs between the ends of the arc, inside them.
+  const inside = (x: number): boolean => x > over[0]![0] + 0.06 && x < over[14]![0] - 0.06;
+  const line: Vec2[] = [0.97, 0.82, 0.62, 0.4, 0.2, 0, -0.2, -0.4, -0.62, -0.82, -0.97].filter((x) => inside(x) && (notch === null || Math.abs(x - notch) >= 0.1)).map((x): Vec2 => [x, hy(x)]);
   if (notch !== null) {
     const y = hy(notch);
     line.splice(line.findIndex((q) => q[0] < notch), 0, [notch + 0.06, y], [notch, y - 0.17], [notch - 0.06, y]);
   }
-  return [...arc([0, 0], 1 + m, from, to, 14), ...line];
+  return [...over, ...line];
 }
 
 /**
  * The cap of a head seen from the side, facing +x: from the forehead over the top and down the back `m` beyond the
  * head, to the nape at angle `nape`, and back along the hairline round the ear to the forehead.
  */
-function sideCap(m: number, nape = 128, line: readonly Vec2[] = [[-0.36, 0.5], [-0.14, 0.34], [0.04, 0.2], [0.14, -0.06], [0.24, -0.34], [0.4, -0.6], [0.56, -0.76]]): Vec2[] {
+function sideCap(m: number, nape = 140, line: readonly Vec2[] = [[-0.56, 0.5], [-0.36, 0.26], [-0.2, 0.02], [-0.02, -0.06], [0.14, -0.04], [0.22, -0.2], [0.3, -0.42], [0.42, -0.62], [0.56, -0.76]]): Vec2[] {
   const out = arc([0, 0], 1 + m, 304, nape, 16);
   out.push(toward([0, 0], nape, 0.9), ...line);
   return out;
@@ -146,129 +184,230 @@ function sideCap(m: number, nape = 128, line: readonly Vec2[] = [[-0.36, 0.5], [
 /** The scatter of messy locks: a number in [-1, 1) from the style's stream. */
 const jitter = (rng: Rng): number => rng.range(-1, 1);
 
+/** A lock from its root to its tip, as wide as `width` at the root. */
+const strand = (at: Vec2, tip: Vec2, width: number, o: Partial<Omit<Lock, 'at' | 'angle' | 'length' | 'width'>> = {}): Lock => ({ at, angle: angleTo(at, tip), length: Math.hypot(tip[0] - at[0], tip[1] - at[1]), width, ...o });
+
+/** Locks round the head, rooted `rr` from its middle at these angles (degrees), each from `make` (its tilt off the line out from the middle, its length, ...). */
+function around(angles: readonly number[], rr: number, make: (a: number, i: number) => Omit<Lock, 'at' | 'angle'> & { tilt: number }, root?: (q: Vec2, width: number) => Vec2): Lock[] {
+  return angles.map((a, i) => {
+    const { tilt, ...l } = make(a, i);
+    const q = toward([0, 0], a, rr);
+    return { ...l, at: root ? root(q, l.width) : q, angle: a + tilt };
+  });
+}
+
+/** The length from a root along a direction (degrees) to where it meets the circle of radius `to` round the middle. */
+function reach(at: Vec2, angle: number, to: number): number {
+  const u: Vec2 = [Math.cos(angle * RAD), Math.sin(angle * RAD)];
+  const b = at[0] * u[0] + at[1] * u[1];
+  return -b + Math.sqrt(Math.max(0, b * b - (at[0] * at[0] + at[1] * at[1]) + to * to));
+}
+
+/**
+ * Locks under the cap that break its outline: rooted `rr` from the middle at these angles (degrees), each turned `tilt`
+ * off the line out from the middle, its tip `to` from the middle; only their points past the cap show.
+ */
+function layered(angles: readonly number[], rr: number, make: (a: number, i: number) => Omit<Lock, 'at' | 'angle' | 'length'> & { tilt: number; to: number }, root?: (q: Vec2, width: number) => Vec2): Lock[] {
+  return angles.map((a, i) => {
+    const { tilt, to, ...l } = make(a, i);
+    const q = toward([0, 0], a, rr);
+    const at = root ? root(q, l.width) : q;
+    return { ...l, at, angle: a + tilt, length: reach(at, a + tilt, to), under: true };
+  });
+}
+
+/**
+ * A fringe seen from the front: points hanging from the hairline, roots `rootY`, their tips between `tipY` and a
+ * little higher, scattered by the seed, each leaning out from the middle by `lean` of its place.
+ */
+function fringe(xs: readonly number[], rootY: number, tipY: number, width: number, lean: number, rng: Rng): Lock[] {
+  return xs.map((x) => {
+    const at: Vec2 = [x + 0.03 * jitter(rng), rootY];
+    const tip: Vec2 = [x + lean * x + 0.05 * jitter(rng), tipY - 0.04 * (1 + jitter(rng))];
+    return strand(at, tip, width, { bend: 0.18 * jitter(rng) });
+  });
+}
+
+/** A streak of shine on a cap: along points of the cap, `width` wide at its middle. */
+interface CapShine {
+  readonly spine: readonly Vec2[];
+  readonly width: number;
+}
+
+/** A streak of shine along an arc of the cap, round the middle of the head. */
+const arcShine = (rr: number, from: number, to: number, width: number): CapShine => ({ spine: arc([0, 0], rr, from, to, 6), width });
+
 function styleShape(style: HairStyle, side: boolean, v: number, p: number, rng: Rng): StyleShape {
   // How far the hair stands off the head, and how much longer its locks are, for its volume.
   const m = 0.04 + 0.08 * v;
   const sleek = 0.03 + 0.05 * v;
   const g = v ** 0.6;
   const px = 0.45 * p;
+  const j = (): number => jitter(rng);
+  const inCap = (q: Vec2, width: number): Vec2 => rooted(q, TOP, width);
+  /** From the side, points under the cap that break its hairline: in front of the ear, behind it and at the nape. */
+  const edges = (k = 1): Lock[] => [
+    { at: [0.16, -0.28], angle: 96, length: 0.38 * k, width: 0.24, bend: 0.1, under: true },
+    { at: [-0.28, -0.04], angle: 116, length: 0.36 * k, width: 0.26, bend: 0.12, under: true },
+    { at: [-0.58, 0.34], angle: 110, length: 0.34 * k, width: 0.28, bend: 0.12, under: true },
+  ];
   switch (style) {
     case 'tufts': {
       if (!side) {
-        const top = [200, 222, 246, 270, 294, 318, 340].map((a): Lock => {
-          const at = a + 4 * jitter(rng);
-          return { at: rooted(toward([0, 0], at, 0.84), -0.6, 0.3), angle: at + 16 * jitter(rng), length: (0.32 + 0.1 * jitter(rng)) * g, width: 0.3, bend: 0.22 * jitter(rng) };
-        });
-        const fringe = [-0.46, -0.16, 0.14, 0.44].map((x): Lock => ({ at: [x + 0.05 * jitter(rng), -0.74], angle: 90 + 28 * x + 14 * jitter(rng), length: 0.3 * g, width: 0.26, bend: 0.25 * jitter(rng) }));
-        return { back: null, front: { caps: [frontCap(m, -0.6, null)], locks: [...top, ...fringe] } };
+        // Short messy tufts all round the crown and out over the ears, and a fringe of points.
+        const crown = around([196, 216, 238, 260, 282, 304, 326, 346], 0.84, (_, i) => ({ tilt: 18 * j(), length: (0.36 + 0.08 * j()) * g, width: 0.3, bend: 0.22 * j(), shine: i === 1 || i === 2 }), inCap);
+        const ears = ([-1, 1] as const).map((s): Lock => ({ at: [s * 0.84, -0.5], angle: 90 - s * 42 + 8 * j(), length: 0.3 * g, width: 0.26, bend: -s * 0.18 }));
+        return { back: null, front: { caps: [frontCap(m, TOP, null)], locks: [...crown, ...ears, ...fringe([-0.44, -0.16, 0.12, 0.4], -0.8, -0.55, 0.24, 0.1, rng)] } };
       }
-      const top = [292, 270, 246, 222, 196, 170, 146].map((a): Lock => {
-        const at = a + 4 * jitter(rng);
-        return { at: toward([0, 0], at, 0.86), angle: at - 22 + 14 * jitter(rng), length: (0.32 + 0.1 * jitter(rng)) * g, width: 0.3, bend: 0.22 * jitter(rng) };
-      });
-      const fringe: Lock[] = [
-        { at: [0.38, -0.78], angle: 62 + 10 * jitter(rng), length: 0.3 * g, width: 0.26, bend: -0.15 },
-        { at: [0.2, -0.86], angle: 48 + 10 * jitter(rng), length: 0.32 * g, width: 0.26, bend: -0.15 },
-      ];
-      return { back: null, front: { caps: [sideCap(m)], locks: [...top, ...fringe] } };
+      // From the side: tufts that lie back over the head and stick out past it, one over the top with its shine, and points
+      // at the forehead, round the ear and at the nape.
+      const crown = layered([284, 256, 228, 200, 172], 0.62, (a) => ({ tilt: -40 + (a < 200 ? 14 : 0) + 8 * j(), to: 1 + m + (0.26 + 0.05 * j()) * g, width: 0.42, bend: 0.14 * j() }));
+      const over: Lock = { at: [0.3, -0.82], angle: 206, length: 0.46 * g, width: 0.3, bend: 0.14, shine: true };
+      const front = [strand([0.38, -0.8], [0.62, -0.56], 0.26, { bend: -0.15 }), strand([0.2, -0.88], [0.46, -0.6], 0.26, { bend: -0.15 })];
+      return { back: null, front: { caps: [sideCap(m)], locks: [...crown, ...edges(g), over, ...front] } };
     }
     case 'swept': {
       if (!side) {
-        // Locks rooted at the parting sweep over the forehead to the other temple, bowed up as a sweep is.
+        // Locks rooted at the parting sweep over the forehead to the other temple, bowed up as a sweep is, their ends
+        // points above the brows; a few fall the other way, and short ones break the crown and flick at the temples.
         const s = p >= 0 ? 1 : -1;
-        const roots: Vec2[] = [[px, -0.86], [px - s * 0.12, -0.8], [px + s * 0.1, -0.84]];
-        const tips: Vec2[] = [[-s * 0.66, -0.5], [-s * 0.9, -0.34], [-s * 0.36, -0.52]];
-        const widths = [0.46, 0.36, 0.38];
-        const locks = roots.map((at, i): Lock => ({ at, angle: angleTo(at, tips[i]!), length: Math.hypot(tips[i]![0] - at[0], tips[i]![1] - at[1]) * g ** 0.5, width: widths[i]!, bend: s * 0.16 }));
-        return { back: null, front: { caps: [frontCap(m, -0.62, px)], locks } };
+        // Rooted in a fan beside the parting, half way down from the top of the head to the hairline, so a root stays
+        // in the cap at any parting and volume.
+        const root = (x: number): Vec2 => [x, Math.min(-0.62, (hairline(-0.84, x) - Math.sqrt(Math.max(0, 1 - x * x))) / 2)];
+        const tips: [number, Vec2, number][] = [
+          [px - s * 0.11, [-s * 0.86, -0.5], 0.36],
+          [px - s * 0.15, [-s * 0.58, -0.56], 0.44],
+          [px - s * 0.19, [-s * 0.28, -0.6], 0.38],
+          [px - s * 0.23, [px - s * 0.47, -0.62], 0.3],
+        ];
+        const sweep = tips.map(([x, tip, w], i) => strand(root(x), tip, w, { bend: s * 0.12, shine: i === 1 }));
+        const other = [strand(root(px + s * 0.16), [s * 0.42, -0.58], 0.3, { bend: -s * 0.1 }), strand([s * 0.66, -0.7], [s * 0.92, -0.36], 0.24)];
+        const crown = layered(s > 0 ? [292, 322] : [218, 248], 0.74, (a) => ({ tilt: (a < 270 ? -1 : 1) * 34, to: 1 + m + 0.14 * g, width: 0.3 }), (q, w) => rooted(q, -0.84, w));
+        const temples = ([-1, 1] as const).map((t): Lock => ({ at: [t * 0.8, -0.62], angle: 90 - t * 14, length: 0.38 * g, width: 0.26, bend: -t * 0.1, under: true }));
+        return { back: null, front: { caps: [frontCap(m, -0.84, px, 196, 344)], locks: [...temples, ...crown, ...other, ...sweep] } };
       }
-      const roots: Vec2[] = [[0.2 + 0.12 * p, -0.88], [0.36 + 0.1 * p, -0.8]];
-      const tips: Vec2[] = [[0.98, -0.42], [0.88, -0.3]];
-      const locks = roots.map((at, i): Lock => ({ at, angle: angleTo(at, tips[i]!), length: Math.hypot(tips[i]![0] - at[0], tips[i]![1] - at[1]) * g ** 0.5, width: i === 0 ? 0.46 : 0.38, bend: -0.16 }));
-      return { back: null, front: { caps: [sideCap(m)], locks } };
+      // From the side: the sweep runs forward over the forehead to points above the brow; the crown and the back lie back.
+      const sweep = [strand([0.04 + 0.1 * p, -0.94], [0.86, -0.57], 0.46, { bend: -0.16, shine: true }), strand([0.3 + 0.06 * p, -0.86], [0.7, -0.58], 0.34, { bend: -0.14 })];
+      const back = layered([266, 238, 210, 182], 0.64, () => ({ tilt: -46 + 6 * j(), to: 1 + m + (0.26 + 0.04 * j()) * g, width: 0.4, bend: 0.12 }));
+      return { back: null, front: { caps: [sideCap(m)], locks: [...back, ...edges(0.75 * g), ...sweep] } };
     }
     case 'spiky': {
       if (!side) {
-        const top = [198, 222, 246, 270, 294, 318, 342].map((a): Lock => ({ at: rooted(toward([0, 0], a, 0.72), -0.6, 0.38), angle: a + 8 * jitter(rng), length: (0.62 + 0.1 * jitter(rng)) * g, width: 0.38, bend: 0.08 * jitter(rng), stiff: 1.25 }));
-        const fringe = [-0.32, 0, 0.32].map((x): Lock => ({ at: [x, -0.76], angle: 90 + 50 * x + 8 * jitter(rng), length: 0.32 * g, width: 0.28, stiff: 1.25 }));
-        return { back: null, front: { caps: [frontCap(m, -0.6, null)], locks: [...top, ...fringe] } };
+        const top = around([194, 214, 236, 258, 282, 304, 326, 346], 0.74, (_, i) => ({ tilt: 8 * j(), length: (0.6 + 0.1 * j()) * g, width: 0.38, bend: 0.08 * j(), stiff: 1.25, shine: i === 1 || i === 2 }), inCap);
+        const front = fringe([-0.34, -0.06, 0.24], -0.8, -0.56, 0.28, 0.3, rng).map((l): Lock => ({ ...l, bend: 0, stiff: 1.25 }));
+        return { back: null, front: { caps: [frontCap(m, TOP, null)], locks: [...top, ...front] } };
       }
-      const top = [296, 270, 244, 218, 192, 166].map((a): Lock => ({ at: toward([0, 0], a, 0.72), angle: a - 30 + 8 * jitter(rng), length: (0.64 + 0.1 * jitter(rng)) * g, width: 0.38, bend: 0.08 * jitter(rng), stiff: 1.25 }));
-      const fringe: Lock[] = [{ at: [0.36, -0.76], angle: 38, length: 0.38 * g, width: 0.3, stiff: 1.25 }];
-      return { back: null, front: { caps: [sideCap(m)], locks: [...top, ...fringe] } };
+      const top = layered([282, 258, 234, 210, 186, 164, 146], 0.6, () => ({ tilt: -34 + 8 * j(), to: 1 + m + (0.4 + 0.06 * j()) * g, width: 0.42, bend: 0.06 * j(), stiff: 1.25 }));
+      const over: Lock = { at: [0.3, -0.8], angle: 234, length: 0.64 * g, width: 0.36, stiff: 1.25, shine: true };
+      return { back: null, front: { caps: [sideCap(m)], locks: [...top, ...edges(g), over, strand([0.36, -0.78], [0.64, -0.56], 0.3, { stiff: 1.25 })] } };
+    }
+    case 'shaggy': {
+      if (!side) {
+        // A mop: layered points all round the crown swept out to the sides, a ragged fringe, points over the ears, and
+        // behind the head clumps that show beside the cheeks and above the crown.
+        const behind: Vec2[] = [...arc([0, 0], 1 + m, 150, 390, 24)];
+        const clumps = ([-1, 1] as const).flatMap((s): Lock[] => [
+          { at: [s * 0.62, -0.42], angle: 90 - s * 34, length: 0.78 * g, width: 0.46, bend: -s * 0.12, shine: s < 0 },
+          { at: [s * 0.68, -0.14], angle: 90 - s * 20, length: 0.64 * g, width: 0.42, bend: -s * 0.1 },
+          { at: [s * 0.6, 0.1], angle: 90 - s * 8, length: 0.48 * g, width: 0.36 },
+        ]);
+        const bumps = around([218, 270, 322], 0.88, (a) => ({ tilt: (a - 270) * 0.3, length: 0.34 * g, width: 0.4 }));
+        const crown = around([198, 220, 242, 264, 288, 312, 336], 0.84, (a, i) => ({ tilt: (a < 270 ? -1 : 1) * 24 + 10 * j(), length: (0.42 + 0.06 * j()) * g, width: 0.34, bend: (a < 270 ? -1 : 1) * 0.18, shine: i === 1 || i === 2 }), inCap);
+        const ears = ([-1, 1] as const).map((s): Lock => ({ at: [s * 0.84, -0.5], angle: 90 - s * 22, length: 0.5 * g, width: 0.3, bend: -s * 0.2 }));
+        return {
+          back: { caps: [behind], locks: [...clumps, ...bumps] },
+          front: { caps: [frontCap(m, TOP, null)], locks: [...crown, ...ears, ...fringe([-0.48, -0.24, 0, 0.24, 0.48], -0.8, -0.54, 0.26, 0.16, rng)] },
+        };
+      }
+      // From the side: points round the crown and down the back to the nape, a fringe of points and a lock over the ear.
+      const crown = layered([280, 254, 228, 202, 176, 150], 0.6, () => ({ tilt: -50 + 8 * j(), to: 1 + m + (0.3 + 0.05 * j()) * g, width: 0.44, bend: 0.16 }));
+      const over: Lock[] = [{ at: [0.24, -0.86], angle: 206, length: 0.5 * g, width: 0.32, bend: 0.16, shine: true }, { at: [-0.46, -0.64], angle: 138, length: 0.46 * g, width: 0.3, bend: 0.12 }];
+      const front = [strand([0.08, -0.94], [0.34, -0.66], 0.26, { bend: -0.12 }), strand([0.22, -0.9], [0.52, -0.6], 0.26, { bend: -0.14 }), strand([0.4, -0.8], [0.68, -0.56], 0.24, { bend: -0.14 })];
+      return { back: null, front: { caps: [sideCap(m, 136)], locks: [...crown, ...edges(1.1 * g), ...over, ...front] } };
     }
     case 'bob': {
       if (!side) {
-        // Behind the head, a helmet of hair that shows beside the cheeks, and the two sides of it hanging to the jaw.
+        // Behind the head, clumps that hang beside the cheeks to the jaw, round-ended at different lengths, and bumps
+        // above the crown. Over the head, the cap with a streak of shine, a fringe of points and a lock at each temple.
         const behind: Vec2[] = [...arc([0, 0], 1 + m, 160, 380, 22), [0.55, 0.3], [-0.55, 0.3]];
-        const sides = ([-1, 1] as const).map((s): Lock => ({ at: [s * 0.6, -0.26], angle: 90 - s * 11, length: 0.9 * g, width: 0.74 + 0.06 * v, end: 'blunt' }));
-        // Over the head, the cap and a straight fringe of blunt locks.
-        const fringe = [-0.48, -0.16, 0.16, 0.48].map((x): Lock => ({ at: [x + 0.14 * p, -0.8], angle: 90 + 8 * x, length: 0.37, width: 0.36, end: 'round' }));
-        return { back: { caps: [behind], locks: sides }, front: { caps: [frontCap(m, -0.6, null, 186, 354)], locks: fringe } };
+        const clumps = ([-1, 1] as const).flatMap((s): Lock[] => [
+          { at: [s * 0.66, -0.36], angle: 90 - s * 22, length: 0.92 * g, width: 0.5, end: 'round', bend: -s * 0.06, shine: s < 0 },
+          { at: [s * 0.6, -0.2], angle: 90 - s * 9, length: 0.84 * g, width: 0.44, end: 'round' },
+        ]);
+        const bumps = around([236, 304], 0.9, (a) => ({ tilt: a < 270 ? -14 : 14, length: 0.36 * g, width: 0.36, end: 'round' as const }));
+        const temples = ([-1, 1] as const).map((s): Lock => ({ at: [s * 0.84, -0.48], angle: 90 - s * 6, length: 0.5 * g, width: 0.3, bend: s * 0.1 }));
+        const flyaway: Lock = { at: toward([0, 0], 262, 0.88), angle: 248, length: 0.24 * g, width: 0.2, bend: 0.3 };
+        return {
+          back: { caps: [behind], locks: [...clumps, ...bumps] },
+          front: { caps: [frontCap(m, TOP, null, 186, 354)], locks: [flyaway, ...temples, ...fringe([-0.5, -0.25, 0, 0.25, 0.5].map((x) => x + 0.1 * p), -0.8, -0.55, 0.26, 0.06, rng)], shines: [arcShine(1 + m - 0.1, 222, 258, 0.1)] },
+        };
       }
-      // From the side, a helmet over the ear and the back of the head, its ends hanging to the jaw.
-      // From the side, a helmet over the ear and the back of the head to the jaw; its hem and its fringe swing.
-      const hem = 0.5 + 0.08 * v;
-      const cap = [...arc([0, 0], 1 + m, 304, 160, 16), [-(1 + m) * 0.98, hem] as Vec2, [-0.1, hem] as Vec2, [0.1, 0.3] as Vec2, [0.22, -0.06] as Vec2, [0.36, -0.46] as Vec2, [0.54, -0.76] as Vec2];
-      const locks: Lock[] = [
-        ...[-0.86, -0.52, -0.18].map((x): Lock => ({ at: [x, hem - 0.3], angle: 94, length: 0.42, width: 0.44, end: 'blunt' })),
-        { at: [0.44, -0.78], angle: 70, length: 0.36, width: 0.36, end: 'round' },
+      // From the side: a cap over the top and the back, clumps that hang from it to the jaw at different lengths, a
+      // lock in front of the ear, a bump at the crown, and a fringe of points.
+      const cap = [...arc([0, 0], 1 + m, 304, 170, 14), [-0.84, 0.12] as Vec2, [-0.3, 0.2] as Vec2, [0.06, 0.2] as Vec2, [0.16, -0.06] as Vec2, [0.26, -0.36] as Vec2, [0.42, -0.62] as Vec2, [0.56, -0.78] as Vec2];
+      const clumps: Lock[] = [
+        { at: [-0.78, -0.3], angle: 100, length: 0.78 * g, width: 0.5, end: 'round', shine: true },
+        { at: [-0.5, -0.1], angle: 96, length: 0.66 * g, width: 0.48, end: 'round' },
+        { at: [-0.18, 0], angle: 92, length: 0.56 * g, width: 0.42, end: 'round' },
+        { at: [0.04, -0.12], angle: 86, length: 0.6 * g, width: 0.3 },
       ];
-      return { back: null, front: { caps: [cap], locks } };
+      const crown = [...layered([236, 200], 0.74, () => ({ tilt: -40, to: 1 + m + 0.1 * g, width: 0.4, end: 'round' as const })), { at: toward([0, 0], 250, 0.9), angle: 226, length: 0.22 * g, width: 0.18, bend: 0.3 }];
+      return { back: null, front: { caps: [cap], locks: [...crown, ...clumps, strand([0.3, -0.88], [0.6, -0.58], 0.26), strand([0.46, -0.8], [0.74, -0.56], 0.22)], shines: [arcShine(1 + m - 0.1, 222, 262, 0.1)] } };
     }
     case 'ponytail':
     case 'bun': {
       if (!side) {
-        // Hair drawn back from the face: a sleek cap with its parting, and a wisp at each temple.
-        const wisps = ([-1, 1] as const).map((s): Lock => ({ at: [s * 0.86, -0.4], angle: 90 + s * 4, length: 0.5 * g, width: 0.17, bend: -s * 0.12 }));
-        const front: Mass = { caps: [frontCap(sleek, -0.66, px)], locks: wisps };
+        // Hair drawn back from the face: a sleek cap with its parting and a streak of shine, a short fringe of points
+        // beside the parting, a wisp at each temple and a flyaway at the crown.
+        const wisps = ([-1, 1] as const).map((s): Lock => ({ at: [s * 0.84, -0.5], angle: 90 + s * 4, length: 0.46 * g, width: 0.17, bend: -s * 0.12 }));
+        const points = fringe([-0.42, -0.16, 0.14, 0.4].filter((x) => Math.abs(x - px) >= 0.16), -0.84, -0.6, 0.2, 0.1, rng);
+        const flyaway: Lock = { at: toward([0, 0], 250, 0.88), angle: 236, length: 0.22 * g, width: 0.16, bend: 0.3 };
+        const front: Mass = { caps: [frontCap(sleek, TOP, px)], locks: [flyaway, ...wisps, ...points], shines: [arcShine(1 + sleek - 0.09, px >= 0 ? 214 : 284, px >= 0 ? 252 : 322, 0.09)] };
         if (style === 'bun') {
           const knot: Vec2 = [0, -0.8];
-          return { back: { caps: [], locks: [{ at: knot, angle: -90, length: 0.68 * g, width: 0.38, end: 'ball', stiff: 1.6 }] }, front };
+          return { back: { caps: [], locks: [{ at: knot, angle: -90, length: 0.68 * g, width: 0.38, end: 'ball', stiff: 1.6, shine: true }, { at: [0.14, -0.9], angle: -30, length: 0.3 * g, width: 0.14, bend: 0.3 }] }, front };
         }
-        // A high tail: out of the crown to one side, then hanging beside the head.
+        // A high tail of two strands: out of the crown to one side, then hanging beside the head.
         const s = p < 0 ? -1 : 1;
         const knot: Vec2 = [s * 0.42, -0.84];
-        const tail: Lock = {
-          at: knot,
-          angle: s > 0 ? -30 : 210,
-          length: 0.5 * g,
-          width: 0.4,
-          end: 'round',
-          then: { from: 0.74, angle: s * 90, length: 1.4 * g, width: 0.44, bend: s * 0.12, end: 'tail' },
-        };
-        return { back: { caps: [arc(knot, 0.2, 0, 360, 10).slice(0, -1)], locks: [tail] }, front };
+        const tail: Lock = { at: knot, angle: s > 0 ? -30 : 210, length: 0.5 * g, width: 0.4, end: 'round', then: { from: 0.74, angle: s * 90, length: 1.4 * g, width: 0.44, bend: s * 0.12, end: 'tail', shine: true } };
+        const strand2: Lock = { at: [knot[0] + s * 0.04, knot[1] + 0.06], angle: s > 0 ? -16 : 196, length: 0.42 * g, width: 0.3, end: 'round', then: { from: 0.7, angle: s * 92, length: 1.16 * g, width: 0.3, bend: s * 0.24, end: 'tail' } };
+        return { back: { caps: [arc(knot, 0.2, 0, 360, 10).slice(0, -1)], locks: [tail, strand2] }, front };
       }
       const cap = sideCap(sleek);
+      const flyaway: Lock = { at: toward([0, 0], 262, 0.88), angle: 236, length: 0.22 * g, width: 0.16, bend: 0.3 };
+      const points = [strand([0.34, -0.86], [0.56, -0.62], 0.2), strand([0.46, -0.8], [0.68, -0.6], 0.16)];
       if (style === 'bun') {
         return {
           back: null,
           front: {
             caps: [cap],
             locks: [
-              { at: [-0.58, -0.66], angle: 222, length: 0.64 * g, width: 0.38, end: 'ball', stiff: 1.6 },
+              { at: [-0.58, -0.66], angle: 222, length: 0.64 * g, width: 0.38, end: 'ball', stiff: 1.6, shine: true },
               { at: [-0.62, 0.46], angle: 112, length: 0.32 * g, width: 0.15, bend: 0.15 },
+              flyaway,
+              ...points,
             ],
           },
         };
       }
       const knot: Vec2 = [-0.84, -0.52];
-      const tail: Lock = { at: knot, angle: 158, length: 0.44 * g, width: 0.4, end: 'round', then: { from: 0.74, angle: -56, length: 1.36 * g, width: 0.44, bend: -0.1, end: 'tail' } };
-      return { back: null, front: { caps: [cap, arc(knot, 0.2, 0, 360, 10).slice(0, -1)], locks: [tail] } };
+      const tail: Lock = { at: knot, angle: 158, length: 0.44 * g, width: 0.4, end: 'round', then: { from: 0.74, angle: -56, length: 1.36 * g, width: 0.44, bend: -0.1, end: 'tail', shine: true } };
+      const strand2: Lock = { at: [knot[0] + 0.02, knot[1] + 0.08], angle: 168, length: 0.38 * g, width: 0.3, end: 'round', then: { from: 0.7, angle: -66, length: 1.12 * g, width: 0.3, bend: -0.22, end: 'tail' } };
+      return { back: null, front: { caps: [cap, arc(knot, 0.2, 0, 360, 10).slice(0, -1)], locks: [tail, strand2, flyaway, ...points] } };
     }
     case 'cowlick': {
-      // Short hair with a hairline of little flicks, and one tuft at the crown that will not lie down.
+      // Short hair with a fringe of little points, and one tuft at the crown that will not lie down.
+      const cm = 0.03 + 0.05 * v;
       if (!side) {
-        const flicks = [-0.56, -0.28, 0, 0.28, 0.56].map((x): Lock => ({ at: [x, -0.74], angle: 90 + 30 * x + 12 * jitter(rng), length: 0.2 * g, width: 0.22, bend: 0.2 * jitter(rng) }));
-        const tuft: Lock = { at: [0.18 + 0.2 * p, -0.86], angle: -76, length: 0.56 * g, width: 0.27, bend: 0.3 };
-        return { back: null, front: { caps: [frontCap(0.03 + 0.05 * v, -0.62, null)], locks: [...flicks, tuft] } };
+        const tuft: Lock = { at: [0.18 + 0.2 * p, -0.86], angle: -76, length: 0.56 * g, width: 0.27, bend: 0.3, shine: true };
+        const crown = around([214, 326], 0.86, (a) => ({ tilt: a < 270 ? -20 : 20, length: 0.22 * g, width: 0.22 }), inCap);
+        return { back: null, front: { caps: [frontCap(cm, TOP, null)], locks: [...crown, ...fringe([-0.5, -0.25, 0, 0.25, 0.5], -0.8, -0.58, 0.22, 0.1, rng), tuft] } };
       }
-      const flicks: Lock[] = [
-        { at: [0.38, -0.76], angle: 58, length: 0.22 * g, width: 0.22, bend: -0.15 },
-        { at: [0.22, -0.84], angle: 44, length: 0.24 * g, width: 0.22, bend: -0.15 },
-      ];
-      const tuft: Lock = { at: [-0.12, -0.88], angle: -112, length: 0.56 * g, width: 0.27, bend: 0.3 };
-      return { back: null, front: { caps: [sideCap(0.03 + 0.05 * v)], locks: [...flicks, tuft] } };
+      const front = [strand([0.38, -0.8], [0.6, -0.6], 0.22, { bend: -0.15 }), strand([0.22, -0.88], [0.46, -0.64], 0.22, { bend: -0.15 })];
+      const tuft: Lock = { at: [-0.12, -0.88], angle: -112, length: 0.56 * g, width: 0.27, bend: 0.3, shine: true };
+      const back = layered([226, 192, 160], 0.7, () => ({ tilt: -50, to: 1 + cm + 0.12 * g, width: 0.34 }));
+      return { back: null, front: { caps: [sideCap(cm)], locks: [...back, ...front, ...edges(0.8 * g), tuft] } };
     }
   }
 }
@@ -315,15 +454,22 @@ function profile(end: End, length: number, width: number): [number, number][] {
   return [...neck, ...ball.filter(([s]) => s > neck[neck.length - 1]![0] + 0.02).map(([s, w]): [number, number] => [s, Math.max(w, s < c ? h * (1 - 0.25 * s) * 0.6 : 0)])];
 }
 
+/** The middle line of a lock bowed by `bend`, at a share s of its length, and the unit normal to it there (toward +y). */
+function spineOf(length: number, bend: number): { spine: (s: number) => Vec2; normal: (s: number) => Vec2 } {
+  return {
+    spine: (s) => [length * s, 2 * bend * length * s * (1 - s)],
+    normal: (s) => {
+      const dx = length;
+      const dy = 2 * bend * length * (1 - 2 * s);
+      const d = Math.hypot(dx, dy);
+      return [-dy / d, dx / d];
+    },
+  };
+}
+
 /** The outline of a lock in its own space: its root at the origin and its tip at (length, 0). */
 export function lockOutline(length: number, width: number, bend: number, end: End): Vec2[] {
-  const spine = (s: number): Vec2 => [length * s, 2 * bend * length * s * (1 - s)];
-  const normal = (s: number): Vec2 => {
-    const dx = length;
-    const dy = 2 * bend * length * (1 - 2 * s);
-    const d = Math.hypot(dx, dy);
-    return [-dy / d, dx / d];
-  };
+  const { spine, normal } = spineOf(length, bend);
   const shape = profile(end, length, width);
   const sideOf = (sign: number): Vec2[] =>
     shape.map(([s, h]): Vec2 => {
@@ -344,6 +490,58 @@ export function lockOutline(length: number, width: number, bend: number, end: En
   return [...a, [length, 0], ...b, ...root];
 }
 
+/** Where the shine is: toward the light of a shot by default, from the top left (y down). */
+const SHINE_FROM: Vec2 = [-Math.SQRT1_2, -Math.SQRT1_2];
+
+/**
+ * A streak of shine along a lock in its own space: a sliver from a seventh of its length to about two thirds, off its
+ * middle line on the side `side` (+1: +y), as wide as a fifth of the lock there.
+ */
+function lockShine(length: number, width: number, bend: number, end: End, side: number): Vec2[] {
+  const { spine, normal } = spineOf(length, bend);
+  const shape = profile(end, length, width);
+  const halfAt = (s: number): number => {
+    const k = shape.findIndex(([q]) => q > s);
+    if (k <= 0) return k === 0 ? shape[0]![1] : 0;
+    const [s0, h0] = shape[k - 1]!;
+    const [s1, h1] = shape[k]!;
+    return h0 + ((h1 - h0) * (s - s0)) / (s1 - s0);
+  };
+  const from = 0.14;
+  const to = end === 'point' || end === 'tail' ? 0.62 : 0.7;
+  const n = 10;
+  const outer: Vec2[] = [];
+  const inner: Vec2[] = [];
+  for (let i = 0; i <= n; i++) {
+    const s = from + ((to - from) * i) / n;
+    const h = halfAt(s);
+    const c = spine(s);
+    const nn = normal(s);
+    const mid = 0.42 * h * side;
+    const half = 0.2 * h * Math.sin((Math.PI * i) / n) ** 0.8;
+    outer.push([c[0] + nn[0] * (mid + half), c[1] + nn[1] * (mid + half)]);
+    inner.push([c[0] + nn[0] * (mid - half), c[1] + nn[1] * (mid - half)]);
+  }
+  return [...outer, ...inner.slice(1, -1).reverse()];
+}
+
+/** A streak of shine along points of a cap: a sliver `width` wide at its middle, tapering to its ends. */
+function capShine(c: CapShine): Vec2[] {
+  const n = c.spine.length - 1;
+  const outer: Vec2[] = [];
+  const inner: Vec2[] = [];
+  c.spine.forEach((q, i) => {
+    const a = c.spine[Math.max(0, i - 1)]!;
+    const b = c.spine[Math.min(n, i + 1)]!;
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const nn: Vec2 = [-(b[1] - a[1]) / d, (b[0] - a[0]) / d];
+    const half = (c.width / 2) * Math.sin((Math.PI * i) / n) ** 0.8;
+    outer.push([q[0] + nn[0] * half, q[1] + nn[1] * half]);
+    inner.push([q[0] - nn[0] * half, q[1] - nn[1] * half]);
+  });
+  return [...outer, ...inner.slice(1, -1).reverse()];
+}
+
 const mirrorLock = (l: Lock): Lock => ({
   ...l,
   at: [-l.at[0], l.at[1]],
@@ -351,13 +549,16 @@ const mirrorLock = (l: Lock): Lock => ({
   ...(l.bend === undefined ? {} : { bend: -l.bend }),
   ...(l.then ? { then: { ...l.then, angle: -l.then.angle, ...(l.then.bend === undefined ? {} : { bend: -l.then.bend }) } } : {}),
 });
-const mirrorMass = (m: Mass | null): Mass | null => (m === null ? null : { caps: m.caps.map((c) => c.map((q): Vec2 => [-q[0], q[1]]).reverse()), locks: m.locks.map(mirrorLock) });
+const mirrorMass = (m: Mass | null): Mass | null =>
+  m === null ? null : { caps: m.caps.map((c) => c.map((q): Vec2 => [-q[0], q[1]]).reverse()), shines: (m.shines ?? []).map((c) => ({ ...c, spine: c.spine.map((q): Vec2 => [-q[0], q[1]]) })), locks: m.locks.map(mirrorLock) };
 
 /**
  * A head of hair: one or two masses, each outlined as one silhouette, of locks that swing on springs. Mount `back`
  * before the head and `front` after it and its face, in the head's space (its centre, radius `r`); figure({ hair })
  * does that itself. Styles: 'tufts' (short and messy), 'swept' (a fringe swept from the parting over the forehead),
- * 'spiky', 'bob' (to the jaw, with a blunt fringe), 'ponytail', 'bun', 'cowlick' (short, with one tuft standing up).
+ * 'spiky', 'shaggy' (a mop of layered points), 'bob' (to the jaw, with a fringe of points), 'ponytail', 'bun', 'cowlick'
+ * (short, with one tuft standing up). Locks under the cap break its outline, the fringe keeps above the brows, and
+ * streaks of shine run along the lit side.
  *
  *   const h = hair({ id: 'hero-hair', r: 120, style: 'bob', color: 'dark.plum' });
  *   group({ id: 'hero-head', children: [h.back!, circle({ id: 'hero-ball', r: 120, fill: 'light.cream' }), ...faceNodes, h.front!] })
@@ -402,8 +603,8 @@ export function hairOf(where: string, id: string, r: number, view: View, ink: In
   const locks: string[] = [];
   const wind = breeze * BREEZE * r;
 
-  /** A lock: a group at its root, turned toward its tip, that sways; `at` in units of the head's radius. */
-  const lockNode = (lid: string, l: Omit<Lock, 'at' | 'then'> & { then?: Lock['then'] }, at: Vec2, rotation: number): GroupNode => {
+  /** A lock: a group at its root, turned toward its tip, that sways; `at` in units of the head's radius, `world` its direction in the head. */
+  const lockNode = (lid: string, l: Omit<Lock, 'at' | 'then'> & { then?: Lock['then'] }, at: Vec2, rotation: number, world: number): GroupNode => {
     const length = l.length * r;
     const width = l.width * r;
     // A longer lock swings slower; each its own a little, from the seed.
@@ -412,8 +613,13 @@ export function hairOf(where: string, id: string, r: number, view: View, ink: In
     const spring = { f: Math.round(f * 1000) / 1000, z: Math.round(z * 1000) / 1000, r: base.r };
     locks.push(lid);
     const children: SceneNode[] = [region({ id: `${lid}-shape`, points: lockOutline(length, width, l.bend ?? 0, l.end ?? 'point'), smooth: l.end === 'point' || l.end === 'tail' || l.end === undefined ? 0.75 : 1, fill: look.color, lit })];
+    if (l.shine) {
+      // On the side of the lock toward the light: its local +y is (-sin, cos) of its direction.
+      const toLight = -Math.sin(world * RAD) * SHINE_FROM[0] + Math.cos(world * RAD) * SHINE_FROM[1];
+      children.push(region({ id: `${lid}-shine`, points: lockShine(length, width, l.bend ?? 0, l.end ?? 'point', toLight >= 0 ? 1 : -1), smooth: 1, fill: look.color, lit: false, shine: true }));
+    }
     // A tail's second part hangs on the first, rooted inside it.
-    if (l.then) children.push(lockNode(`${lid}-end`, l.then, [l.then.from * l.length, 0], l.then.angle));
+    if (l.then) children.push(lockNode(`${lid}-end`, l.then, [l.then.from * l.length, 0], l.then.angle, world + l.then.angle));
     return group({ id: lid, at: [at[0] * r, at[1] * r], rotation, sway: { tip: [length, 0], spring, ...(wind > 0 ? { breeze: wind } : {}) }, children });
   };
 
@@ -421,8 +627,11 @@ export function hairOf(where: string, id: string, r: number, view: View, ink: In
     if (m === null) return null;
     const mid = `${id}-${mass}`;
     const caps = m.caps.map((c, i) => region({ id: m.caps.length === 1 ? `${mid}-cap` : `${mid}-cap-${i + 1}`, points: c.map((q): Vec2 => [q[0] * r, q[1] * r]), smooth: 0.85, fill: look.color, lit }));
-    const ls = m.locks.map((l, i) => lockNode(`${mid}-${i + 1}`, l, l.at, l.angle));
-    return group({ id: mid, ...(ink === undefined ? {} : { ink }), children: [...caps, ...ls] });
+    const shines = (m.shines ?? []).map((c, i) => region({ id: `${mid}-shine-${i + 1}`, points: capShine(c).map((q): Vec2 => [q[0] * r, q[1] * r]), smooth: 1, fill: look.color, lit: false, shine: true }));
+    const ls = m.locks.map((l, i) => lockNode(`${mid}-${i + 1}`, l, l.at, l.angle, l.angle));
+    const under = ls.filter((_, i) => m.locks[i]!.under);
+    const over = ls.filter((_, i) => !m.locks[i]!.under);
+    return group({ id: mid, ...(ink === undefined ? {} : { ink }), children: [...under, ...caps, ...shines, ...over] });
   };
   return { id, style: look.style, view, back: massNode('back', shape.back), front: massNode('front', shape.front), locks };
 }

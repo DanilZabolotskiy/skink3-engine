@@ -541,6 +541,7 @@ All shape factories take these options:
 | `lit` | `true` | automatic light: `true` (or `'cel'`) the cel light, two tones with a soft terminator; `'set'` its softer variant for set pieces; `'gloss'` the glossy light (shadow crescents, lit rim, highlight stroke); `false` none (see Cel light) |
 | `edge` | `0.12`, with `'set'` `0.6` | the cel light: how wide its terminator is, a share of the shape's inner radius, 0 (hard) to 2 |
 | `highlight` | `true` with `'gloss'`, `false` with the cel light | the highlight stroke. `false` keeps the glossy light without it: for an outline with deep bays and long capes, where the stroke would cut across the shape. Only on a lit shape |
+| `shine` | `false` | draws the shape in the shine tone of its fill, lighter and leaning to the palette's `highlightHue`: a streak of shine on hair. Only with `lit: false` |
 | `ink` | none | `true` or `{ width?, color? }`: an outline, as wide on screen at any zoom; `false` leaves the shape out of the outline of its group (see Ink: outlines) |
 | `glow` | `0` | 0..1: halo around the shape and a lift of the background behind it |
 | `lift` | `1` | 0..1: the share of the lift of the background its glow draws. `0` keeps the halo alone: a light that belongs inside something (a core in a shell, a window in a wall) does not brighten the sky around that thing. Only on a glowing shape |

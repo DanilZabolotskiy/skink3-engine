@@ -7,7 +7,7 @@
 
 import { Canvas, DOMMatrix, Path2D, type CanvasGradient, type CanvasRenderingContext2D } from 'skia-canvas';
 import { quadAt, TAU, vrot, type Quad, type Vec2, type Xf } from '../core/math.ts';
-import { atmosphereTone, HIGHLIGHT_HUE, lightTone, mix, SHADOW_HUE, shadowTone, withAlpha } from '../look/color.ts';
+import { atmosphereTone, HIGHLIGHT_HUE, lightTone, mix, SHADOW_HUE, shadowTone, SHINE, withAlpha } from '../look/color.ts';
 import { litParts } from '../look/light.ts';
 import { CEL, celTone } from '../look/cel.ts';
 import { fillCelShadow } from './cel.ts';
@@ -39,7 +39,7 @@ import { ROLL_MIDDLE, ROLL_PITCH } from '../text/count.ts';
 import { ensureFonts, fontString } from '../text/fonts.ts';
 import { splitRuns, type RunSpan } from '../text/runs.ts';
 
-export type ToneKind = 'base' | 'shadow1' | 'shadow2' | 'shadow3' | 'rim' | 'highlight' | 'glow' | 'pulse' | 'pulseHead' | 'cel' | 'celSet';
+export type ToneKind = 'base' | 'shadow1' | 'shadow2' | 'shadow3' | 'rim' | 'highlight' | 'glow' | 'pulse' | 'pulseHead' | 'cel' | 'celSet' | 'shine';
 
 const DEFAULT_HUES: ToneHues = { shadow: SHADOW_HUE, highlight: HIGHLIGHT_HUE };
 
@@ -56,6 +56,7 @@ function derive(kind: ToneKind, hex: string, hues: ToneHues): string {
     case 'pulseHead': return lightTone(hex, 0.72, hues.highlight);
     case 'cel': return celTone(hex, CEL.cel.depth, hues.shadow);
     case 'celSet': return celTone(hex, CEL.set.depth, hues.shadow);
+    case 'shine': return lightTone(hex, SHINE, hues.highlight);
   }
 }
 
@@ -852,7 +853,7 @@ function fillShape(ctx: CanvasRenderingContext2D, item: ShapeItem, paint: Paint)
     ctx.restore();
     return;
   }
-  ctx.fillStyle = tone('base');
+  ctx.fillStyle = tone(node.shine ? 'shine' : 'base');
   ctx.fill(framePath(path));
   if (node.lit && node.lit !== 'gloss') {
     // The cel light: one shadow tone on the side away from the light, its terminator hard or soft. A rim of light and

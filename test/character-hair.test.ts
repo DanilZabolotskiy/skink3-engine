@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SWAY_MAX_LEAN } from '../src/core/dynamics.ts';
-import { bakeShot, compileShot, computeWorld, figure, hair, HAIR_STYLES, posesFromBake, reviewMotion, type GroupNode, type SceneNode, type Vec2, type View } from '../src/index.ts';
+import { bakeShot, compileShot, computeWorld, figure, hair, HAIR_STYLES, hairRamp, posesFromBake, reviewMotion, type GroupNode, type SceneNode, type Vec2, type View } from '../src/index.ts';
+import { BROW_CLEAR, BROW_SPAN, FACE_FROM } from '../src/character/hair.ts';
+import { hexToHsv, hexToLab, hsv, lightness } from '../src/look/color.ts';
 import { regionSegments, type RegionSpec } from '../src/shape/geometry.ts';
 import sheet, { figures } from './fixtures/figure-hair.ts';
 import walkShot, { SHAKE_AT, walker, walkKeys } from './fixtures/figure-hair-walk.ts';
 
 // Hair is one or two masses, each outlined as one silhouette: a cap that hugs the head and locks rooted in it, each a
-// group that sways. What it does: every style in every view, at any volume and parting, keeps the root of every lock
-// inside what holds it, so no lock comes off the head however far it swings; it follows the head with lag, swings past
-// its rest after a stop and settles, jolts on a shake; on a figure its back hangs behind the body and turns with the head.
+// group that sways, some under the cap so only their points break its outline. What it does: every style in every view,
+// at any volume and parting, keeps the root of every lock inside what holds it, so no lock comes off the head however far
+// it swings, and keeps clear of the brows; it has streaks of shine along its locks; it follows the head with lag, swings
+// past its rest after a stop and settles, jolts on a shake; on a figure its back hangs behind the body and turns with the
+// head. Its orange colours stay orange in shadow and in shine.
 
 const VIEWS: View[] = ['front', 'right', 'left'];
 const R = 100;
@@ -56,7 +60,7 @@ function place(g: GroupNode, p: Vec2): Vec2 {
  * of that disc's radius. Returns what fails.
  */
 function loose(mass: GroupNode, behind: boolean): string[] {
-  const caps = mass.children.filter((n) => !isGroup(n)).map(ring);
+  const caps = mass.children.filter((n) => !isGroup(n) && n.id.includes('-cap')).map(ring);
   const fails: string[] = [];
   const check = (lock: GroupNode, holds: (p: Vec2) => boolean, toHolder: (p: Vec2) => Vec2): void => {
     const shape = lock.children[0]!;
@@ -98,6 +102,25 @@ test('hair: every style in every view is one or two masses, each one inked silho
       }
       assert.deepEqual([...ids].sort(), [...h.locks].sort(), `${style} ${view}: its locks are the groups that sway`);
       assert.ok(h.locks.length >= 1);
+      // Streaks of shine: in the hair's colour, drawn in its shine tone with no light, inside a lock or a cap.
+      const shines: { node: SceneNode; holder: Vec2[][] }[] = [];
+      for (const m of masses) {
+        const caps = m.children.filter((n) => !isGroup(n) && n.id.includes('-cap')).map(ring);
+        for (const n of m.children) if (!isGroup(n) && n.id.includes('-shine')) shines.push({ node: n, holder: caps });
+        const inLock = (g: GroupNode): void => {
+          const own = ring(g.children[0]!);
+          for (const n of g.children) {
+            if (!isGroup(n) && n.id.endsWith('-shine')) shines.push({ node: n, holder: [own] });
+            if (isGroup(n)) inLock(n);
+          }
+        };
+        m.children.filter(isGroup).forEach(inLock);
+      }
+      assert.ok(shines.length >= 1, `${style} ${view}: it has a streak of shine`);
+      for (const { node, holder } of shines) {
+        assert.ok(node.type === 'shape' && node.shine === true && node.lit === false && node.fill === 'dark.plum', `${style} ${view}: ${node.id} is a shine`);
+        assert.ok(ring(node).every((p) => holder.some((c) => inside(p, c))), `${style} ${view}: ${node.id} lies inside what it shines on`);
+      }
     }
   }
 });
@@ -139,12 +162,85 @@ test('hair: seen from the left it is the right view mirrored; messy locks scatte
   assert.notEqual(JSON.stringify(hair({ id: 'h', r: R, style: 'tufts', color: 'dark.plum', seed: 4 })), once);
 });
 
+/** Every point of the outline of a mass at rest, in the head's space: its caps, and each lock and what hangs on it. */
+function outline(mass: GroupNode): Vec2[] {
+  const out: Vec2[] = [];
+  for (const n of mass.children) if (!isGroup(n) && n.id.includes('-cap')) out.push(...ring(n));
+  const lock = (g: GroupNode, toHead: (p: Vec2) => Vec2): void => {
+    out.push(...ring(g.children[0]!).map((p) => toHead(place(g, p))));
+    for (const c of g.children.slice(1).filter(isGroup)) lock(c, (p) => toHead(place(g, p)));
+  };
+  mass.children.filter(isGroup).forEach((g) => lock(g, (p) => p));
+  return out;
+}
+
+test('hair: what lies over the face keeps above the brows, at their highest when raised, at any volume and parting', () => {
+  const fails: string[] = [];
+  for (const style of HAIR_STYLES) {
+    for (const view of VIEWS) {
+      for (const volume of [0.6, 1, 1.6]) {
+        for (const parting of [-1, 0, 0.4, 1]) {
+          for (const seed of [1, 7]) {
+            const h = hair({ id: 'h', r: R, view, style, color: 'dark.plum', volume, parting, seed });
+            // From the front, over the brows; from a side, in front of the face's edge (+x seen from the right).
+            const over = (p: Vec2): boolean => (view === 'front' ? Math.abs(p[0]) <= BROW_SPAN * R : (view === 'right' ? p[0] : -p[0]) >= FACE_FROM * R);
+            const low = outline(h.front!).filter((p) => over(p) && p[1] > BROW_CLEAR * R);
+            if (low.length) fails.push(`${style} ${view} volume ${volume} parting ${parting} seed ${seed}: down to ${(Math.max(...low.map((p) => p[1])) / R).toFixed(2)}`);
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(fails.slice(0, 12), []);
+});
+
+test('hair: its locks break the outline of its caps, from the front and from the side', () => {
+  for (const style of HAIR_STYLES) {
+    for (const view of VIEWS) {
+      const h = hair({ id: 'h', r: R, view, style, color: 'dark.plum' });
+      const capR = Math.max(...h.front!.children.filter((n) => !isGroup(n) && n.id.includes('-cap')).flatMap(ring).map((p) => Math.hypot(p[0], p[1])));
+      const past = [h.front, h.back].flatMap((m) => (m ? outline(m) : [])).filter((p) => Math.hypot(p[0], p[1]) > capR + 0.08 * R);
+      assert.ok(past.length > 0, `${style} ${view}: some lock reaches past its cap`);
+    }
+  }
+});
+
+// The oranges CHARACTERS.md gives for hair: ginger, carrot, copper and a warm orange-brown.
+const ORANGES = { ginger: hsv(29, 0.8, 0.98), carrot: hsv(24, 0.9, 1), copper: hsv(21, 0.8, 0.84), russet: hsv(26, 0.84, 0.72) };
+
+test('hair colours: the oranges stay orange in their cel shadow and their shine, and stand out against skin, sky and grass', () => {
+  const skin = hsv(22, 0.36, 1);
+  const sky = hsv(200, 0.8, 0.96);
+  const grass = hsv(94, 0.78, 0.72);
+  const dE = (a: string, b: string): number => {
+    const [p, q] = [hexToLab(a), hexToLab(b)];
+    return Math.hypot(p.l - q.l, p.a - q.a, p.b - q.b);
+  };
+  for (const [name, hex] of Object.entries(ORANGES)) {
+    for (const hues of [{}, { shadowHue: 236, highlightHue: 48 }]) {
+      const ramp = hairRamp(hex, hues);
+      assert.equal(ramp.base, hex);
+      const [s, b, l] = [ramp.shadow, ramp.base, ramp.shine].map(hexToHsv);
+      assert.ok(b!.h >= 18 && b!.h <= 32 && b!.s >= 0.75, `${name}: ${hex} is orange (${b!.h.toFixed(0)}, ${b!.s.toFixed(2)})`);
+      // The shadow leans red and the shine gold, neither leaving the oranges and reds.
+      assert.ok(s!.h >= 0 && s!.h <= 16 && s!.s >= 0.8, `${name}: its shadow ${ramp.shadow} is a deep orange-red (${s!.h.toFixed(0)})`);
+      assert.ok(l!.h > b!.h && l!.h <= 42 && l!.s >= 0.5, `${name}: its shine ${ramp.shine} is a light orange (${l!.h.toFixed(0)})`);
+      assert.ok(lightness(ramp.shadow) < lightness(hex) - 10 && lightness(ramp.shine) > lightness(hex) + 8, `${name}: shadow, base and shine step up`);
+    }
+    assert.ok(dE(hex, skin) > 30, `${name} against skin: ${dE(hex, skin).toFixed(0)}`);
+    assert.ok(dE(hex, sky) > 60 && dE(hex, grass) > 50, `${name} against sky ${dE(hex, sky).toFixed(0)} and grass ${dE(hex, grass).toFixed(0)}`);
+  }
+  // A palette whose tones keep each hue (null) keeps it in the shadow and the shine.
+  const kept = hairRamp(ORANGES.ginger, { shadowHue: null, highlightHue: null });
+  assert.ok(Math.abs(hexToHsv(kept.shadow).h - hexToHsv(ORANGES.ginger).h) < 1.5 && Math.abs(hexToHsv(kept.shine).h - hexToHsv(ORANGES.ginger).h) < 1.5);
+});
+
 test('hair: its options change it as they say', () => {
-  const lockOf = (o: Partial<Parameters<typeof hair>[0]>): GroupNode => hair({ id: 'h', r: R, style: 'swept', color: 'dark.plum', ...o }).front!.children.filter(isGroup)[0]!;
+  const lockOf = (o: Partial<Parameters<typeof hair>[0]>): GroupNode => hair({ id: 'h', r: R, style: 'swept', color: 'dark.plum', ...o }).front!.children.filter(isGroup).at(-4)!;
   // The swept fringe roots at the parting.
   assert.ok(lockOf({ parting: 0.8 }).at[0] > lockOf({ parting: -0.8 }).at[0] + 40);
   // More volume: the hair stands farther off the head, and its locks are longer.
-  const capReach = (volume: number): number => Math.min(...ring(hair({ id: 'h', r: R, style: 'bob', color: 'dark.plum', volume }).front!.children[0]!).map((p) => p[1]));
+  const capReach = (volume: number): number => Math.min(...ring(hair({ id: 'h', r: R, style: 'bob', color: 'dark.plum', volume }).front!.children.find((n) => n.id.endsWith('-cap'))!).map((p) => p[1]));
   assert.ok(capReach(1.6) < capReach(0.6) - 5);
   const tip = (volume: number): number => hair({ id: 'h', r: R, style: 'spiky', color: 'dark.plum', volume }).front!.children.filter(isGroup)[0]!.sway!.tip[0];
   assert.ok(tip(1.6) > tip(0.6) * 1.4);
@@ -161,7 +257,7 @@ test('hair: its options change it as they say', () => {
 test('hair: it refuses what it cannot do', () => {
   const ok = { id: 'h', r: R, style: 'bob', color: 'dark.plum' } as const;
   const refuses = (o: Record<string, unknown>, re: RegExp): void => assert.throws(() => hair({ ...ok, ...o } as never), re);
-  refuses({ style: 'mohawk' }, /style must be one of tufts, swept, spiky, bob, ponytail, bun, cowlick/);
+  refuses({ style: 'mohawk' }, /style must be one of tufts, swept, spiky, shaggy, bob, ponytail, bun, cowlick/);
   refuses({ colour: 'x' }, /colour/);
   refuses({ color: 7 }, /color/);
   refuses({ view: 'back' }, /view must be one of/);

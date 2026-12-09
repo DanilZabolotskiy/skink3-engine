@@ -8,12 +8,13 @@ import { palette } from '../../examples/demo/palette.ts';
 import { figure, HAIR_STYLES, layer, pose, shot, stroke, type ColorRef, type Figure, type HairStyle, type Key, type PoseSpec, type SceneNode, type View } from '../../src/index.ts';
 
 const SCALE = 0.5;
-const COLS = HAIR_STYLES.map((_, i) => -810 + i * 270);
+const COLS = HAIR_STYLES.map((_, i) => -826 + i * 236);
 const ROWS = [-70, 430];
 const COLORS: Record<HairStyle, ColorRef> = {
   tufts: 'dark.plum',
   swept: 'accent.amber',
   spiky: 'deep.ink',
+  shaggy: 'mid.violet',
   bob: 'accent.coral',
   ponytail: 'mid.rose',
   bun: 'mid.ocean',
@@ -34,7 +35,7 @@ HAIR_STYLES.forEach((style, col) => {
   (['front', 'right'] as View[]).forEach((view, row) => {
     const id = `${style}-${view}`;
     const at: [number, number] = [COLS[col]!, ROWS[row]!];
-    nodes.push(stroke({ id: `${id}-ground`, points: [[at[0] - 120, at[1]], [at[0] + 120, at[1]]], color: 'dark.haze', width: 6, smooth: 0 }));
+    nodes.push(stroke({ id: `${id}-ground`, points: [[at[0] - 100, at[1]], [at[0] + 100, at[1]]], color: 'dark.haze', width: 6, smooth: 0 }));
     const fig = figure({ id, at, scale: SCALE, view, ...look, hair: { style, color: COLORS[style] } });
     timeline.push(...pose(fig, NOD, { at: 0.3, dur: 0.6 }), ...pose(fig, 'stand', { at: 1.4, dur: 0.6 }));
     figures.push(fig);

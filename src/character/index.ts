@@ -9,7 +9,7 @@ export { buildTo } from './build-to.ts';
 export { BODY_TYPES, JAWS, type BodyType, type Jaw, type Physique } from './physique.ts';
 export type { PersonFace } from './person-head.ts';
 export type { Flesh } from './profile.ts';
-export { hair, HAIR_STYLES, HAIR_SPRING, type Hair, type HairStyle, type HairLook, type HairOptions } from './hair.ts';
+export { hair, HAIR_STYLES, HAIR_SPRING, hairRamp, type Hair, type HairStyle, type HairLook, type HairOptions } from './hair.ts';
 export { grip } from './grip.ts';
 export { POSES, type PoseSpec, type ArmPose, type LegPose } from './poses.ts';
 export { BUILD, type Build, type View, type Side } from './body.ts';

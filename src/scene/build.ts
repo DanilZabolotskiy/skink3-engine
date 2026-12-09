@@ -305,6 +305,8 @@ export interface ShapeOptions {
   edge?: number;
   /** The highlight stroke: the glossy light draws it unless false (for an outline with deep bays and long capes), the cel light only if true. */
   highlight?: boolean;
+  /** Drawn in the shine tone of its fill, lighter and leaning to the palette's highlight hue, with no light (lit: false): a streak of shine on hair. */
+  shine?: boolean;
   /**
    * An outline, drawn under the fill: true, or { width, color }: units of the frame (default 6), whatever the zoom; a
    * colour of the palette (default the palette's ink). false: left out of the outline of a group it is in.
@@ -392,7 +394,7 @@ export interface ShapeOptions {
 const SHAPE_KEYS = [
   'id', 'fill', 'at', 'rotation', 'scale', 'opacity', 'lit', 'highlight', 'glow', 'lift', 'rimLight', 'children', 'follow', 'idle', 'body',
   'cover', 'backdrop', 'clipTo', 'level', 'sound', 'depth', 'soft', 'rise', 'side', 'haze', 'roof', 'openings', 'stands', 'clipMask',
-  'edge', 'ink',
+  'edge', 'ink', 'shine',
 ];
 
 /** What a heat haze is when only its amount is given. */
@@ -617,8 +619,12 @@ function inkOf(where: string, value: unknown): { ink?: InkSpec | false } {
 }
 
 /** The options of the light and the glow that are written into a node only when they are given. */
-function lightExtras(where: string, o: ShapeOptions): { highlight?: boolean; lift?: number; edge?: number } {
-  const out: { highlight?: boolean; lift?: number; edge?: number } = {};
+function lightExtras(where: string, o: ShapeOptions): { highlight?: boolean; lift?: number; edge?: number; shine?: boolean } {
+  const out: { highlight?: boolean; lift?: number; edge?: number; shine?: boolean } = {};
+  if (o.shine !== undefined) {
+    out.shine = flag(where, 'shine', o.shine);
+    if (out.shine && o.lit !== false) fail(where, 'a shine is drawn in one light tone of its fill and takes no light of its own: give it lit: false');
+  }
   if (o.highlight !== undefined) {
     out.highlight = flag(where, 'highlight', o.highlight);
     if (o.lit === false) fail(where, 'highlight is a part of the automatic light, and the shape is not lit (lit: false); leave highlight out');
