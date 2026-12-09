@@ -124,8 +124,9 @@ export interface PlaneFitOptions {
   /** How much larger than what the camera sees the rect is, as a share of it (`PLATE_FIT_DEFAULTS`): room for a shake. */
   readonly margin?: number;
   /**
-   * `[x0, y0, x1, y1]` in the units of the plane, from its place: the rect never reaches past these. Needed where the
-   * camera sees the plane to its horizon (a floor, a ground): what lies beyond is another plate's, a far wall's.
+   * `[x0, y0, x1, y1]` in the units of the plane, from its place: the rect covers what is seen inside these and never
+   * reaches past them; what is seen past them does not widen it. Needed where the camera sees the plane to its horizon
+   * (a floor, a ground): what lies beyond is another plate's, a far wall's.
    */
   readonly bounds?: readonly [number, number, number, number];
 }
@@ -200,34 +201,67 @@ export function planeFit(shot: ShotSpec | CompiledShot, o: PlaneFitOptions): Pla
   let v0 = Infinity;
   let u1 = -Infinity;
   let v1 = -Infinity;
+  const take = (u: number, v: number): void => {
+    u0 = Math.min(u0, u);
+    v0 = Math.min(v0, v);
+    u1 = Math.max(u1, u);
+    v1 = Math.max(v1, v);
+  };
+  const [nx, ny] = FIT_GRID;
   for (let f = first; f <= last; f++) {
     const { eye, view } = eyeAndView(c, li, f);
     const o2: Vec3 = [origin[0] - eye.pos[0], origin[1] - eye.pos[1], origin[2] - eye.pos[2]];
     const reach = dot(o2, normal);
-    for (let i = 0; i < FIT_GRID[0]; i++) {
-      for (let j = 0; j < FIT_GRID[1]; j++) {
-        // A point of the frame, back through the view of the shot onto the picture of the layer, and the ray of the camera through it.
-        const lx = ((i / (FIT_GRID[0] - 1)) * STAGE_W - view.tx) / view.zoom;
-        const ly = ((j / (FIT_GRID[1] - 1)) * STAGE_H - view.ty) / view.zoom;
-        const dir: Vec3 = [eye.fwd[0] * eye.lens + eye.right[0] * lx + eye.down[0] * ly, eye.fwd[1] * eye.lens + eye.right[1] * lx + eye.down[1] * ly, eye.fwd[2] * eye.lens + eye.right[2] * lx + eye.down[2] * ly];
-        const along = dot(dir, normal);
-        const t = Math.abs(along) > 1e-12 ? reach / along : -1;
-        if (!(t * eye.lens > eye.lens * NEAR_SHARE)) {
-          // The ray runs above the horizon of the plane, or along it: the plane reaches to the edge of what is seen.
-          if (!bounds) fail(where, `the camera of layer "${String(o.layer)}" sees the plane through [${origin.join(', ')}] to its horizon at ${(f / FPS).toFixed(3)} s; give bounds: [x0, y0, x1, y1], where another plate takes over`);
-          continue;
+    // Where the ray of the camera through a point of the frame (0 to 1 across and down) meets the plane, in its units;
+    // null above its horizon, or along it.
+    const hitAt = (fx: number, fy: number): Vec2 | null => {
+      // A point of the frame, back through the view of the shot onto the picture of the layer, and the ray of the camera through it.
+      const lx = (fx * STAGE_W - view.tx) / view.zoom;
+      const ly = (fy * STAGE_H - view.ty) / view.zoom;
+      const dir: Vec3 = [eye.fwd[0] * eye.lens + eye.right[0] * lx + eye.down[0] * ly, eye.fwd[1] * eye.lens + eye.right[1] * lx + eye.down[1] * ly, eye.fwd[2] * eye.lens + eye.right[2] * lx + eye.down[2] * ly];
+      const along = dot(dir, normal);
+      const t = Math.abs(along) > 1e-12 ? reach / along : -1;
+      if (!(t * eye.lens > eye.lens * NEAR_SHARE)) return null;
+      const hit: Vec3 = [dir[0] * t - o2[0], dir[1] * t - o2[1], dir[2] * t - o2[2]];
+      return [dot(hit, axes.x), dot(hit, axes.y)];
+    };
+    const inside = (h: Vec2 | null): h is Vec2 => h !== null && (!bounds || (h[0] >= bounds[0] && h[0] <= bounds[2] && h[1] >= bounds[1] && h[1] <= bounds[3]));
+    const grid: (Vec2 | null)[] = [];
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const h = hitAt(i / (nx - 1), j / (ny - 1));
+        // The ray runs above the horizon of the plane, or along it: the plane reaches to the edge of what is seen.
+        if (h === null && !bounds) fail(where, `the camera of layer "${String(o.layer)}" sees the plane through [${origin.join(', ')}] to its horizon at ${(f / FPS).toFixed(3)} s; give bounds: [x0, y0, x1, y1], where another plate takes over`);
+        grid.push(inside(h) ? h : null);
+        if (inside(h)) take(h[0], h[1]);
+      }
+    }
+    if (!bounds) continue;
+    // Where the bounds (or the horizon) cross the frame between two points of the grid, one in and one out: found
+    // along the frame between them, so that the rect reaches the edge of the bounds and no farther.
+    const edge = (ai: number, aj: number, bi: number, bj: number): void => {
+      let lo = 0;
+      let hi = 1;
+      let last: Vec2 = grid[aj * nx + ai]!;
+      for (let k = 0; k < 24; k++) {
+        const m = (lo + hi) / 2;
+        const h = hitAt((ai + (bi - ai) * m) / (nx - 1), (aj + (bj - aj) * m) / (ny - 1));
+        if (inside(h)) {
+          lo = m;
+          last = h;
+        } else hi = m;
+      }
+      take(last[0], last[1]);
+    };
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const a = grid[j * nx + i];
+        for (const [bi, bj] of [[i + 1, j], [i, j + 1]] as const) {
+          if (bi >= nx || bj >= ny) continue;
+          const b = grid[bj * nx + bi];
+          if (a && !b) edge(i, j, bi, bj);
+          else if (!a && b) edge(bi, bj, i, j);
         }
-        const hit: Vec3 = [dir[0] * t - o2[0], dir[1] * t - o2[1], dir[2] * t - o2[2]];
-        let u = dot(hit, axes.x);
-        let v = dot(hit, axes.y);
-        if (bounds) {
-          u = Math.min(bounds[2], Math.max(bounds[0], u));
-          v = Math.min(bounds[3], Math.max(bounds[1], v));
-        }
-        u0 = Math.min(u0, u);
-        v0 = Math.min(v0, v);
-        u1 = Math.max(u1, u);
-        v1 = Math.max(v1, v);
       }
     }
   }

@@ -131,6 +131,10 @@ test('planeFit: the rect of a plane that a move sees, grown by its margin; plane
   assert.throws(() => planeFit(probe, { layer: 'set', place: [0, 300, 0], plane: 'floor' }), /to its horizon .* give bounds/);
   const ground = planeFit(probe, { layer: 'set', place: [0, 300, 0], plane: 'floor', bounds: [-3000, -2000, 3000, 800], margin: 0 });
   assert.ok(ground.at[1] - ground.h / 2 >= -2000 - 1e-6 && ground.at[1] + ground.h / 2 <= 800 + 1e-6);
+  // What the camera sees of the plane past the bounds does not widen the rect: bounds far out to the sides leave it
+  // as wide as the frame's footprint at the far edge.
+  const wide = planeFit(probe, { layer: 'set', place: [0, 300, 0], plane: 'floor', bounds: [-30000, -2000, 30000, 800], margin: 0 });
+  assert.ok(wide.w < 8000 && near(wide.at[1] - wide.h / 2, -2000, 1e-3) && near(wide.h, ground.h, 1e-6), JSON.stringify(wide));
   assert.throws(() => planeFit(make([], [], 1, null), { layer: 'set', place: [0, 0, 0] }), /flat layer/);
   assert.throws(() => planeFit(probe, { layer: 'set', place: [0, 0, 0], plane: { x: [1, 0, 0], y: [1, 1, 0] } }), /right angles/);
   assert.throws(() => planeFit(probe, { layer: 'set', place: [0, 0, 0], margin: 0.2, pad: 1 } as never), /pad/);
