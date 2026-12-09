@@ -123,6 +123,18 @@ stagger(['a', 'b'], { at: 1, each: 0.1 }, (id, at) => popIn(id, { at })); // + o
 - Negative `at` (to -600): under way at frame 0. `arrive`, `land`, `at + dur` are exact.
 - `profile`: `'settle'` (`moveTo`): back, past, settle. `'ease'`: rest to rest. `'steady'`: one speed. `'in'`, `'out'`: one eased end (`ramp`: share of `dur`, 0.3).
 
+## Characters
+
+```ts
+const hero = figure({ id: 'hero', at: [0, 300], view: 'right', skin: 'light.cream', shirt: 'accent.amber', pants: 'dark.indigo', shoes: 'mid.mist' }); // hero.node; or 'front', 'left'; + scale, ink (true), pose, face, held, build
+pose(hero, 'point', { at: 1 }); // POSES; or { hips, lean, head, arms, armR: { hand: [0.9, -0.3], mitten: 'open' }, legs }; + dur, anticipation, overshoot
+walk(hero, { at: 2, to: 400 }); // side views; + pace, stride, lift, bob, swing, lean
+grip(hero, { at: 5, dur: 2, hand: 'r', on: (t) => [120, -300 + 20 * t] }); // or hand: 'both', on: { l, r }; body space
+reach([0, 0], [120, 80], 100, 90, 1); limb({ id: 'arm', points: [[0, 0], [20, 60], [0, 120]], width: 30, color: 'mid.mist' }); mitten({ id: 'm', size: 58, color: 'mid.mist' }).to('fist', { at: 1 }); shoe({ id: 's', length: 84, height: 36, ankle: 24, color: 'mid.mist' });
+```
+
+- A figure's moves follow each other in time and return keys: a `drive` of each part, every frame; mittens `swap`. Ids: `hero.ids`. docs/CHARACTERS.md.
+
 ## Effects
 
 ```ts
@@ -175,6 +187,7 @@ common  --lang tag (first table) --width px (1920) --cpu --out file --cache dir
 - `too-fast`: over half its size per frame: slower, larger, a `streak` (1/30 s); a haze: larger `scale`; `flow`: slower; `lens`: lower `zoom`.
 - `spring-ringing`: swings 2.5 s after its target stops: raise `z` or `f`. `spring-no-overshoot`: only lags: lower `f`, `z`.
 - `dead-area`: only the camera moves for 4 s: add `idle`, a pulse, particles, haze.
+- `slide`: a planted foot moves: plan it with its parents, as `walk` does.
 - `overlap`, `energy-spike`: bodies released inside each other, or poured too fast. `tunnelling`: thicker walls. `escape`: widen the ground.
 - `jitter`, `unsettled`: trembling, or moving at the end: more `friction`, `angularDamping`. `unseen-hit`: off an undrawn body. `not-finite`: extreme values.
 - `low-contrast` (with `contrast`): a node or its `run` blends in: recolour it.
@@ -189,6 +202,8 @@ shot({ ...scene, intended: [intended('dot', 'abrupt-start', 'it is kicked')] });
 ## Index
 
 SCENES.md: **The model in one page**; **Minimal example**; **Space, time, units**; **Colours: the palette**; **Text: string tables**; **`shot`**; **`layer`**; **Nodes**; **Timeline: intents**; **A perspective layer**; **A globe**; **A world map**; **Springs: secondary motion**; **Rigid bodies**, **Kinematic bodies**; **Generating content in a scene**; **Checks**; **Motion review**, **Physics review**, **Contrast review**; **Sound**; **Command line**; **From another repository**; **Programmatic use**; **What is not there yet**.
+
+CHARACTERS.md: **A figure**; **Parts and their ids**; **Poses**; **Moves**; **The parts alone**; **The head**.
 
 MOTION-REVIEW.md, PHYSICS-REVIEW.md: findings, pictures, thresholds.
 

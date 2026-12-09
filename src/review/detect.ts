@@ -158,6 +158,10 @@ export const FINDING_KINDS: Readonly<Record<MotionFindingKind, { readonly means:
     means: 'a part of the frame, or all of it, in which nothing moves on its own for seconds (camera motion does not count)',
     fix: 'give something there a life of its own: an idle wander, a pulse, particles that cover the area, or an action staged there',
   },
+  slide: {
+    means: 'a node marked as planted on the ground (a foot in a walk) that moves while it stands there',
+    fix: 'keep its place in its layer through the window: plan the parents and the node together (a walk does), or end the window where it lifts',
+  },
 };
 
 const round = (v: number, digits = 2): number => {

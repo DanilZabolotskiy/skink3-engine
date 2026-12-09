@@ -15,6 +15,7 @@ import { FRAME_SUBJECT, MOTION_FINDING_KINDS, type IntendedSpec, type MotionFind
 import { detectDead } from './dead.ts';
 import { detectMotion, FINDING_KINDS, type Finding } from './detect.ts';
 import { sampleMotion, type MotionSeries, type SampleOptions } from './series.ts';
+import { detectSlides } from './slide.ts';
 import { detectSprings, type SpringReport } from './springs.ts';
 import { T, THRESHOLDS } from './thresholds.ts';
 
@@ -142,7 +143,7 @@ function swapsOf(c: CompiledShot): Pick<MotionReport, 'swaps'> {
 export function buildReport(series: MotionSeries): MotionReport {
   const c = series.shot;
   const springs = detectSprings(series);
-  const all = [...detectMotion(series), ...springs.findings, ...detectDead(series)];
+  const all = [...detectMotion(series), ...springs.findings, ...detectDead(series), ...detectSlides(series)];
   all.sort((a, b) => b.severity - a.severity || (a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : 0) || a.from - b.from || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
 
   // Exceptions to the physics review are honoured, and counted as unused, by that review.

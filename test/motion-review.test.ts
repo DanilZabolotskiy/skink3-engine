@@ -407,7 +407,7 @@ test('motion: intended() takes a finding out of the warnings and the report says
   assert.throws(() => make([dot('a')], [], { intended: [intended('nobody', 'jump', 'a node that is not there')] }), /intended\(\.\.\., "jump"\) names "nobody", which does not exist/);
   assert.throws(() => intended('a', 'wobble' as 'jump', 'no such kind'), /unknown kind of finding/);
   assert.throws(() => intended('a', 'jump', ''), /give the reason/);
-  assert.deepEqual([...MOTION_FINDING_KINDS], ['jump', 'abrupt-start', 'abrupt-stop', 'mechanical', 'too-fast', 'spring-ringing', 'spring-no-overshoot', 'dead-area']);
+  assert.deepEqual([...MOTION_FINDING_KINDS], ['jump', 'abrupt-start', 'abrupt-stop', 'mechanical', 'too-fast', 'spring-ringing', 'spring-no-overshoot', 'dead-area', 'slide']);
 });
 
 test('motion: the report is deterministic, sorted by severity and capped as text', async () => {

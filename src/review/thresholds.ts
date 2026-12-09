@@ -223,6 +223,12 @@ export const THRESHOLDS = {
     why: 'A sixth of the frame may rest longer than the whole frame, but not for most of a shot.',
   },
 
+  slide: {
+    value: 1,
+    unit: 'units',
+    why: 'A foot that stands on the ground and creeps by more than a pixel reads as skating; below that it is rounding.',
+  },
+
   // --- Size of the printed report --------------------------------------------------------
   reportSubjects: {
     value: 12,

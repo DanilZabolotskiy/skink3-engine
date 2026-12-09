@@ -18,6 +18,7 @@ export { arcPoints, loopPoints, pathLength, pathTable, pathAt, pathHeightAt, typ
 export { matchPoints, reachedAt } from './motion/match.ts';
 export { water, woods, trees, flecks, parcels, houses, logRoad, locator, inside, distTo, scatter, selectByCell, oval, smoothLine, patches } from './scene/map.ts';
 export { fabric, type Fabric, type FabricOptions } from './scene/fabric.ts';
+export { figure, pose, walk, grip, POSES, limb, mitten, shoe, reach, type Figure, type FigureIds, type PoseSpec, type ArmPose, type LegPose, type Build, type View, type Side, type Ink, type Mitten, type MittenPose, type Reach, type Bend } from './character/index.ts';
 export { fire, type Fire, type FireOptions } from './fx/fire.ts';
 export { smoke } from './fx/smoke.ts';
 export { speedLines, impact, type SpeedLinesOptions, type ImpactOptions } from './fx/lines.ts';

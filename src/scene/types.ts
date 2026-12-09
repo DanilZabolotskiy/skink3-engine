@@ -983,6 +983,7 @@ export const MOTION_FINDING_KINDS = [
   'spring-ringing',
   'spring-no-overshoot',
   'dead-area',
+  'slide',
 ] as const;
 
 export type MotionFindingKind = (typeof MOTION_FINDING_KINDS)[number];

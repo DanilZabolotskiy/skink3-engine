@@ -113,6 +113,7 @@ The text report is capped: at most 12 subjects and 4 findings per subject. Gener
 | `spring-ringing` | A spring still swings visibly more than 2.5 s after its target came to rest. | Raise its damping `z` or its frequency `f`. |
 | `spring-no-overshoot` | A spring that is set to bounce (`z` of 0.4 or less) lagged at least 10 px and then came to rest without passing its place by a visible amount. It reads as lag, not as a spring. | Lower `f` so that it lags more, or lower `z`; or use a preset that says what you get (`light`, `heavy`); or drop the spring. |
 | `dead-area` | Nothing moves on its own in the whole frame for more than 4 s, or in one of its six regions for more than 6 s. | Give something there a life of its own: an idle wander, a pulse, particles that cover the area, a heat haze over it, or an action staged there. |
+| `slide` | A node that a `drive` key marks as planted on the ground (a shoe in a figure's `walk`) moves more than 1 unit of its layer within a window it should stand still in: a foot that skates. | Plan the node and its parents together, so that its place in the layer holds through the window (a `walk` does); or end the window where the foot lifts. |
 
 Things that are legitimate and are not flagged:
 
@@ -139,7 +140,7 @@ A counter whose digits roll (`count` with `roll: true`) has one more channel: `r
 
 A rigid body gets its place and its turn from the solver. A contact changes its velocity within a frame, a neighbour nudges it a few pixels at once, and a body that rolls at constant speed is a flow. So the place and the turn of a body are checked for strobing speed only. Its size and its opacity are animated by the timeline (`popIn`, `bump`, `fadeTo`) and are checked like those of any node. Children of a body are judged on their own tracks. A kinematic body (`body: { kind: 'kinematic' }`) gets its place and its turn from its keys, not from the solver: it is judged on every channel as a keyed node is, so a move at one speed between two rests is `mechanical`.
 
-A node that follows a `drive` is a timeline node: every channel it drives is judged as a keyed one is. The engine has only the samples, one per frame, so a function that leaps is a jump, one that leaves rest at full speed an abrupt start, and one speed between two rests a mechanical move. A flow (an orbit that never rests in the shot) is no finding.
+A node that follows a `drive` is a timeline node: every channel it drives is judged as a keyed one is. The engine has only the samples, one per frame, so a function that leaps is a jump, one that leaves rest at full speed an abrupt start, and one speed between two rests a mechanical move. A flow (an orbit that never rests in the shot) is no finding. A `drive` key may carry `planted`, windows of seconds from its start in which its node stands on the ground; the review takes the node's place in its layer at the first frame of each window and reports a `slide` if it gets farther than `slide` from it while it is seen. A figure's `walk` marks its shoes this way (docs/CHARACTERS.md).
 
 In a perspective layer there are two things to judge, and each is judged apart: what a node does in the space of the layer, and what the camera of the layer does. The second has the subject `(perspective:<layer id>)` and the camera's column of the table.
 
@@ -236,6 +237,7 @@ All of them live in `src/review/thresholds.ts`, with the reason for each value. 
 | `aliveBackground` | 0.0005 | share of the range per frame | The colours of a background lie close together, so its change is small in numbers: a sky that turns by an eighth of the range of a channel in four seconds still reads as change; slower than that it is a hold. |
 | `holdSeconds` | 4 | s | Measured on reference videos: the longest hold of the whole frame is about 4 seconds. |
 | `regionHoldSeconds` | 6 | s | A sixth of the frame may rest longer than the whole frame, but not for most of a shot. |
+| `slide` | 1 | units | A foot that stands on the ground and creeps by more than a pixel reads as skating; below that it is rounding. |
 | `reportSubjects` | 12 | subjects | The text report shows the worst subjects; the JSON file holds everything. |
 | `reportPerSubject` | 4 | findings | Findings shown per subject in the text report. |
 | `checkWorst` | 5 | findings | Findings that `skink3 check` shows before it points to `skink3 motion`. |

@@ -1318,7 +1318,7 @@ eye({ id: 'left', at: [-30, -10], r: 26, white: 'light.snow', pupil: 'deep.abyss
 - It is set once per eye. Eyes that look together get the same `reach`; a face that turns toward a thing (`turnTo`, `moveTo` of its group) still says more than its pupils do.
 - The motion review does not measure pupils, whatever their reach (see Motion review); their target is judged as any node is.
 
-A simple creature is a blob with two eyes as children, optionally with `capsule` sticks that `sway`. That is all a character needs under the simple-forms rule; see `examples/demo/scene.ts`.
+A simple creature is a blob with two eyes as children, optionally with `capsule` sticks that `sway`; see `examples/demo/scene.ts`. A character with a body (a torso, a head, arms and legs, mittens and shoes) that poses, walks and holds things is a `figure`: see [CHARACTERS.md](CHARACTERS.md).
 
 ### `emitter({ id, colors, size, life, ... })`
 
