@@ -225,10 +225,11 @@ export function between(rig: Rig, a: RigState, b: RigState, u: number, feet: num
     const angA = Math.atan2(ra[1], ra[0]);
     const ang = angA + towards(angA, Math.atan2(rb[1], rb[0])) * u;
     // The elbow opens or closes evenly, not the reach: near straight a small change of reach swings the elbow far.
-    const len = spanOf(U, F, lerp(openness(U, F, Math.hypot(ra[0], ra[1])), openness(U, F, Math.hypot(rb[0], rb[1])), u));
+    const elbow = elbowBetween(U, F, Math.hypot(ra[0], ra[1]), ha.bend, Math.hypot(rb[0], rb[1]), hb.bend, u);
+    const len = spanOf(U, F, elbow.open);
     return {
       at: [s[0] + len * Math.cos(ang), s[1] + len * Math.sin(ang)],
-      bend: u < 0.5 ? ha.bend : hb.bend,
+      bend: elbow.bend,
       turn: lerp(ha.turn, hb.turn, u),
       mitten: u < 0.5 ? ha.mitten : hb.mitten,
     };
@@ -257,7 +258,7 @@ function foot(fa: FootState, fb: FootState, feet: number): FootState {
  * How open a joint of two bones is whose ends are `d` apart: the angle inside it, pi when straight, and beyond pi
  * (or below 0) by how far its ends are out of reach (or too near), so that it grows with `d` all the way.
  */
-function openness(upper: number, lower: number, d: number): number {
+export function openness(upper: number, lower: number, d: number): number {
   const long = upper + lower;
   const short = Math.abs(upper - lower);
   if (d >= long) return Math.PI + (d - long) / long;
@@ -265,8 +266,25 @@ function openness(upper: number, lower: number, d: number): number {
   return Math.acos((upper * upper + lower * lower - d * d) / (2 * upper * lower));
 }
 
+/**
+ * The elbow at u of a move from one reach (`da`, bending to `ba`) to another (`db`, to `bb`): how open it is and the
+ * side it bends to. It opens or closes evenly. An elbow that changes the side it bends to opens to straight on the
+ * way and closes on the other side, as an arm does: swapped at once, it would leap across and flip the forearm.
+ */
+export function elbowBetween(upper: number, lower: number, da: number, ba: Bend, db: number, bb: Bend, u: number): { open: number; bend: Bend } {
+  const oa = openness(upper, lower, da);
+  const ob = openness(upper, lower, db);
+  if (ba === bb) return { open: lerp(oa, ob, u), bend: ba };
+  // Signed: how far from straight it bends, toward its side, and how far past straight an arm out of reach is.
+  const signed = (o: number, bend: Bend): [number, number] => (o >= Math.PI ? [0, o - Math.PI] : [bend * (Math.PI - o), 0]);
+  const [fa, pa] = signed(oa, ba);
+  const [fb, pb] = signed(ob, bb);
+  const f = lerp(fa, fb, u);
+  return { open: Math.PI - Math.abs(f) + lerp(pa, pb, u), bend: f > 0 ? 1 : f < 0 ? -1 : bb };
+}
+
 /** How far apart the ends of two bones are whose joint is this open (the inverse of openness). */
-function spanOf(upper: number, lower: number, open: number): number {
+export function spanOf(upper: number, lower: number, open: number): number {
   const long = upper + lower;
   const short = Math.abs(upper - lower);
   if (open >= Math.PI) return long + (open - Math.PI) * long;

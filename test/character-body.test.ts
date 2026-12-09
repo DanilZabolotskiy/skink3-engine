@@ -39,6 +39,7 @@ import {
 import { mittenHold, mittenOutline, MITTEN_POSES } from '../src/character/hands.ts';
 import { gloveHold, liesUnder } from '../src/character/glove.ts';
 import { shoeOutline } from '../src/character/feet.ts';
+import { DEG } from '../src/core/math.ts';
 import { FPS } from '../src/core/time.ts';
 import type { CompiledShot } from '../src/scene/compile.ts';
 import type { GroupNode } from '../src/scene/types.ts';
@@ -329,6 +330,30 @@ test('pose: from its turnaround the travel eases in at any overshoot, so a leg s
       }
       assert.ok(back >= Math.max(2, 0.5 * anticipation * len), `overshoot ${overshoot}: the hand backs away ${back.toFixed(1)} px of a travel of ${len.toFixed(0)} px`);
     }
+  }
+});
+
+test('pose and grip: an elbow that changes the side it bends to opens to straight on the way, so the forearm never flips', async () => {
+  // From hanging to above the shoulder near full reach, back down, and up to a grip, each time bending the other way.
+  for (const view of ['front', 'right'] as const) {
+    const f = make({ view });
+    const b0 = view === 'front' ? -1 : 1; // the side the standing pose bends the elbow to
+    const keys = [
+      ...pose(f, { armR: { hand: [0.62, -0.35], mitten: 'wave', bend: -b0 as 1 | -1, turn: 0 } }, { at: 0.2, dur: 0.5 }),
+      ...pose(f, { armR: { hand: [0.5, 0.12], mitten: 'fist', bend: b0 as 1 | -1, turn: 0 } }, { at: 1, dur: 0.5 }),
+      ...grip(f, { at: 1.8, dur: 1, hand: 'r', on: view === 'front' ? [200, -520] : [120, -540], bend: -b0 as 1 | -1 }),
+    ];
+    const { at } = await worlds([f.node], keys, ['f-hand-r'], 3);
+    let worst = 0;
+    let where = 0;
+    for (let fr = 1; fr <= 3 * FPS; fr++) {
+      let d = at('f-hand-r', fr).rot - at('f-hand-r', fr - 1).rot;
+      d -= 2 * Math.PI * Math.round(d / (2 * Math.PI));
+      if (Math.abs(d) > worst) [worst, where] = [Math.abs(d), fr];
+    }
+    // A swing of half a turn in half a second peaks near 25 degrees a frame; an elbow that leapt across flipped 80 to 130.
+    assert.ok(worst < 30 * DEG, `${view}: the hand turns at most ${(worst / DEG).toFixed(1)} degrees a frame (frame ${where})`);
+    assert.equal(f.state.hands.r.bend, -b0, `${view}: the elbow ends bending the other way`);
   }
 });
 

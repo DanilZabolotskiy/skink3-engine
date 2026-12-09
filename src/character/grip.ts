@@ -11,6 +11,7 @@ import { shoulderAt, type HandState, type RigState, type Side } from './body.ts'
 import { addMove, type Figure } from './figure.ts';
 import { HAND_POSES, mittenHold, type HandPose } from './hands.ts';
 import { reach, type Bend } from './ik.ts';
+import { elbowBetween, spanOf } from './poses.ts';
 
 /** Seconds a hand takes to reach the point it grips, when the key gives none. */
 export const GRIP_REACH = 0.35;
@@ -91,22 +92,9 @@ export function grip(
     const a0 = Math.atan2(h0.at[1] - sh[1], h0.at[0] - sh[0]);
     const l0 = Math.hypot(h0.at[0] - sh[0], h0.at[1] - sh[1]);
     const { upper, lower } = rig.build.arm;
-    return (t) => {
-      const target = at(t - start);
-      const v = reachTime > 0 ? smooth((t - start) / reachTime) : 1;
-      let p: Vec2 = target;
-      if (v < 1) {
-        // On the way, the hand swings round the shoulder from where it was toward the point.
-        let d = Math.atan2(target[1] - sh[1], target[0] - sh[0]) - a0;
-        d -= 2 * Math.PI * Math.round(d / (2 * Math.PI));
-        const a = a0 + d * v;
-        const l = l0 + (Math.hypot(target[0] - sh[0], target[1] - sh[1]) - l0) * v;
-        p = [sh[0] + l * Math.cos(a), sh[1] + l * Math.sin(a)];
-      }
-      const tw = h0.turn + (turn - h0.turn) * v;
-      // The point lies in the middle of the hand, not at the wrist: the wrist stands back from it along the
-      // hand, which lies along the forearm (turned by tw), which in turn depends on where the wrist is.
-      const hold = (rig.hold ? rig.hold(pose) : mittenHold(pose, rig.build.hand)) * v;
+    // The wrist that holds a point: the point lies in the middle of the hand, not at the wrist, so the wrist stands back
+    // from it along the hand, which lies along the forearm (turned by tw), which in turn depends on where the wrist is.
+    const holding = (p: Vec2, hold: number, tw: number): Vec2 => {
       let wrist = p;
       for (let i = 0; i < 12 && hold > 0; i++) {
         const r = reach(sh, wrist, upper, lower, bend);
@@ -116,7 +104,35 @@ export function grip(
         wrist = next;
         if (moved < 1e-4) break;
       }
-      return { at: wrist, bend, turn: tw, mitten: v >= 0.5 ? pose : h0.mitten };
+      return wrist;
+    };
+    const fullHold = rig.hold ? rig.hold(pose) : mittenHold(pose, rig.build.hand);
+    return (t) => {
+      const target = at(t - start);
+      const v = reachTime > 0 ? smooth((t - start) / reachTime) : 1;
+      const tw = h0.turn + (turn - h0.turn) * v;
+      const mitten = v >= 0.5 ? pose : h0.mitten;
+      if (v < 1 && bend !== h0.bend) {
+        // The elbow changes the side it bends to: the wrist swings round the shoulder to where it will hold, and the
+        // elbow opens to straight on the way and closes on the other side, never leaping across (elbowBetween).
+        const end = holding(target, fullHold, turn);
+        let d = Math.atan2(end[1] - sh[1], end[0] - sh[0]) - a0;
+        d -= 2 * Math.PI * Math.round(d / (2 * Math.PI));
+        const a = a0 + d * v;
+        const e = elbowBetween(upper, lower, l0, h0.bend, Math.hypot(end[0] - sh[0], end[1] - sh[1]), bend, v);
+        const len = spanOf(upper, lower, e.open);
+        return { at: [sh[0] + len * Math.cos(a), sh[1] + len * Math.sin(a)], bend: e.bend, turn: tw, mitten };
+      }
+      let p: Vec2 = target;
+      if (v < 1) {
+        // On the way, the hand swings round the shoulder from where it was toward the point.
+        let d = Math.atan2(target[1] - sh[1], target[0] - sh[0]) - a0;
+        d -= 2 * Math.PI * Math.round(d / (2 * Math.PI));
+        const a = a0 + d * v;
+        const l = l0 + (Math.hypot(target[0] - sh[0], target[1] - sh[1]) - l0) * v;
+        p = [sh[0] + l * Math.cos(a), sh[1] + l * Math.sin(a)];
+      }
+      return { at: holding(p, fullHold * v, tw), bend, turn: tw, mitten };
     };
   };
   const l = points.l ? follow('l', points.l) : null;
